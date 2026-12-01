@@ -163,6 +163,7 @@ const Public = {
         name: r.value.name,
         language: r.value.language, // the language of the UI chosen by the user
         schools: r.value.schools || [],
+        agreementsPending: r.value.agreementsPending || [], // the agreements to accept before using the account
         expires: r.value.sessionExpiresAt, // when the session ends
       });
     } catch (e) {

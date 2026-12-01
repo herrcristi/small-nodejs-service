@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const UsersConstants = require('./users.constants.js');
 const UsersService = require('./users.service.js');
+const UsersAgreementsService = require('./users.agreements.service.js');
 
 const Private = {
   /**
@@ -421,6 +422,81 @@ const Public = {
 
       // put
       const r = await UsersService.putEmail(objID, req.body, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * the agreements, without their text (public), in the language of the request
+   */
+  getAgreements: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = UsersConstants.ServiceName;
+
+    try {
+      // read at the start: always there
+      const r = await UsersAgreementsService.getAll(_ctx);
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * an agreement with its document (public), in the language of the request
+   */
+  getAgreement: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = UsersConstants.ServiceName;
+
+    try {
+      const r = await UsersAgreementsService.getOne(req.params.id, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * post agreements: the user accepts the agreements (its own route; internal: users-auth, at the setup of the account)
+   */
+  postAgreements: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = UsersConstants.ServiceName;
+
+    try {
+      console.log(
+        `\n${_ctx.serviceName}: Post agreements called, param ${JSON.stringify(
+          CommonUtils.protectData(req.params),
+          null,
+          2
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+      );
+      const objID = req.params.id;
+
+      // post
+      const r = await UsersService.postAgreements(objID, req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

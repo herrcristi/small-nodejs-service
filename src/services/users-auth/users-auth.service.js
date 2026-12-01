@@ -140,6 +140,22 @@ const Validators = {
         language: Joi.string().valid(...WebServerConstants.Languages),
       })
       .required(),
+    // the versions of the agreements that the user read and accepts: all of them, each in its current version (the same
+    // rules as Validators.PostAgreements of the users service, checked before the link is used)
+    agreements: Joi.object()
+      .keys(
+        Object.fromEntries(
+          Object.entries(UsersRest.Constants.Agreements).map(([name, agreement]) => [
+            name,
+            Joi.number()
+              .integer()
+              .valid(agreement.version)
+              .required()
+              .messages({ 'any.only': 'The documents were changed, read them again' }),
+          ])
+        )
+      )
+      .required(),
   }),
 };
 
@@ -162,6 +178,22 @@ const Private = {
   Issuer: UsersAuthConstants.ServiceName,
 
   ReadMethods: ['GET', 'HEAD'], // the requests that do not change data (the others are authorized on the primary)
+
+  // the routes of a user that has not accepted the current agreements (config.roles.json): accept them, read the
+  // current user, log out, delete its account
+  AgreementsPendingRole: 'agreements-pending',
+
+  /**
+   * the agreements that a user has not accepted in their current version (UsersRest.Constants.Agreements): all of them
+   * for an account created before them, the ones whose document changed since; none: it can use its account
+   * user: { agreements?: { eula?: { version } } }
+   * returns [ name ]
+   */
+  getPendingAgreements: (user) => {
+    return Object.entries(UsersRest.Constants.Agreements)
+      .filter(([name, agreement]) => user?.agreements?.[name]?.version !== agreement.version)
+      .map(([name]) => name);
+  },
 
   /**
    * Auth Providers
@@ -568,7 +600,7 @@ const Private = {
    * returns { status, value: { user, rr } } or { status, error }; rr: the answer of validateRoute
    */
   getSessionUser: async (email, objInfo, _ctx, options) => {
-    const userProjection = { id: 1, status: 1, name: 1, email: 1, language: 1, schools: 1 };
+    const userProjection = { id: 1, status: 1, name: 1, email: 1, language: 1, schools: 1, agreements: 1 };
     const rUserDetails = await UsersRest.getOneByEmail(email, userProjection, _ctx, options);
     if (rUserDetails.error) {
       return { ...rUserDetails, status: 401 };
@@ -582,13 +614,26 @@ const Private = {
       return { status: 401, error: { message: msg, error: new Error(msg) } };
     }
 
+    // the agreements: until the user accepts their current versions (an account created before them, or a changed
+    // document), it can only accept them, read the current user, log out or delete its account
+    const agreementsPending = Private.getPendingAgreements(user);
+    const isAgreementsRoute = Private.isValidRouteForRoles(
+      [Private.AgreementsPendingRole],
+      objInfo.method,
+      objInfo.route
+    );
+    if (agreementsPending.length && !isAgreementsRoute) {
+      const msg = 'The agreements must be accepted';
+      return { status: 403, error: { message: msg, error: new Error(msg) } };
+    }
+
     // validate routes
     const rr = Private.validateRoute(user, objInfo.method, objInfo.route, _ctx);
     if (rr.error) {
       return rr;
     }
 
-    return { status: 200, value: { user, rr } };
+    return { status: 200, value: { user, rr, agreementsPending } };
   },
 
   /**
@@ -734,7 +779,7 @@ const Public = {
     // get user details (by email)
     ///
     // read on the primary: a user activated, disabled or given a school by the request before decides the login
-    const userProjection = { id: 1, status: 1, name: 1, email: 1, language: 1, schools: 1 };
+    const userProjection = { id: 1, status: 1, name: 1, email: 1, language: 1, schools: 1, agreements: 1 };
     const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const rUserDetails = await UsersRest.getOneByEmail(objInfo.username, userProjection, _ctx, options);
     if (rUserDetails.error) {
@@ -796,6 +841,8 @@ const Public = {
         name: user.name,
         language: user.language, // the language of the UI chosen by the user (none: the default of the UI)
         schools: Private.getMemberships(user),
+        // the agreements to accept before using the account (an account created before them, or a changed document)
+        agreementsPending: Private.getPendingAgreements(user),
       },
     };
   },
@@ -897,7 +944,7 @@ const Public = {
     if (rUser.error) {
       return rUser;
     }
-    const { user, rr } = rUser.value;
+    const { user, rr, agreementsPending } = rUser.value;
 
     ///
     // success
@@ -915,6 +962,7 @@ const Public = {
         name: user.name,
         language: user.language, // the language of the UI chosen by the user (none: the default of the UI)
         schools: Private.getMemberships(user),
+        agreementsPending, // the agreements to accept before using the account (none: it can be used)
       },
     };
   },
@@ -1419,9 +1467,11 @@ const Public = {
   },
 
   /**
-   * set up the account with the link of an invitation (only a setup link): the first password and the profile of the
-   * user (its own: the user of the link); the profile is validated before the link is used
-   * objInfo: { password, profile: { name, birthday?, phoneNumber?, address?, language? } }
+   * set up the account with the link of an invitation (only a setup link): the first password, the profile of the
+   * user (its own: the user of the link) and the agreements it accepted; the profile and the agreements are validated
+   * before the link is used
+   * objInfo: { password, profile: { name, birthday?, phoneNumber?, address?, language? }, agreements: { eula, terms,
+   *   privacy } } (the versions of the agreements)
    */
   putSetupAccount: async (setupToken, objInfo, _ctx) => {
     // validate
@@ -1442,6 +1492,12 @@ const Public = {
     const rProfile = await UsersRest.put(r.value.userID, objInfo.profile, _ctx);
     if (rProfile.error) {
       return rProfile;
+    }
+
+    // the agreements it accepted (if this fails the account is set up: the agreements are asked at the login)
+    const rAgreements = await UsersRest.postAgreements(r.value.userID, objInfo.agreements, _ctx);
+    if (rAgreements.error) {
+      return rAgreements;
     }
 
     const username = r.value.username;

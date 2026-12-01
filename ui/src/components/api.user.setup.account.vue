@@ -1,12 +1,13 @@
 <template>
   <!--
-        the page of the emailed link of an invitation: set up the account (the first password and the profile)
+        the page of the emailed link of an invitation: set up the account (the first password, the profile and the
+        agreements: the legal documents, all are required)
         the token is in the fragment of the link (after #): it is read once, removed from the address bar, kept in memory
         and sent in a header (x-setup-token), so it is never in a url that a server or the history keeps; the link
         carries its language (lang): the page is shown in it, and it is the language of the profile until another one is
         chosen (with the flag at the top or in the form: the two are the same choice)
   -->
-  <v-container fluid class="py-6">
+  <v-container fluid class="py-2">
     <v-row justify="center">
       <v-col cols="12" md="10" lg="8" xl="6">
         <v-card>
@@ -30,14 +31,21 @@
               <v-form ref="formRef" v-model="formValid">
                 <v-row dense>
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.name" :label="t('name')" :rules="nameRules" required />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.name"
+                      :label="t('name')"
+                      :rules="nameRules"
+                      required
+                    />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <LanguageSelect v-model="profile.language" />
+                    <LanguageSelect v-model="profile.language" density="comfortable" />
                   </v-col>
 
                   <v-col cols="12" md="6">
                     <v-text-field
+                      density="comfortable"
                       v-model="password"
                       :label="t('password.new')"
                       type="password"
@@ -48,6 +56,7 @@
                   </v-col>
                   <v-col cols="12" md="6">
                     <v-text-field
+                      density="comfortable"
                       v-model="passwordConfirm"
                       :label="t('password.confirm')"
                       type="password"
@@ -58,14 +67,29 @@
                   </v-col>
 
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.birthday" :label="t('birthday')" type="date" />
+                    <v-text-field density="comfortable" v-model="profile.birthday" :label="t('birthday')" type="date" />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.phoneNumber" :label="t('phoneNumber')" :rules="[phoneNumberRule]" />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.phoneNumber"
+                      :label="t('phoneNumber')"
+                      :rules="[phoneNumberRule]"
+                    />
                   </v-col>
 
                   <v-col cols="12">
-                    <v-text-field v-model="profile.address" :label="t('address')" :rules="[addressRule]" />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.address"
+                      :label="t('address')"
+                      :rules="[addressRule]"
+                    />
+                  </v-col>
+
+                  <!-- the agreements: all are required to use the account -->
+                  <v-col cols="12">
+                    <AgreementsChecks ref="checksRef" v-model="agreements" />
                   </v-col>
                 </v-row>
               </v-form>
@@ -79,7 +103,7 @@
             <v-btn
               v-if="state === 'valid'"
               color="primary"
-              :disabled="!formValid || saveCall.inProgress"
+              :disabled="!formValid || !agreements || saveCall.inProgress"
               :loading="saveCall.loading"
               @click="handleSubmit"
             >
@@ -99,6 +123,7 @@ import Api from '../api/api.js';
 import ComponentsUtils from './components.utils.js';
 import LanguageMenu from './base.language.menu.vue';
 import LanguageSelect from './base.language.select.vue';
+import AgreementsChecks from './base.agreements.checks.vue';
 import { setLanguage } from '../i18n.js';
 import { useI18n } from 'vue-i18n';
 const { t, locale } = useI18n();
@@ -116,6 +141,8 @@ const formValid = ref(false);
 const formRef = ref(null);
 const saveCall = ComponentsUtils.useSingleCall(); // one call at a time (handleSubmit)
 const error = ref('');
+const checksRef = ref(null);
+const agreements = ref(null); // the versions of the agreements, when all are checked
 
 // the token is kept only in memory
 let token = '';
@@ -216,7 +243,7 @@ async function submit() {
 
   error.value = '';
   try {
-    await Api.setupAccount(token, password.value, getProfile());
+    await Api.setupAccount(token, password.value, getProfile(), agreements.value);
     token = '';
     password.value = '';
     passwordConfirm.value = '';
@@ -225,6 +252,12 @@ async function submit() {
     console.error('Error setting up the account', e);
     if (e.response?.status === 401) {
       state.value = 'invalid';
+      return;
+    }
+    // a document changed after it was read: it is read again (its box is not checked anymore); the link was not used
+    const changed = await checksRef.value?.refresh();
+    if (changed) {
+      error.value = t('agreements.changed');
       return;
     }
     const errText = ComponentsUtils.getErrorText(e, t);

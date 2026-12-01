@@ -21,6 +21,7 @@ const EventsRest = require('../rest/events.rest.js');
 const UsersConstants = require('./users.constants.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 const UsersDatabase = require('./users.database.js');
+const UsersAgreementsService = require('./users.agreements.service.js');
 
 /**
  * validation
@@ -121,6 +122,46 @@ const Validators = {
     }),
   }),
 
+  // the agreements that the user read and accepts (postAgreements): the version of each one, all are required, each in
+  // its current version (a document changed after it was read is refused)
+  PostAgreements: Joi.object()
+    .keys(
+      Object.fromEntries(
+        Object.entries(UsersConstants.Agreements).map(([name, agreement]) => [
+          name,
+          Joi.number()
+            .integer()
+            .valid(agreement.version)
+            .required()
+            .messages({ 'any.only': 'The documents were changed, read them again' }),
+        ])
+      )
+    )
+    .required(),
+
+  // the agreements kept on the user (only postAgreements writes them, never the profile): each one with its version,
+  // its date and when it was accepted
+  Agreements: Joi.object().keys({
+    agreements: Joi.object()
+      .keys(
+        Object.fromEntries(
+          Object.keys(UsersConstants.Agreements).map((name) => [
+            name,
+            Joi.object()
+              .keys({
+                version: Joi.number().integer().min(1).required(),
+                date: Joi.string()
+                  .pattern(/^\d{4}-\d{2}-\d{2}$/)
+                  .required(), // the effective date (a day)
+                acceptedAt: Joi.string().isoDate().required(),
+              })
+              .required(),
+          ])
+        )
+      )
+      .required(),
+  }),
+
   // the internal changes of the status (never from a request)
   Activate: Joi.object().keys({
     status: Joi.string().valid(UsersConstants.Status.Active).required(),
@@ -131,6 +172,7 @@ const Private = {
   Action: {
     ...BaseServiceUtils.Constants.Action,
     PutEmail: 'putEmail',
+    PostAgreements: 'postAgreements',
     PutStatus: 'putStatus',
     PatchStatus: 'patchStatus',
     PatchSchool: 'patchSchool',
@@ -481,6 +523,9 @@ const Public = {
   init: async () => {
     // the users whose invitation was not used in time are removed regularly
     Private.startPendingCleanup();
+
+    // the documents of the agreements
+    await UsersAgreementsService.init();
   },
 
   /**
@@ -858,6 +903,36 @@ const Public = {
   putEmail: async (objID, objInfo, _ctx) => {
     // called from users-auth
     return await Public.putInternal(objID, objInfo, Validators.PutEmail, Private.Action.PutEmail, _ctx);
+  },
+
+  /**
+   * post the agreements accepted by a user: only by the user itself (its own route, or users-auth when the account is
+   * set up with the link of the user), all of them, each in its current version (the versions it read)
+   * objInfo: { eula: version, terms: version, privacy: version }
+   * the user keeps agreements: { <name>: { version, date, acceptedAt } }, with its event (which versions, and when)
+   */
+  postAgreements: async (objID, objInfo, _ctx) => {
+    // nobody accepts for another user
+    if (objID !== _ctx.userID) {
+      const msg = 'Only the user itself accepts its agreements';
+      return { status: 403, error: { message: msg, error: new Error(msg) } };
+    }
+
+    // validate: all the agreements, in their current versions
+    const v = Validators.PostAgreements.validate(objInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
+    }
+
+    // the agreements, with their dates and the time of the acceptance
+    const acceptedAt = new Date().toISOString();
+    const agreements = Object.fromEntries(
+      Object.entries(UsersConstants.Agreements).map(([name, agreement]) => [
+        name,
+        { version: agreement.version, date: agreement.date, acceptedAt },
+      ])
+    );
+    return await Public.putInternal(objID, { agreements }, Validators.Agreements, Private.Action.PostAgreements, _ctx);
   },
 
   /**

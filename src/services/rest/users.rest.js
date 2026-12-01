@@ -135,6 +135,20 @@ const Public = {
   },
 
   /**
+   * the user accepts the agreements (users-auth, at the setup of the account): { eula: version, terms, privacy }
+   */
+  postAgreements: async (objID, objInfo, _ctx) => {
+    const config = {
+      serviceName: UsersConstants.ServiceNameInternal,
+      method: 'POST',
+      path: `/${objID}/agreements`,
+      body: objInfo,
+      localCall: { fn: 'postAgreements', params: { objID, objInfo } },
+    };
+    return await RestCommsUtils.call(config, _ctx);
+  },
+
+  /**
    * patch
    */
   patch: async (objID, patchInfo, _ctx) => {

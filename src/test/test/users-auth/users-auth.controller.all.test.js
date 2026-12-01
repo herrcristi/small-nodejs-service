@@ -311,6 +311,7 @@ describe('Users Auth Controller', function () {
       name: testUser.name,
       language: 'ro',
       schools: testUser.schools,
+      agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
       expires: '', // ignore expires for testing
     });
     // the expiry is the end of the session
@@ -497,6 +498,7 @@ describe('Users Auth Controller', function () {
       username: testUser.email,
       name: testUser.name,
       schools: [], // default to empty array if not provided
+      agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
       expires: '', // ignore expires for testing
     });
     chai.expect(res.body.expires).to.exist;

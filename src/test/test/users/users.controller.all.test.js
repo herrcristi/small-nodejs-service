@@ -7,6 +7,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const UsersConstants = require('../../../services/users/users.constants.js');
 const UsersService = require('../../../services/users/users.service.js');
+const UsersAgreementsService = require('../../../services/users/users.agreements.service.js');
 const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
@@ -1172,5 +1173,90 @@ describe('Users Controller', function () {
     chai.expect(stubService.callCount).to.equal(1);
     chai.expect(res.body.message).to.include('An unknown error has occured');
     chai.expect(res.body.error).to.include('Test error message');
+  }).timeout(10000);
+
+  /**
+   * the agreements and each document are public (read before the setup of the account and before the login): no
+   * session is validated, the language is the one of the request; an unknown agreement: 404
+   */
+  it('should get the agreements without a session', async () => {
+    // call
+    const res = await supertest(TestConstants.WebServer)
+      .get(`${UsersConstants.ApiPath}/agreements`)
+      .set('Origin', TestConstants.WebServer)
+      .set('x-lang', 'ro');
+
+    // check: the agreements in the language of the request, no session validated
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.body.language).to.equal('ro');
+    chai.expect(res.body.data.map((agreement) => agreement.name)).to.deep.equal(Object.keys(UsersConstants.Agreements));
+    chai.expect(UsersAuthRest.validate.callCount).to.equal(0);
+
+    // call: one document
+    const resOne = await supertest(TestConstants.WebServer)
+      .get(`${UsersConstants.ApiPath}/agreements/privacy`)
+      .set('Origin', TestConstants.WebServer);
+    chai.expect(resOne.status).to.equal(200);
+    chai.expect(resOne.body.name).to.equal('privacy');
+    chai.expect(resOne.body.blocks.length).to.be.greaterThan(1);
+    chai.expect(UsersAuthRest.validate.callCount).to.equal(0);
+
+    // case: an unknown agreement
+    const resUnknown = await supertest(TestConstants.WebServer)
+      .get(`${UsersConstants.ApiPath}/agreements/other`)
+      .set('Origin', TestConstants.WebServer);
+    chai.expect(resUnknown.status).to.equal(404);
+
+    // case: an exception
+    sinon.stub(UsersAgreementsService, 'getAll').rejects(new Error('Test error message'));
+    sinon.stub(UsersAgreementsService, 'getOne').rejects(new Error('Test error message'));
+    for (const path of ['agreements', 'agreements/eula']) {
+      const resError = await supertest(TestConstants.WebServer)
+        .get(`${UsersConstants.ApiPath}/${path}`)
+        .set('Origin', TestConstants.WebServer);
+      chai.expect(resError.status, path).to.equal(500);
+    }
+  }).timeout(10000);
+
+  /**
+   * post the agreements of a user: its own route (with a session) and the internal one (users-auth, at the setup of the
+   * account); the answer of the service, its errors
+   */
+  it('should post agreements', async () => {
+    const testUser = _.cloneDeep(TestConstants.Users[0]);
+    const versions = _.mapValues(UsersConstants.Agreements, (agreement) => agreement.version);
+
+    // stub
+    const stubService = sinon
+      .stub(UsersService, 'postAgreements')
+      .resolves({ status: 200, value: { id: testUser.id } });
+
+    for (const path of [UsersConstants.ApiPath, UsersConstants.ApiPathInternal]) {
+      const call = () =>
+        supertest(TestConstants.WebServer)
+          .post(`${path}/${testUser.id}/agreements`)
+          .set('Origin', TestConstants.WebServer)
+          .send(versions);
+      stubService.resetHistory();
+      stubService.resolves({ status: 200, value: { id: testUser.id } });
+
+      // call
+      let res = await call();
+
+      // check: the user of the route, the versions of the body
+      chai.expect(res.status, path).to.equal(200);
+      chai.expect(res.body).to.deep.equal({ id: testUser.id });
+      chai.expect(stubService.firstCall.args.slice(0, 2)).to.deep.equal([testUser.id, versions]);
+
+      // case: refused by the service
+      stubService.resolves({ status: 400, error: { message: 'The documents were changed, read them again' } });
+      res = await call();
+      chai.expect(res.status, path).to.equal(400);
+
+      // case: an exception
+      stubService.rejects(new Error('Test error message'));
+      res = await call();
+      chai.expect(res.status, path).to.equal(500);
+    }
   }).timeout(10000);
 });

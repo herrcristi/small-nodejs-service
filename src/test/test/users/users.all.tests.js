@@ -15,3 +15,4 @@ require('./users.service.all.test.js');
 
 // schema tests
 require('./users.service.schema.test.js');
+require('./users.agreements.service.test.js');

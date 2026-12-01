@@ -522,4 +522,47 @@ describe('Users Service', function () {
       chai.expect(UsersService.Validators.Put.validate({ language }).error, `${language}`).to.not.equal(undefined);
     }
   }).timeout(10000);
+
+  /**
+   * the agreements that a user accepts: all of them, each in its current version; what is kept on the user (only by
+   * postAgreements): each with its version, its date and the time of the acceptance; the profile does not take them
+   */
+  it('should validate the agreements of the user', async () => {
+    const versions = _.mapValues(UsersConstants.Agreements, (agreement) => agreement.version);
+    const agreements = _.cloneDeep(TestConstants.AcceptedAgreements);
+
+    // check: the versions accepted, the agreements kept
+    chai.expect(UsersService.Validators.PostAgreements.validate(versions).error).to.equal(undefined);
+    chai.expect(UsersService.Validators.Agreements.validate({ agreements }).error).to.equal(undefined);
+
+    // case: the versions: none, not all, not a whole number, an older version, an unknown agreement
+    for (const wrong of [undefined, {}, _.omit(versions, 'eula'), { ...versions, terms: 1.5 }, { ...versions, x: 1 }]) {
+      chai
+        .expect(UsersService.Validators.PostAgreements.validate(wrong).error, JSON.stringify(wrong))
+        .to.not.equal(undefined);
+    }
+    const older = UsersService.Validators.PostAgreements.validate({ ...versions, privacy: versions.privacy - 1 });
+    chai.expect(older.error.details[0].message).to.equal('The documents were changed, read them again');
+
+    // case: kept: one missing, without a version, a date or a time, a time that is not a date, an unknown field
+    for (const wrong of [
+      {},
+      { agreements: _.omit(agreements, 'terms') },
+      { agreements: { ...agreements, terms: _.omit(agreements.terms, 'version') } },
+      { agreements: { ...agreements, terms: _.omit(agreements.terms, 'date') } },
+      { agreements: { ...agreements, terms: _.omit(agreements.terms, 'acceptedAt') } },
+      { agreements: { ...agreements, terms: { ...agreements.terms, acceptedAt: 'yesterday' } } },
+      { agreements: { ...agreements, terms: { ...agreements.terms, date: '2026-11-25T10:00:00.000Z' } } },
+      { agreements: { ...agreements, terms: { ...agreements.terms, by: 'admin' } } },
+      { agreements, status: 'active' },
+    ]) {
+      chai
+        .expect(UsersService.Validators.Agreements.validate(wrong).error, JSON.stringify(wrong))
+        .to.not.equal(undefined);
+    }
+
+    // case: the profile does not take them (put and patch)
+    chai.expect(UsersService.Validators.Put.validate({ agreements }).error).to.not.equal(undefined);
+    chai.expect(UsersService.Validators.Patch.validate({ set: { agreements } }).error).to.not.equal(undefined);
+  }).timeout(10000);
 });
