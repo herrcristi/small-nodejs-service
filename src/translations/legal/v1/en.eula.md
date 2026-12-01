@@ -1,6 +1,6 @@
 # End User License Agreement
 
-Effective date: {effectiveDate}
+Version {version}, effective date {date}
 
 This End User License Agreement (the "Agreement") is a legal agreement between you and {operatorName}, {operatorAddress} ("we", "us"), for the use of the school management application available at {appUrl} (the "Application"). By checking the box that accepts this Agreement, or by using the Application, you agree to be bound by it. If you do not agree, do not use the Application.
 

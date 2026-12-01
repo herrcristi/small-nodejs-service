@@ -1,6 +1,6 @@
 # Terms and Conditions
 
-Effective date: {effectiveDate}
+Version {version}, effective date {date}
 
 These Terms and Conditions (the "Terms") govern the use of the school management application available at {appUrl} (the "Application"), operated by {operatorName}, {operatorAddress} ("we", "us"). Together with the End User License Agreement and the Privacy Policy, they form the agreement between you and us. By accepting them you confirm that you have read them and that you agree to them.
 

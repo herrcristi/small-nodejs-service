@@ -1,6 +1,6 @@
 # Acord de licență pentru utilizatorul final
 
-Data intrării în vigoare: {effectiveDate}
+Versiunea {version}, în vigoare de la {date}
 
 Acest Acord de licență pentru utilizatorul final („Acordul”) este un acord juridic între dumneavoastră și {operatorName}, {operatorAddress} („noi”), pentru utilizarea aplicației de gestionare a școlilor disponibile la {appUrl} („Aplicația”). Prin bifarea căsuței prin care acceptați acest Acord sau prin utilizarea Aplicației, sunteți de acord să respectați prevederile sale. Dacă nu sunteți de acord, nu utilizați Aplicația.
 

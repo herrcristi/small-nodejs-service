@@ -331,7 +331,7 @@ const Api = {
   // the link of an invitation: set up the account (the first password and the profile); its own header
   validateSetupToken: (token) =>
     instance.get(`/users-auth/setup-token/validate`, { headers: { 'x-setup-token': token } }),
-  // agreements: the versions of the agreements that the user read and accepted ({ terms, privacy })
+  // agreements: the versions of the agreements that the user read and accepts ({ eula, terms, privacy })
   setupAccount: (token, password, profile, agreements) =>
     instance.put(
       `/users-auth/setup-token/account`,
@@ -339,9 +339,11 @@ const Api = {
       { headers: { 'x-setup-token': token } }
     ),
 
-  // the agreements (the legal documents) in the language of the UI (public), and their acceptance by the current user
-  getAgreements: () => instance.get(`/users-auth/agreements`),
-  acceptAgreements: (versions) => instance.put(`/users-auth/agreements/accept`, versions),
+  // the agreements (the legal documents) and the text of one, in the language of the UI (public), and their acceptance
+  // by the user itself ({ eula, terms, privacy }: the versions it read)
+  getAgreements: () => instance.get(`/users/agreements`),
+  getAgreement: (name) => instance.get(`/users/agreements/${name}`),
+  acceptAgreements: (userID, versions) => instance.post(`/users/${userID}/agreements`, versions),
 
   currentUsername: () => useAuthStore()?.raw?.username /*current username*/,
 

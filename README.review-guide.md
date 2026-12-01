@@ -45,7 +45,7 @@ Where input and trust cross, and so where reviews should look:
 | Multi-step operations                | Signup, invite, role changes, account changes and deletion                             | Half-finished state, rollback, retry                               |
 | Startup and timers                   | Portal School creation, first-portal-admin bootstrap, environment checks, the cleanups | Repeats, several pods, bad configuration                           |
 | Email                                | Templates, token links                                                                 | Wrong recipient, link that cannot be used, injection into the text |
-| Legal agreements                     | Documents and versions, public `GET /users-auth/agreements`, routes before acceptance  | A route reachable before acceptance, accepting for someone else    |
+| Legal agreements                     | Documents and versions, public `GET /users/agreements*`, routes before acceptance      | A route reachable before acceptance, accepting for someone else    |
 | Browser                              | Stores, router guard, tenant selector, tables, dialogs                                 | Stale data, double submit, client-only checks                      |
 | Environment and dependencies         | `src/.env.example`, `npm audit`                                                        | Placeholder secrets, known advisories                              |
 

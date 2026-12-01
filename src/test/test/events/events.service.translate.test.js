@@ -199,7 +199,7 @@ describe('Events Service', function () {
     }
     ids.push(
       'users.putEmail',
-      'users.putAgreements',
+      'users.postAgreements',
       'users.putStatus',
       'users.patchStatus',
       'users.patchSchool',

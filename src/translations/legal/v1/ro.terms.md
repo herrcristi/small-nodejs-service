@@ -1,6 +1,6 @@
 # Termeni și condiții
 
-Data intrării în vigoare: {effectiveDate}
+Versiunea {version}, în vigoare de la {date}
 
 Acești Termeni și condiții („Termenii”) reglementează utilizarea aplicației de gestionare a școlilor disponibile la {appUrl} („Aplicația”), operată de {operatorName}, {operatorAddress} („noi”). Împreună cu Acordul de licență pentru utilizatorul final și cu Politica de confidențialitate, aceștia formează acordul dintre dumneavoastră și noi. Prin acceptarea lor confirmați că i-ați citit și că sunteți de acord cu ei.
 

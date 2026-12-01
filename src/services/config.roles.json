@@ -5,7 +5,7 @@
         "POST": ["/api/v1/users-auth/logout"],
         "DELETE": ["/api/v1/users-auth"],
         "GET": ["/api/v1/users-auth/me"],
-        "PUT": ["/api/v1/users-auth/password", "/api/v1/users-auth/id", "/api/v1/users-auth/agreements/accept"],
+        "PUT": ["/api/v1/users-auth/password", "/api/v1/users-auth/id"],
         "PATCH": ["/api/v1/users-auth/password", "/api/v1/users-auth/id"]
       }
     },
@@ -14,8 +14,10 @@
       "users-auth": {
         "POST": ["/api/v1/users-auth/logout"],
         "DELETE": ["/api/v1/users-auth"],
-        "GET": ["/api/v1/users-auth/me"],
-        "PUT": ["/api/v1/users-auth/agreements/accept"]
+        "GET": ["/api/v1/users-auth/me"]
+      },
+      "users": {
+        "POST": ["/api/v1/users/:id/agreements"]
       }
     },
 
@@ -169,6 +171,7 @@
     "current-user": {
       "users": {
         "GET": ["/api/v1/users/:id"],
+        "POST": ["/api/v1/users/:id/agreements"],
         "PUT": ["/api/v1/users/:id"],
         "PATCH": ["/api/v1/users/:id"]
       },

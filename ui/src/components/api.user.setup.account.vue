@@ -7,7 +7,7 @@
         carries its language (lang): the page is shown in it, and it is the language of the profile until another one is
         chosen (with the flag at the top or in the form: the two are the same choice)
   -->
-  <v-container fluid class="py-6">
+  <v-container fluid class="py-2">
     <v-row justify="center">
       <v-col cols="12" md="10" lg="8" xl="6">
         <v-card>
@@ -31,14 +31,21 @@
               <v-form ref="formRef" v-model="formValid">
                 <v-row dense>
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.name" :label="t('name')" :rules="nameRules" required />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.name"
+                      :label="t('name')"
+                      :rules="nameRules"
+                      required
+                    />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <LanguageSelect v-model="profile.language" />
+                    <LanguageSelect v-model="profile.language" density="comfortable" />
                   </v-col>
 
                   <v-col cols="12" md="6">
                     <v-text-field
+                      density="comfortable"
                       v-model="password"
                       :label="t('password.new')"
                       type="password"
@@ -49,6 +56,7 @@
                   </v-col>
                   <v-col cols="12" md="6">
                     <v-text-field
+                      density="comfortable"
                       v-model="passwordConfirm"
                       :label="t('password.confirm')"
                       type="password"
@@ -59,19 +67,29 @@
                   </v-col>
 
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.birthday" :label="t('birthday')" type="date" />
+                    <v-text-field density="comfortable" v-model="profile.birthday" :label="t('birthday')" type="date" />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field v-model="profile.phoneNumber" :label="t('phoneNumber')" :rules="[phoneNumberRule]" />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.phoneNumber"
+                      :label="t('phoneNumber')"
+                      :rules="[phoneNumberRule]"
+                    />
                   </v-col>
 
                   <v-col cols="12">
-                    <v-text-field v-model="profile.address" :label="t('address')" :rules="[addressRule]" />
+                    <v-text-field
+                      density="comfortable"
+                      v-model="profile.address"
+                      :label="t('address')"
+                      :rules="[addressRule]"
+                    />
                   </v-col>
 
                   <!-- the agreements: all are required to use the account -->
                   <v-col cols="12">
-                    <Agreements ref="agreementsRef" v-model="agreements" />
+                    <AgreementsChecks ref="checksRef" v-model="agreements" />
                   </v-col>
                 </v-row>
               </v-form>
@@ -105,7 +123,7 @@ import Api from '../api/api.js';
 import ComponentsUtils from './components.utils.js';
 import LanguageMenu from './base.language.menu.vue';
 import LanguageSelect from './base.language.select.vue';
-import Agreements from './base.agreements.vue';
+import AgreementsChecks from './base.agreements.checks.vue';
 import { setLanguage } from '../i18n.js';
 import { useI18n } from 'vue-i18n';
 const { t, locale } = useI18n();
@@ -123,7 +141,7 @@ const formValid = ref(false);
 const formRef = ref(null);
 const saveCall = ComponentsUtils.useSingleCall(); // one call at a time (handleSubmit)
 const error = ref('');
-const agreementsRef = ref(null);
+const checksRef = ref(null);
 const agreements = ref(null); // the versions of the agreements, when all are checked
 
 // the token is kept only in memory
@@ -236,10 +254,10 @@ async function submit() {
       state.value = 'invalid';
       return;
     }
-    // a document changed after it was read: read again (its box is not checked anymore); the link was not used
-    if (e.response?.status === 409) {
+    // a document changed after it was read: it is read again (its box is not checked anymore); the link was not used
+    const changed = await checksRef.value?.refresh();
+    if (changed) {
       error.value = t('agreements.changed');
-      await agreementsRef.value?.load();
       return;
     }
     const errText = ComponentsUtils.getErrorText(e, t);

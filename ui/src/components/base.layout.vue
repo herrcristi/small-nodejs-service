@@ -124,7 +124,7 @@
       <v-col class="text-center">
         © Small NodeJS Service
         <span class="mx-2">·</span>
-        <LegalLinks />
+        <AgreementsLinks />
       </v-col>
     </v-footer>
   </v-app>
@@ -137,7 +137,7 @@ import { useAuthStore, useAppStore } from '../stores/stores.js';
 import Api from '../api/api.js';
 import { useI18n } from 'vue-i18n';
 import LanguageMenu from './base.language.menu.vue';
-import LegalLinks from './base.legal.links.vue';
+import AgreementsLinks from './base.agreements.links.vue';
 import AgreementsAccept from './api.user.agreements.vue';
 const { t } = useI18n();
 

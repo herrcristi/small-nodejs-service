@@ -1,13 +1,13 @@
 /**
  * Test constants
  */
-const UsersAuthConstants = require('../services/users-auth/users-auth.constants.js');
+const UsersConstants = require('../services/users/users.constants.js');
 
 // the agreements accepted in their current versions (a user that can use its account)
 const AcceptedAgreements = Object.fromEntries(
-  Object.entries(UsersAuthConstants.Agreements).map(([name, agreement]) => [
+  Object.entries(UsersConstants.Agreements).map(([name, agreement]) => [
     name,
-    { version: agreement.version, acceptedAt: '2026-11-25T00:00:00.000Z' },
+    { version: agreement.version, date: agreement.date, acceptedAt: '2026-11-25T00:00:00.000Z' },
   ])
 );
 

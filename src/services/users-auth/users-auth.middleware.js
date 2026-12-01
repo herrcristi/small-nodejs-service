@@ -6,6 +6,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
 const UsersAuthRest = require('../rest/users-auth.rest.js');
+const UsersRest = require('../rest/users.rest.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 
 const Public = {
@@ -38,7 +39,9 @@ const Public = {
       `${UsersAuthRest.Constants.ApiPath}/reset-token/password`,
       `${UsersAuthRest.Constants.ApiPath}/setup-token/validate`,
       `${UsersAuthRest.Constants.ApiPath}/setup-token/account`,
-      `${UsersAuthRest.Constants.ApiPath}/agreements`, // only GET (the accept is /agreements/accept)
+      // the agreements (only GET: their acceptance is POST /users/:id/agreements, another path)
+      `${UsersRest.Constants.ApiPath}/agreements`,
+      `${UsersRest.Constants.ApiPath}/agreements/:id`,
     ];
     if (whitelistRoutes.includes(route)) {
       console.log(`\nRoute whitelisted: ${route}`);

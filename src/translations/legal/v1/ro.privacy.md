@@ -1,6 +1,6 @@
 # Politica de confidențialitate
 
-Data intrării în vigoare: {effectiveDate}
+Versiunea {version}, în vigoare de la {date}
 
 Această Politică de confidențialitate explică modul în care sunt prelucrate datele cu caracter personal ale utilizatorilor aplicației de gestionare a școlilor disponibile la {appUrl} („Aplicația”), în conformitate cu Regulamentul general privind protecția datelor (UE) 2016/679 („GDPR”) și cu legislația națională aplicabilă.
 

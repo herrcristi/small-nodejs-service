@@ -87,7 +87,7 @@ describe('Users Auth Functional', function () {
 
   // the versions of the agreements, as a person accepts them (all the checkboxes)
   const agreements = Object.fromEntries(
-    Object.entries(UsersAuthConstants.Agreements).map(([name, agreement]) => [name, agreement.version])
+    Object.entries(UsersConstants.Agreements).map(([name, agreement]) => [name, agreement.version])
   );
 
   /**
@@ -323,8 +323,9 @@ describe('Users Auth Functional', function () {
     chai.expect(r.body.agreementsPending).to.deep.equal([]);
     const users = await UsersDatabase.collection(_ctx);
     const user = await users.findOne({ email: studentEmail });
-    chai.expect(user.agreements.terms.version).to.equal(agreements.terms);
-    chai.expect(user.agreements.privacy.version).to.equal(agreements.privacy);
+    for (const name of Object.keys(agreements)) {
+      chai.expect(user.agreements[name].version).to.equal(agreements[name]);
+    }
 
     // an account created before the agreements
     await users.updateOne({ email: studentEmail }, { $unset: { agreements: '' } });
@@ -338,19 +339,26 @@ describe('Users Auth Functional', function () {
     chai.expect(rMe.body.agreementsPending).to.deep.equal(Object.keys(agreements));
     chai.expect((await api('get', ClassesConstants.ApiPath, { cookie, tenant: schoolID })).status).to.equal(403);
 
-    // the documents (public), then an older version: refused
-    const rDocuments = await api('get', `${AuthPath}/agreements`);
+    // the agreements and a document (public), then an older version: refused
+    const rDocuments = await api('get', `${UsersConstants.ApiPath}/agreements`);
     chai.expect(rDocuments.status).to.equal(200);
-    const read = Object.fromEntries(rDocuments.body.agreements.map((agreement) => [agreement.name, agreement.version]));
-    const rOld = await api('put', `${AuthPath}/agreements/accept`, { cookie, body: { ...read, terms: '2000-01-01' } });
-    chai.expect(rOld.status).to.equal(409);
+    chai.expect((await api('get', `${UsersConstants.ApiPath}/agreements/eula`)).status).to.equal(200);
+    const read = Object.fromEntries(rDocuments.body.data.map((agreement) => [agreement.name, agreement.version]));
+    const acceptPath = `${UsersConstants.ApiPath}/${r.body.userID}/agreements`;
+    const rOld = await api('post', acceptPath, { cookie, body: { ...read, terms: read.terms - 1 } });
+    chai.expect(rOld.status).to.equal(400);
+
+    // case: the agreements of another user (its admin): refused (not its own route)
+    const admin = await users.findOne({ email: schoolAdminEmail });
+    const rOther = await api('post', `${UsersConstants.ApiPath}/${admin.id}/agreements`, { cookie, body: read });
+    chai.expect(rOther.status).to.equal(401);
 
     // call: accepts the versions it read
-    const rAccept = await api('put', `${AuthPath}/agreements/accept`, { cookie, body: read });
+    const rAccept = await api('post', acceptPath, { cookie, body: read });
 
     // check: accepted, the routes of its role work again
     chai.expect(rAccept.status).to.equal(200);
-    chai.expect(rAccept.body.agreementsPending).to.deep.equal([]);
+    chai.expect((await api('get', `${AuthPath}/me`, { cookie })).body.agreementsPending).to.deep.equal([]);
     chai.expect((await api('get', ClassesConstants.ApiPath, { cookie, tenant: schoolID })).status).to.equal(200);
     chai.expect((await users.findOne({ email: studentEmail })).agreements.terms.version).to.equal(agreements.terms);
   }).timeout(30000);

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective date: {effectiveDate}
+Version {version}, effective date {date}
 
 This Privacy Policy explains how the personal data of the users of the school management application available at {appUrl} (the "Application") is processed, in accordance with the General Data Protection Regulation (EU) 2016/679 ("GDPR") and the applicable national law.
 

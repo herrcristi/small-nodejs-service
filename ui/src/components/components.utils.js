@@ -1,7 +1,9 @@
 /**
  * component utils
  */
-import { reactive } from 'vue';
+import { reactive, ref, watch, onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
+import Api from '../api/api.js';
 
 // the statuses of a failed request that have their own text (error.status.<status>); the others use the text of
 // their class (400 or 500)
@@ -88,6 +90,39 @@ const Utils = {
     };
 
     return calls;
+  },
+
+  /**
+   * the agreements (the end user license agreement, the terms and conditions, the privacy policy), in the language of
+   * the UI: read when the component is mounted and again when the language changes (the request has the language)
+   * returns { agreements: [ { name, version, date, title } ], error, load } (the text of one: Api.getAgreement)
+   */
+  useAgreements: () => {
+    const { locale } = useI18n();
+    const agreements = ref([]);
+    const error = ref(false);
+    const latestCall = Utils.useLatestCall(); // a late answer (the previous language) is dropped
+
+    async function load() {
+      const number = latestCall.next();
+      try {
+        const response = await Api.getAgreements();
+        if (latestCall.isLatest(number)) {
+          agreements.value = response.data?.data || [];
+          error.value = false;
+        }
+      } catch (e) {
+        console.error('The agreements could not be loaded', e);
+        if (latestCall.isLatest(number)) {
+          error.value = true;
+        }
+      }
+    }
+
+    onMounted(load);
+    watch(locale, load);
+
+    return { agreements, error, load };
   },
 
   /**

@@ -301,7 +301,7 @@ describe('Users Auth Service', function () {
     const password = testUser._test_data.origPassword + 'aA1!';
     const profile = { name: 'Jane Smith', birthday: '1990-05-01T00:00:00.000Z', language: 'ro' };
     // the versions of the agreements that the user read and accepted (all the checkboxes)
-    const agreements = _.mapValues(UsersAuthConstants.Agreements, (agreement) => agreement.version);
+    const agreements = _.mapValues(UsersRest.Constants.Agreements, (agreement) => agreement.version);
 
     // stub: the link of an invitation, the password, the profile
     const link = { id: 'link1', purpose: 'signup', userID: testUser.userID, username: testUser.id };
@@ -312,7 +312,7 @@ describe('Users Auth Service', function () {
     const stubEvent = sinon.stub(EventsRest, 'raiseEventForObject').resolves();
     sinon.stub(UsersAuthRest, 'raiseNotification').resolves();
     const stubProfile = sinon.stub(UsersRest, 'put').resolves({ status: 200, value: { id: testUser.userID } });
-    const stubAgreements = sinon.stub(UsersRest, 'putAgreements').resolves({ status: 200, value: {} });
+    const stubAgreements = sinon.stub(UsersRest, 'postAgreements').resolves({ status: 200, value: {} });
     const setupToken = getResetToken(testUser, 'signup');
 
     // call
@@ -324,14 +324,10 @@ describe('Users Auth Service', function () {
     chai.expect(stubProfile.firstCall.args[2].userID).to.equal(testUser.userID);
     chai.expect(stubEvent.firstCall.args[1]).to.equal('setupAccount');
 
-    // check: the agreements are kept on the user, each with its version and when it was accepted
+    // check: the agreements are accepted by the user of the link (its own: the user of the request), the versions it read
     chai.expect(stubAgreements.callCount).to.equal(1);
-    chai.expect(stubAgreements.firstCall.args[0]).to.equal(testUser.userID);
-    const saved = stubAgreements.firstCall.args[1].agreements;
-    chai.expect(_.mapValues(saved, (agreement) => agreement.version)).to.deep.equal(agreements);
-    for (const agreement of Object.values(saved)) {
-      chai.expect(new Date(agreement.acceptedAt).toISOString()).to.equal(agreement.acceptedAt);
-    }
+    chai.expect(stubAgreements.firstCall.args.slice(0, 2)).to.deep.equal([testUser.userID, agreements]);
+    chai.expect(stubAgreements.firstCall.args[2].userID).to.equal(testUser.userID);
 
     // case: the profile can not be saved
     stubProfile.resolves({ status: 500, error: { message: 'Database failure' } });
@@ -354,7 +350,7 @@ describe('Users Auth Service', function () {
     const cases = [
       { agreements: undefined, status: 400 },
       { agreements: _.omit(agreements, 'privacy'), status: 400 },
-      { agreements: { ...agreements, terms: '2000-01-01' }, status: 409 },
+      { agreements: { ...agreements, terms: agreements.terms - 1 }, status: 400 },
     ];
     for (const item of cases) {
       const resCase = await UsersAuthService.putSetupAccount(
