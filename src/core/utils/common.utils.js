@@ -15,6 +15,21 @@ const Public = {
   },
 
   /**
+   * the moment from which a duration is measured (getDuration); it is not the time of the clock, which can be set back (or
+   * forward) while something is measured
+   */
+  getStartTime: () => {
+    return performance.now();
+  },
+
+  /**
+   * the duration from a moment (getStartTime), in milliseconds
+   */
+  getDuration: (startTime) => {
+    return Math.round(performance.now() - startTime);
+  },
+
+  /**
    * is debug
    */
   isDebug: () => {
@@ -312,17 +327,25 @@ const Public = {
    * example: getCommonValues([['a', 'b', 'c'], ['b', 'c', 'd'], ['c', 'd']]) returns ['c']
    */
   getCommonValues: (lists) => {
-    const [firstList, ...otherLists] = lists;
+    // each value that is in all the lists so far, with the position of the last list that has it
+    const common = new Map();
+    for (const [position, list] of lists.entries()) {
+      // the first list gives the values, the next lists only mark the ones that they have too
+      for (const value of list) {
+        if (position === 0 || common.has(value)) {
+          common.set(value, position);
+        }
+      }
 
-    // the values that are in all the lists so far; a Set finds a value directly, without searching in a list
-    // example: at the start 'a', 'b' and 'c', after the second list 'b' and 'c', after the third list 'c'
-    const common = new Set(firstList);
-    for (const list of otherLists) {
-      const values = list.filter((value) => common.has(value));
-      common.clear();
-      values.forEach((value) => common.add(value));
+      // remove the values that this list does not have
+      // example: after the second list, 'b' and 'c' are marked with 1 and 'a' still has 0, so 'a' is removed
+      for (const [value, lastPosition] of common) {
+        if (lastPosition !== position) {
+          common.delete(value);
+        }
+      }
     }
-    return [...common];
+    return [...common.keys()];
   },
 
   /**

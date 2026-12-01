@@ -32,7 +32,7 @@ const Utils = {
     return {
       status,
       error: { message, error },
-      time: new Date() - time /*milliseconds*/,
+      time: CommonUtils.getDuration(time) /*milliseconds*/,
     };
   },
 
@@ -215,7 +215,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   getAll: async (config, filter, _ctx, options = null) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
     const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
 
     try {
@@ -235,15 +235,15 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} getAll with filter ${logFilter} returned ${
           values.length
-        } objs: ${JSON.stringify(logValues, null, 2)}. Finished in ${new Date() - time} ms`
+        } objs: ${JSON.stringify(logValues, null, 2)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: values, time: new Date() - time };
+      return { status: 200, value: values, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} getAll with filter ${logFilter}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -257,7 +257,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   getAllCount: async (config, filter, _ctx, options = null) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
     const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
 
     try {
@@ -266,17 +266,19 @@ const Public = {
       console.log(
         `\nDB Calling: ${
           config.serviceName
-        } getAllCount with filter ${logFilter} returned ${count} objs count. Finished in ${new Date() - time} ms`
+        } getAllCount with filter ${logFilter} returned ${count} objs count. Finished in ${CommonUtils.getDuration(
+          time
+        )} ms`
       );
 
-      return { status: 200, value: count, time: new Date() - time };
+      return { status: 200, value: count, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${
           config.serviceName
-        } getAllCount with filter ${logFilter}. Error ${CommonUtils.getLogError(e)}. Finished in ${
-          new Date() - time
-        } ms`
+        } getAllCount with filter ${logFilter}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -308,7 +310,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   getOne: async (config, objID, projection, _ctx, options = null) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     try {
       const filter = { id: objID };
@@ -319,7 +321,7 @@ const Public = {
           CommonUtils.protectData(value),
           null,
           2
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // not found
@@ -327,12 +329,12 @@ const Public = {
         return Utils.error(404, `Not found ${objID}`, time, _ctx);
       }
 
-      return { status: 200, value: value, time: new Date() - time };
+      return { status: 200, value: value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} getOne for ${objID}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -344,7 +346,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   post: async (config, objInfo, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     objInfo.id = objInfo.id || CommonUtils.uuidc();
     objInfo.createdTimestamp = new Date().toISOString();
@@ -359,7 +361,7 @@ const Public = {
           CommonUtils.protectData(objInfo),
           null,
           2
-        )} returned ${JSON.stringify(value, null, 2)}. Finished in ${new Date() - time} ms`
+        )} returned ${JSON.stringify(value, null, 2)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // not succeeded
@@ -367,14 +369,14 @@ const Public = {
         throw new Error(`Database insert failed`);
       }
 
-      return { status: 201, value: objInfo, time: new Date() - time };
+      return { status: 201, value: objInfo, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} post for ${JSON.stringify(
           CommonUtils.protectData(objInfo),
           null,
           2
-        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${new Date() - time} ms`
+        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -386,7 +388,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   delete: async (config, objID, projection, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     try {
       const filter = { id: objID };
@@ -401,7 +403,7 @@ const Public = {
           { ...r, value: CommonUtils.protectData(r.value) },
           null,
           2
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // not found
@@ -409,12 +411,12 @@ const Public = {
         return Utils.error(404, `Not found ${objID}`, time, _ctx);
       }
 
-      return { status: 200, value: r.value, time: new Date() - time };
+      return { status: 200, value: r.value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} delete for ${objID}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -427,7 +429,7 @@ const Public = {
    * return: { status, value: deleted count } or { status, error: { message, error } }
    */
   deleteAll: async (config, filter, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
     const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
 
     const findFilter = filter?.filter;
@@ -441,15 +443,15 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} deleteAll with filter ${logFilter} deleted ${
           r.deletedCount
-        } objs. Finished in ${new Date() - time} ms`
+        } objs. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.deletedCount, time: new Date() - time };
+      return { status: 200, value: r.deletedCount, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} deleteAll with filter ${logFilter}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -463,7 +465,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   put: async (config, objID, objInfo, projection, _ctx, options = null) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
     const extraFilter = options?.filter;
 
     try {
@@ -485,7 +487,7 @@ const Public = {
           { ...r, value: CommonUtils.protectData(r.value) },
           null,
           2
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // not found (or the filter is not matched)
@@ -493,12 +495,12 @@ const Public = {
         return await Utils.notMatched(config, objID, extraFilter, time, _ctx);
       }
 
-      return { status: 200, value: r.value, time: new Date() - time };
+      return { status: 200, value: r.value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} put for ${objID}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -513,7 +515,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   patch: async (config, objID, patchInfo, projection, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     // create operation
     let bulkOperations = [];
@@ -593,7 +595,7 @@ const Public = {
           { ...r, value: CommonUtils.protectData(r.value) },
           null,
           2
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // not found
@@ -601,12 +603,12 @@ const Public = {
         return Utils.error(404, `Not found: ${objID}`, time, _ctx);
       }
 
-      return { status: 200, value: r.value, time: new Date() - time };
+      return { status: 200, value: r.value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} patch for ${objID} with operation ${JSON.stringify(
           bulkOperations
-        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${new Date() - time} ms`
+        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -619,7 +621,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   addManyReferences: async (config, targetsIDs, ref, objInfo, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     try {
       // examples of fieldName: user, schools[]
@@ -689,19 +691,21 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} addManyReferences for field '${ref.fieldName}' for ids ${JSON.stringify(
           filters
-        )} with info ${JSON.stringify(objInfo)} returned ${JSON.stringify(r, null, 2)}. Finished in ${
-          new Date() - time
-        } ms`
+        )} with info ${JSON.stringify(objInfo)} returned ${JSON.stringify(
+          r,
+          null,
+          2
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, time: new Date() - time };
+      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} addManyReferences for field '${
           ref.fieldName
         }' for ids ${JSON.stringify(targetsIDs)} with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(
           e
-        )}. Finished in ${new Date() - time} ms`
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -718,7 +722,7 @@ const Public = {
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
   updateManyReferences: async (config, ref, objInfo, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     try {
       // examples of fieldName:
@@ -752,9 +756,9 @@ const Public = {
         console.log(
           `\nDB Calling: ${config.serviceName} updateManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
             objInfo
-          )}: no older referenced object. Finished in ${new Date() - time} ms`
+          )}: no older referenced object. Finished in ${CommonUtils.getDuration(time)} ms`
         );
-        return { status: 200, value: 0, ids: [], time: new Date() - time };
+        return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
       }
 
       // update obj: the filter is checked again by the write itself, so a newer referenced object written meanwhile (by
@@ -780,17 +784,19 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} updateManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
           objInfo
-        )} for ids ${JSON.stringify(ids)} returned ${JSON.stringify(r, null, 2)}. Finished in ${new Date() - time} ms`
+        )} for ids ${JSON.stringify(ids)} returned ${JSON.stringify(r, null, 2)}. Finished in ${CommonUtils.getDuration(
+          time
+        )} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, ids, time: new Date() - time };
+      return { status: 200, value: r.modifiedCount, ids, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} updateManyReferences for '${
           ref.fieldName
-        }' with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(e)}. Finished in ${
-          new Date() - time
-        } ms`
+        }' with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -805,7 +811,7 @@ const Public = {
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
   updateManyReferencesID: async (config, ref, previousID, objID, _ctx) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
 
     try {
       // the objects that reference the previous id
@@ -820,7 +826,7 @@ const Public = {
         .toArray();
       const ids = objects.map((item) => item.id);
       if (!ids.length) {
-        return { status: 200, value: 0, ids: [], time: new Date() - time };
+        return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
       }
 
       // their new id (the write checks the previous id again: an object changed meanwhile is not overwritten)
@@ -834,17 +840,23 @@ const Public = {
       );
 
       console.log(
-        `\nDB Calling: ${config.serviceName} updateManyReferencesID for '${ref.fieldName}' from ${previousID} to ${objID} for ids ${JSON.stringify(
-          ids
-        )} returned ${JSON.stringify(r, null, 2)}. Finished in ${new Date() - time} ms`
+        `\nDB Calling: ${config.serviceName} updateManyReferencesID for '${
+          ref.fieldName
+        }' from ${previousID} to ${objID} for ids ${JSON.stringify(ids)} returned ${JSON.stringify(
+          r,
+          null,
+          2
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, ids, time: new Date() - time };
+      return { status: 200, value: r.modifiedCount, ids, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} updateManyReferencesID for '${
           ref.fieldName
-        }' from ${previousID} to ${objID}. Error ${CommonUtils.getLogError(e)}. Finished in ${new Date() - time} ms`
+        }' from ${previousID} to ${objID}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(
+          time
+        )} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -858,7 +870,7 @@ const Public = {
    * return: { status, value } or { status, error: { message, error } }
    */
   deleteManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
-    const time = new Date();
+    const time = CommonUtils.getStartTime();
     const extraFilter = options?.filter;
 
     try {
@@ -926,17 +938,21 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} deleteManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
           objInfo
-        )} and filter ${JSON.stringify(extraFilter || {})} returned ${JSON.stringify(r, null, 2)}. Finished in ${new Date() - time} ms`
+        )} and filter ${JSON.stringify(extraFilter || {})} returned ${JSON.stringify(
+          r,
+          null,
+          2
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, time: new Date() - time };
+      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} deleteManyReferences for '${
           ref.fieldName
-        }' with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(e)}. Finished in ${
-          new Date() - time
-        } ms`
+        }' with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }

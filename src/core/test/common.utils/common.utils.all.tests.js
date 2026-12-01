@@ -20,6 +20,7 @@ require('./common.utils.getProjectedObj.test.js');
 require('./common.utils.obj2patch.test.js');
 require('./common.utils.patch2obj.test.js');
 require('./common.utils.hasCommonFields.test.js');
+require('./common.utils.getDuration.test.js');
 require('./common.utils.getValues.test.js');
 require('./common.utils.getCommonValues.test.js');
 require('./common.utils.removeField.test.js');

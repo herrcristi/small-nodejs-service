@@ -192,7 +192,7 @@ describe('Professors Service', function () {
   it('should getAllForReq only what the student or the professor sees', async () => {
     // stub
     const getPerson = (id) => ({ id, user: { name: id, email: `${id}@testdomain.test` } });
-    const schedule = { id: 's1', students: [{ id: 'user1' }] };
+    const schedule = { students: [{ id: 'user1' }], professors: [{ id: 'user2' }] };
     const stubSchedules = sinon.stub(SchedulesRest, 'getAll').resolves({ status: 200, value: [schedule] });
     const stubGetAll = sinon
       .stub(DbOpsUtils, 'getAll')
@@ -204,7 +204,7 @@ describe('Professors Service', function () {
     const res = await ProfessorsService.getAllForReq({ query: {} }, ctx);
 
     // check: the list and its count, with the emails
-    const seen = { $or: [{ 'schedules.id': { $in: ['s1'] } }, { 'schedules.id': { $in: [] } }] };
+    const seen = { $or: [{ id: { $in: ['user2'] } }, { id: { $in: [] } }] };
     chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(res.value.data).to.deep.equal([getPerson('user1'), getPerson('user2')]);

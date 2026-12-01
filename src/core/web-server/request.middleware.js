@@ -28,15 +28,17 @@ const Public = {
       reqTime: new Date().toISOString(),
     };
 
-    let time = new Date();
+    const time = CommonUtils.getStartTime();
     let call = `${req.method.toUpperCase()} ${req.path}`;
 
     res.on('finish', () => {
-      console.log(`\nRequest finished: ${call} -> Response: ${res.statusCode}. Time: ${new Date() - time} ms`);
+      console.log(
+        `\nRequest finished: ${call} -> Response: ${res.statusCode}. Time: ${CommonUtils.getDuration(time)} ms`
+      );
     });
 
     res.on('close', () => {
-      req._ctx.duration = new Date() - time;
+      req._ctx.duration = CommonUtils.getDuration(time);
       req._ctx.statusCode = res.statusCode;
       console.log(`\nRequest closed  : ${call} -> Response: ${res.statusCode}. Time: ${req._ctx.duration} ms`);
     });

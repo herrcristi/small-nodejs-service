@@ -21,71 +21,47 @@ const SchedulesRest = require('./rest/schedules.rest.js');
 const { roles: Permissions } = require('./config.roles.permissions.json');
 
 /**
- * the fields that the rule of each list (its show) can have; a field that is not here shows nothing
- *
- * the current user is inside the objects of the list:
- * - findBy: the field of the objects that has the id of the current user
- * example: the student jane asks for the groups, the rule is { "students": "contains-current-user" }
- *   the groups are found by 'students.id': the ones that have 'jane' in it, so the group A
- *
- * the current user is not inside the objects of the list, but in their schedules, which are read first:
- * - readSchedulesBy: the field of the schedules that has the id of the current user
- * - takeFromSchedules: the field of these schedules from which the ids are taken
- * - findBy: the field of the objects of the list that has one of the taken ids
- * example: the professor david asks for the groups, the rule is { "schedules.professors": "contains-current-user" }
- *   the schedules are read by 'professors.id': the ones that have 'david' in it, so the schedule math
- *   'groups.id' is taken from the schedule math: ['A']
- *   the groups are found by 'id': the ones that have one of ['A'] in it, so the group A
+ * the services that have a list, each from its own perspective; all the objects are found by their id
+ * - people: the places of the people inside its objects (references of its getConfig), each with the field of their ids
+ * - referencedBy: the places where the objects of the other services have its objects, each with the service and the
+ *   field of their ids
+ * - rest: where the service is read, for the ones that reference others
  */
-const StudentsRuleFields = {
-  id: { findBy: 'id' },
-  'schedules.professors': { readSchedulesBy: 'professors.id', takeFromSchedules: 'id', findBy: 'schedules.id' },
-  'groups.schedules.professors': {
-    readSchedulesBy: 'professors.id',
-    takeFromSchedules: 'groups.id',
-    findBy: 'groups.id',
+const Services = {
+  students: {
+    people: {},
+    referencedBy: {
+      'schedules.students': { serviceName: 'schedules', field: 'students.id' },
+      'schedules.groups.students': { serviceName: 'schedules', field: 'groups.students.id' },
+    },
   },
-};
-
-const ProfessorsRuleFields = {
-  'schedules.students': { readSchedulesBy: 'students.id', takeFromSchedules: 'id', findBy: 'schedules.id' },
-  'schedules.groups.students': {
-    readSchedulesBy: 'groups.students.id',
-    takeFromSchedules: 'id',
-    findBy: 'schedules.id',
+  professors: {
+    people: {},
+    referencedBy: {
+      'schedules.professors': { serviceName: 'schedules', field: 'professors.id' },
+    },
   },
-};
-
-const GroupsRuleFields = {
-  students: { findBy: 'students.id' },
-  'schedules.professors': { readSchedulesBy: 'professors.id', takeFromSchedules: 'groups.id', findBy: 'id' },
-};
-
-const SchedulesRuleFields = {
-  professors: { findBy: 'professors.id' },
-  students: { findBy: 'students.id' },
-  'groups.students': { findBy: 'groups.students.id' },
-};
-
-const RuleFields = {
-  students: StudentsRuleFields,
-  professors: ProfessorsRuleFields,
-  groups: GroupsRuleFields,
-  schedules: SchedulesRuleFields,
+  groups: {
+    people: {
+      students: { field: 'students.id' },
+    },
+    referencedBy: {
+      'schedules.groups': { serviceName: 'schedules', field: 'groups.id' },
+    },
+  },
+  schedules: {
+    people: {
+      professors: { field: 'professors.id' },
+      students: { field: 'students.id' },
+      'groups.students': { field: 'groups.students.id' },
+    },
+    referencedBy: {},
+    rest: SchedulesRest,
+  },
 };
 
 // the words of a rule; another word shows nothing
 const RuleWords = new Set(['is-current-user', 'contains-current-user']);
-
-// the places of the people inside the objects of each list
-// example: the schedule math has people in three places:
-//   'professors' (david), 'students' (mary) and 'groups.students' (jane and john, the students of its group A)
-const People = {
-  students: [],
-  professors: [],
-  groups: ['students'],
-  schedules: ['professors', 'students', 'groups.students'],
-};
 
 // the words of show (of the people inside an object) that depend on a setting of the school
 // example: 'school-setting-classmates' shows the people when the setting 'classmates' of the school is 'show'
@@ -98,19 +74,39 @@ const SchoolSettings = {
  */
 const Rules = {
   /**
-   * the fields of the rule of a list, as they are in RuleFields
-   * example: the rule of the groups for a student is { "students": "contains-current-user" }
-   *   returns [{ findBy: 'students.id' }]
+   * a field of the rule of a service: where the current user is, or null when the service does not have this field
+   * returns { serviceName, userField, referenceFields }: the objects of the service serviceName that have the current
+   * user in the field userField; when it is another service, the ids of the objects are in its fields referenceFields
    */
-  getRuleFields: (rule, serviceName) => {
-    const ruleFields = [];
-    for (const [name, word] of Object.entries(rule)) {
-      const ruleField = RuleFields[serviceName][name];
-      if (ruleField && RuleWords.has(word)) {
-        ruleFields.push(ruleField);
-      }
+  getRuleField: (serviceName, name) => {
+    // the object itself
+    // example: the rule of the students is { "id": "is-current-user" }
+    //   returns { serviceName: 'students', userField: 'id', referenceFields: [] }
+    if (name === 'id') {
+      return { serviceName, userField: 'id', referenceFields: [] };
     }
-    return ruleFields;
+
+    // the people inside the objects of the service
+    // example: the rule of the groups is { "students": "contains-current-user" }
+    //   returns { serviceName: 'groups', userField: 'students.id', referenceFields: [] }
+    const people = Services[serviceName].people[name];
+    if (people) {
+      return { serviceName, userField: people.field, referenceFields: [] };
+    }
+
+    // the people inside the objects of another service, that reference the objects of this one
+    // example: the rule of the groups is { "schedules.professors": "contains-current-user" }
+    //   the groups are referenced by the schedules (in 'groups.id'), which have people in 'professors'
+    //   returns { serviceName: 'schedules', userField: 'professors.id', referenceFields: ['groups.id'] }
+    const [otherName, ...placeNames] = name.split('.');
+    const references = Object.values(Services[serviceName].referencedBy);
+    const otherReferences = references.filter((reference) => reference.serviceName === otherName);
+    const otherPeople = otherReferences.length ? Services[otherName].people[placeNames.join('.')] : null;
+    if (otherPeople) {
+      const referenceFields = otherReferences.map((reference) => reference.field);
+      return { serviceName: otherName, userField: otherPeople.field, referenceFields };
+    }
+    return null;
   },
 
   /**
@@ -132,10 +128,16 @@ const Rules = {
       return null;
     }
 
-    // the objects of the rule
+    // the objects of the rule; a field or a word that does not exist shows nothing
     // example: the groups, for the role student
-    //   returns { permissions, showsAll: false, ruleFields: [{ findBy: 'students.id' }], hideFields: [] }
-    const ruleFields = Rules.getRuleFields(show, serviceName);
+    //   the ruleFields are [{ serviceName: 'groups', userField: 'students.id', referenceFields: [] }]
+    const ruleFields = [];
+    for (const [name, word] of Object.entries(show)) {
+      const ruleField = Rules.getRuleField(serviceName, name);
+      if (ruleField && RuleWords.has(word)) {
+        ruleFields.push(ruleField);
+      }
+    }
 
     // the rule shows only the current user, and nothing is hidden from itself
     // example: the students, for the role student: the rule is { "id": "is-current-user" }
@@ -144,65 +146,83 @@ const Rules = {
   },
 
   /**
-   * read the schedules that the fields of the rules need (readSchedulesBy): one read for all of them, no read when they
-   * need no schedules
-   * returns { status, value: [ schedules ] } or { status, error }
+   * read the objects of the other services that the rules need: one read for each other service, for all the rules of
+   * all the roles (no read when the rules need only this service)
+   * returns { status, value: { <other service>: [ objects ] } } or { status, error }
    */
-  getSchedules: async (ruleFields, _ctx) => {
-    // by which fields the schedules are read
-    // example: the professor david asks for the groups: 'professors.id'
-    // example: the student jane asks for the groups: none, the groups have their students
-    const readFields = new Set();
-    for (const { readSchedulesBy } of ruleFields) {
-      if (readSchedulesBy) {
-        readFields.add(readSchedulesBy);
+  getOtherObjects: async (serviceName, ruleFields, _ctx) => {
+    // what is needed from each other service: the fields that can have the current user, and the fields to read
+    // example: david (a professor) asks for the groups
+    //   for the schedules: the userFields are 'professors.id', the fields are 'professors.id' and 'groups.id'
+    // example: jane (a student) asks for the groups: nothing, the rule is about the groups
+    const needs = new Map();
+    for (const { serviceName: otherName, userField, referenceFields } of ruleFields) {
+      if (otherName === serviceName) {
+        continue;
       }
-    }
-    if (!readFields.size) {
-      return { status: 200, value: [] };
+      if (!needs.has(otherName)) {
+        needs.set(otherName, { userFields: new Set(), fields: new Set() });
+      }
+      const { userFields, fields } = needs.get(otherName);
+      userFields.add(userField);
+      [userField, ...referenceFields].forEach((field) => fields.add(field));
     }
 
-    // the schedules that have the current user in one of these fields, with only the fields that are used
-    // example: the search is 'professors.id=string(david)&projection=id,groups.id,professors.id'
-    //   and the answer is [{ id: 'math', groups: [{ id: 'A' }], professors: [{ id: 'david' }] }]
-    const names = [...readFields].join(',');
-    const search = `${names}=string(${_ctx.userID})&projection=id,groups.id,${names}`;
-    return await SchedulesRest.getAll(search, _ctx);
+    // the objects that have the current user in one of these fields
+    // example: david asks for the groups: 'professors.id=string(david)&projection=professors.id,groups.id'
+    //   and the answer is [{ professors: [{ id: 'david' }], groups: [{ id: 'A' }] }] (the schedule math)
+    const otherObjects = {};
+    for (const [otherName, { userFields, fields }] of needs) {
+      const userNames = [...userFields].join(',');
+      const projection = [...fields].join(',');
+      const search = `${userNames}=string(${_ctx.userID})&projection=${projection}`;
+      const r = await Services[otherName].rest.getAll(search, _ctx);
+      if (r.error) {
+        return r;
+      }
+      otherObjects[otherName] = r.value;
+    }
+    return { status: 200, value: otherObjects };
   },
 
   /**
-   * the condition of a field of a rule: the objects of the list that have one of the values in the field findBy
-   * schedules: the ones that were read (getSchedules)
-   * returns { findBy, values } (values is a Set)
+   * the condition of a field of a rule: the objects of the service that have one of the ids in the field
+   * otherObjects: the objects of the other services that were read (getOtherObjects)
+   * returns { field, ids } (ids is a Set)
    */
-  getCondition: ({ readSchedulesBy, takeFromSchedules, findBy }, schedules, userID) => {
-    // the objects that have the current user
-    // example: jane asks for the groups, the field of the rule is { findBy: 'students.id' }
-    //   returns { findBy: 'students.id', values: ['jane'] }
-    if (!readSchedulesBy) {
-      return { findBy, values: new Set([userID]) };
+  getCondition: (serviceName, ruleField, otherObjects, userID) => {
+    // the current user is in the objects of this service
+    // example: jane asks for the groups
+    //   the field of the rule is { serviceName: 'groups', userField: 'students.id', referenceFields: [] }
+    //   returns { field: 'students.id', ids: ['jane'] }
+    if (ruleField.serviceName === serviceName) {
+      return { field: ruleField.userField, ids: new Set([userID]) };
     }
 
-    // the objects of the schedules that have the current user
-    // example: david asks for the groups, the field of the rule is
-    //   { readSchedulesBy: 'professors.id', takeFromSchedules: 'groups.id', findBy: 'id' }
-    //   the schedule math has 'david' in 'professors.id', its 'groups.id' is ['A']
-    //   returns { findBy: 'id', values: ['A'] }
-    const values = new Set();
-    for (const schedule of schedules) {
-      // a schedule can be read for another field, so it is checked for this one
-      const usersIDs = CommonUtils.getValues(schedule, readSchedulesBy);
-      if (usersIDs.includes(userID)) {
-        const takenIDs = CommonUtils.getValues(schedule, takeFromSchedules);
-        takenIDs.forEach((id) => values.add(id));
+    // the current user is in the objects of another service: the objects of this one are found by the ids it has
+    // example: david asks for the groups
+    //   the field of the rule is
+    //   { serviceName: 'schedules', userField: 'professors.id', referenceFields: ['groups.id'] }
+    //   the schedule math has david in 'professors.id', and the groups ['A'] in 'groups.id'
+    //   returns { field: 'id', ids: ['A'] }
+    const ids = new Set();
+    for (const obj of otherObjects[ruleField.serviceName]) {
+      // an object can be read for another field, so it is checked for this one
+      const usersIDs = CommonUtils.getValues(obj, ruleField.userField);
+      if (!usersIDs.includes(userID)) {
+        continue;
+      }
+      for (const referenceField of ruleField.referenceFields) {
+        const referencedIDs = CommonUtils.getValues(obj, referenceField);
+        referencedIDs.forEach((id) => ids.add(id));
       }
     }
-    return { findBy, values };
+    return { field: 'id', ids };
   },
 
   /**
    * the filter of the list: the objects of at least one condition
-   * example: the conditions are [{ findBy: 'students.id', values: ['jane'] }, { findBy: 'id', values: ['A'] }]
+   * example: the conditions are [{ field: 'students.id', ids: ['jane'] }, { field: 'id', ids: ['A'] }]
    *   returns { $or: [{ 'students.id': { $in: ['jane'] } }, { id: { $in: ['A'] } }] }
    */
   getFilter: (conditions) => {
@@ -211,7 +231,7 @@ const Rules = {
       return { id: { $in: [] } };
     }
 
-    const filters = conditions.map(({ findBy, values }) => ({ [findBy]: { $in: [...values] } }));
+    const filters = conditions.map(({ field, ids }) => ({ [field]: { $in: [...ids] } }));
     return { $or: filters };
   },
 };
@@ -248,7 +268,7 @@ const Search = {
     const hiddenFields = [...hideFields];
 
     // the hidden fields of the people inside the objects
-    for (const place of People[serviceName]) {
+    for (const place of Object.keys(Services[serviceName].people)) {
       const people = permissions[`${serviceName}.${place}`];
       if (people?.show === 'all') {
         // all the people are seen, without some of their fields
@@ -313,7 +333,7 @@ const Answer = {
    * example: david (a professor) asks for the groups, 'groups.students' is 'all' for it, so {}
    */
   getSettings: async (objs, { serviceName, roles }, _ctx) => {
-    for (const place of People[serviceName]) {
+    for (const place of Object.keys(Services[serviceName].people)) {
       const people = roles.map(({ permissions }) => permissions[`${serviceName}.${place}`]);
       const isBySetting = people.some((permission) => SchoolSettings[permission?.show]);
       const hasPeople = objs.some((obj) => CommonUtils.getValues(obj, place).length);
@@ -341,7 +361,7 @@ const Answer = {
 
   /**
    * if an object of the list is shown by a role: the same conditions as the filter, checked on the object
-   * example: the role student of jane has the conditions [{ findBy: 'students.id', values: ['jane'] }]
+   * example: the role student of jane has the conditions [{ field: 'students.id', ids: ['jane'] }]
    *   the group A has ['jane', 'john'] in 'students.id': true
    *   the group B has ['mary'] in 'students.id': false
    */
@@ -350,9 +370,9 @@ const Answer = {
       return true;
     }
 
-    return conditions.some(({ findBy, values }) => {
-      const objValues = CommonUtils.getValues(obj, findBy);
-      return objValues.some((value) => values.has(value));
+    return conditions.some(({ field, ids }) => {
+      const objIDs = CommonUtils.getValues(obj, field);
+      return objIDs.some((id) => ids.has(id));
     });
   },
 
@@ -365,7 +385,7 @@ const Answer = {
     //   the group A is shown by its role student, the group B by its role professor
     const rolesOfObject = roles.filter((role) => Answer.isShownBy(obj, role));
 
-    // which role shows the object is known only if the answer has the fields of the conditions (the ones of findBy)
+    // which role shows the object is known only if the answer has the fields of the conditions
     // example: jane asks for the groups with only the names of their students: the answer does not have 'students.id'
     //   and 'id', so it is not known if a group is the one where it is a student, or the one that it teaches
     const isKnown = rolesOfObject.length > 0;
@@ -431,6 +451,7 @@ const Public = {
    * restrict a list to what the caller sees: its filter (any of its roles; none: nothing); a search or a sort by what
    * it does not see is refused (400)
    * filter: { filter, projection, limit, skip, sort } (RestApiUtils.buildFilterFromReq), changed
+   * serviceName: the service of the list
    * returns { status, value: scope } or { status, error }; scope: what the caller sees, for hide; null: everything
    */
   restrict: async (filter, serviceName, _ctx) => {
@@ -442,7 +463,8 @@ const Public = {
 
     // 1. what each role sees of the list, without the roles that see nothing of it
     // example: jane (the roles are ['student']) asks for the groups
-    //   [{ permissions, showsAll: false, ruleFields: [{ findBy: 'students.id' }], hideFields: [] }]
+    //   the role is { permissions, showsAll: false, ruleFields, hideFields: [] }
+    //   its ruleFields are [{ serviceName: 'groups', userField: 'students.id', referenceFields: [] }]
     const allRoles = _ctx.roles.map((role) => Rules.getRole(Permissions[role], serviceName));
     let roles = allRoles.filter((role) => role);
 
@@ -461,21 +483,22 @@ const Public = {
     // objects have people inside: each role can see other people of them
     // example: a student that is also a professor asks for the professors: only the role professor is kept, it sees all
     const rolesThatSeeAll = roles.filter((role) => role.showsAll);
-    if (rolesThatSeeAll.length && !People[serviceName].length) {
+    const places = Object.keys(Services[serviceName].people);
+    if (rolesThatSeeAll.length && !places.length) {
       roles = rolesThatSeeAll;
     }
 
     // 4. the conditions of each role, with one read of the schedules for all of them (or none)
-    // example: jane asks for the groups: [{ findBy: 'students.id', values: ['jane'] }], no read
-    // example: david asks for the groups: [{ findBy: 'id', values: ['A'] }], the schedules of david are read
+    // example: jane asks for the groups: [{ field: 'students.id', ids: ['jane'] }], no read
+    // example: david asks for the groups: [{ field: 'id', ids: ['A'] }], the schedules of david are read
     const ruleFields = roles.flatMap((role) => role.ruleFields);
-    const rSchedules = await Rules.getSchedules(ruleFields, _ctx);
-    if (rSchedules.error) {
-      return rSchedules;
+    const rOther = await Rules.getOtherObjects(serviceName, ruleFields, _ctx);
+    if (rOther.error) {
+      return rOther;
     }
     for (const role of roles) {
       role.conditions = role.ruleFields.map((ruleField) =>
-        Rules.getCondition(ruleField, rSchedules.value, _ctx.userID)
+        Rules.getCondition(serviceName, ruleField, rOther.value, _ctx.userID)
       );
     }
 
@@ -516,8 +539,9 @@ const Public = {
 
     // 3. the people inside the objects
     // example: jane asks for the groups: the students of the group A are [jane, john without its email]
+    const places = Object.keys(Services[scope.serviceName].people);
     for (const obj of objs) {
-      for (const place of People[scope.serviceName]) {
+      for (const place of places) {
         Answer.hidePeople(obj, place, scope, rSettings.value);
       }
     }
@@ -554,4 +578,4 @@ const Public = {
   },
 };
 
-module.exports = { ...Public, People, RuleFields, SchoolSettings };
+module.exports = { ...Public, Services, SchoolSettings };

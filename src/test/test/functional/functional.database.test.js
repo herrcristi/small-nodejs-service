@@ -1308,11 +1308,13 @@ describe('Database Functional', function () {
    * again later), without the text of the database
    */
   it('should answer 503 when a database call runs longer than its time limit', async () => {
-    // an object, read by a slow query (1.2 seconds for each object)
+    // an object, read by a slow query (8 seconds for each object: the call is stopped after 1 second; the time limit of
+    // the database follows the clock of the machine, so a clock that is set back by a few seconds during the call, as in
+    // a virtual machine, only stops it later)
     const collection = database.collection('dbtests');
     await collection.insertOne({ id: 'O1', name: 'Jane Smith' });
     const config = { serviceName: 'ServiceTest', collection, maxTimeMS: 1000 };
-    const slowFilter = { $where: 'sleep(1200) || true' };
+    const slowFilter = { $where: 'sleep(8000) || true' };
 
     // call: a time limit of 1 second
     const resRead = await DBOpsUtils.getAll(config, { filter: slowFilter, projection: { _id: 0 } }, _ctx);
@@ -1325,7 +1327,7 @@ describe('Database Functional', function () {
     }
     const count = await collection.countDocuments({ id: 'O1' });
     chai.expect(count).to.equal(1);
-  }).timeout(10000);
+  }).timeout(20000);
 
   /**
    * updateManyReferencesID: where an object that got another id is referenced, it takes its new id (in an array and

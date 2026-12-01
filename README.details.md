@@ -143,7 +143,7 @@ Every list, and every place where people are inside an object, has its own entry
 "schedules": { "show": { "students": "contains-current-user", "groups.students": "contains-current-user" } }
 ```
 
-- **`show` of a list** (`students`, `professors`, `groups`, `schedules`): `all`, `none`, or a rule on its objects, where one of the fields is enough. `"students": "contains-current-user"` shows the groups whose `students` contain the current user; `"id": "is-current-user"` shows only itself. A field can also go through the schedules of the objects: `"schedules.professors"` on a group, `"groups.schedules.professors"` on a student. The fields that the rule of each list can use are in `roles.permissions.js` (`StudentsRuleFields`, `ProfessorsRuleFields`, `GroupsRuleFields`, `SchedulesRuleFields`); a field or a word that is not there shows nothing.
+- **`show` of a list** (`students`, `professors`, `groups`, `schedules`): `all`, `none`, or a rule on its objects, where one of the fields is enough. `"students": "contains-current-user"` shows the groups whose `students` contain the current user; `"id": "is-current-user"` shows only itself. A field can also be about the schedules that have the objects: `"schedules.professors"` on a group shows the groups of the schedules whose `professors` contain the current user; on a student, the students of these schedules and of their groups. The services are described in `roles.permissions.js` (`Services`: the people inside their objects, and the places of the other services that have their objects), and a test compares them with their references. A field or a word that does not exist shows nothing.
 - **`show` of the people inside an object** (`groups.students`, `schedules.professors`, `schedules.students`, `schedules.groups.students`): `all`, `none`, or `school-setting-<name>`, which is all of them when that setting of the school is `show` and none otherwise. The current user is always shown.
 - **`hideFields`**: the fields that are removed from the answer (never from the current user itself). It is always written for people, also when it is empty.
 - What is not written is not seen. A search or a sort by what the caller does not see is refused (`400`), since it would tell it.
@@ -151,7 +151,7 @@ Every list, and every place where people are inside an object, has its own entry
 - A group or a schedule that the caller does not see answers `404` (as one that does not exist). A call of another service is not restricted.
 - The login and `GET /users-auth/me` answer, with each school, the fields that all the roles hide (`hideFields`, for example `{ "groups.students": ["user.email"] }`), so the UI does not show their columns.
 
-A rule is a filter on the read that is done anyway. Only a rule that goes through the schedules reads them first: one read for all the objects and all the roles. The setting of the school is one more read, only when the answer has people that depend on it.
+A rule is a filter on the read that is done anyway. Only a rule about the schedules reads them first (one read for all the objects and all the roles), and the objects are found by the ids that these schedules have. The setting of the school is one more read, only when the answer has people that depend on it.
 
 To add a role: its name in `UsersConstants.Roles`, its routes in `config.roles.routes.json`, all its entries in `config.roles.permissions.json` (a test fails when one is missing or not valid), and its pages in `ui/src/auth.js`.
 

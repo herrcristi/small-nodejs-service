@@ -134,7 +134,7 @@ const Private = {
 
     console.log(`\nCurrent url to call: ${config.method} ${srvUri}`);
 
-    let time = new Date();
+    const time = CommonUtils.getStartTime();
 
     // service2service auth
     // the token is for this request only (method and url), for a short time, and only once (jti)
@@ -142,7 +142,7 @@ const Private = {
       _ctx, // original ctx
       method: config.method.toUpperCase(),
       url: srvUri,
-      timestamp: time.toISOString(),
+      timestamp: new Date().toISOString(), // the time of the clock: it is compared with the one of the called service
       jti: CommonUtils.uuidc(),
       options: config.options, // the options of a read, for the called route
     };
@@ -174,7 +174,7 @@ const Private = {
       console.log(
         `\nCalling ${config.method} ${srvUri} returned status: ${r.status}, body: ${
           CommonUtils.isDebug() ? JSON.stringify(r.data || '').slice(0, 2000) : '***'
-        }. Finished in ${new Date() - time} ms`
+        }. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       // failed: a refused request (400) keeps the reason the service gave (its detail), which the caller sends to the
@@ -191,7 +191,9 @@ const Private = {
       // success
       return { status: r.status, value: r.data };
     } catch (e) {
-      console.log(`\nCalling ${config.method} ${srvUri} failed: ${e?.message}. Finished in ${new Date() - time} ms`);
+      console.log(
+        `\nCalling ${config.method} ${srvUri} failed: ${e?.message}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
 
       return { status: 500, error: { message: e?.message, error: e?.message } };
     }
