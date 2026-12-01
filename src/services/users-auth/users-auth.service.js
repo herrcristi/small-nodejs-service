@@ -18,6 +18,7 @@ const UsersAuthRest = require('../rest/users-auth.rest.js');
 const UsersRest = require('../rest/users.rest.js');
 const EventsRest = require('../rest/events.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
+const RolesPermissions = require('../roles.permissions.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 const UsersAuthSessionsService = require('./users-auth.sessions.service.js'); // the sessions and the emailed links
@@ -179,7 +180,7 @@ const Private = {
 
   ReadMethods: ['GET', 'HEAD'], // the requests that do not change data (the others are authorized on the primary)
 
-  // the routes of a user that has not accepted the current agreements (config.roles.json): accept them, read the
+  // the routes of a user that has not accepted the current agreements (config.roles.routes.json): accept them, read the
   // current user, log out, delete its account
   AgreementsPendingRole: 'agreements-pending',
 
@@ -370,7 +371,7 @@ const Private = {
    * init roles access by role and method
    */
   initRolesAccess: () => {
-    const rolesPath = path.join(__dirname, '../config.roles.json');
+    const rolesPath = path.join(__dirname, '../config.roles.routes.json');
     const rolesText = fs.readFileSync(rolesPath);
     const roles = JSON.parse(rolesText);
     for (const role in roles.roles) {
@@ -831,6 +832,7 @@ const Public = {
     await EventsRest.raiseEventForObject(UsersAuthConstants.ServiceName, Private.Action.Login, eventO, eventO, _ctx);
 
     // success
+    const memberships = Private.getMemberships(user);
     return {
       status: 200,
       token: rT.value,
@@ -840,7 +842,7 @@ const Public = {
         status: user.status,
         name: user.name,
         language: user.language, // the language of the UI chosen by the user (none: the default of the UI)
-        schools: Private.getMemberships(user),
+        schools: RolesPermissions.addHideFields(memberships), // with the fields that it does not see in them
         // the agreements to accept before using the account (an account created before them, or a changed document)
         agreementsPending: Private.getPendingAgreements(user),
       },

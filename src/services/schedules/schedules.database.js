@@ -51,6 +51,7 @@ const Public = {
     await coll?.createIndex({ 'groups.id': 1 }, {});
     await coll?.createIndex({ 'professors.id': 1 }, {});
     await coll?.createIndex({ 'students.id': 1 }, {});
+    await coll?.createIndex({ 'groups.students.id': 1 }, {}); // the schedules that a student attends by its groups
 
     console.log(`\nIndexes added for ${collName}`);
   },

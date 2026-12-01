@@ -310,7 +310,19 @@ describe('Users Auth Controller', function () {
       username: testUser.email,
       name: testUser.name,
       language: 'ro',
-      schools: testUser.schools,
+      // with the fields that it does not see in each school: a student, then a professor that is also an admin
+      schools: [
+        {
+          ...testUser.schools[0],
+          hideFields: {
+            students: ['user.email'],
+            'groups.students': ['user.email'],
+            'schedules.students': ['user.email'],
+            'schedules.groups.students': ['user.email'],
+          },
+        },
+        { ...testUser.schools[1], hideFields: {} },
+      ],
       agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
       expires: '', // ignore expires for testing
     });

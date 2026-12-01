@@ -39,57 +39,40 @@ export async function processLoginResponse(response, options = {}) {
 }
 
 /**
- * get current roles permissions
- * normally this should be returned by backend on login
+ * the pages of each role: what it reads, and what it changes (the server decides, config.roles.routes.json: these only
+ * show the pages and the buttons); the fields that are hidden in the pages of a school (the emails) come from the server
+ * with each school (hideFields, config.roles.permissions.json)
+ */
+const MemberPages = ['students', 'professors', 'groups', 'locations', 'classes', 'schedules'];
+const SchoolPages = [...MemberPages, 'admins'];
+const PortalPages = ['schools', 'users'];
+const RolesPages = {
+  student: { read: MemberPages, write: [] },
+  professor: { read: MemberPages, write: [] },
+  // settings: of the school
+  admin: { read: [...SchoolPages, 'settings', 'events'], write: [...SchoolPages, 'settings'] },
+  // users: all the users of the portal; globalEvents: the events outside the schools (logins, password resets)
+  'portal-admin': { read: [...PortalPages, 'globalEvents'], write: PortalPages },
+};
+
+/**
+ * get current roles permissions: the pages of the roles in the school, and the fields that are hidden in them
+ * returns { <page>: { read, write }, hideFields: { students: [ fields ], 'groups.students': [ fields ], ... } }
  */
 export function getRolesPermissions(tenantID, loginData) {
   try {
     // filter for current tenantID and active status
-    let schools = Array.isArray(loginData?.schools) ? loginData.schools : [];
-    schools = schools.filter((s) => s.id === tenantID && s.status === 'active');
+    const schools = Array.isArray(loginData?.schools) ? loginData.schools : [];
+    const school = schools.find((s) => s.id === tenantID && s.status === 'active');
+    const rolesPages = (school?.roles || []).map((role) => RolesPages[role]).filter((pages) => pages);
 
-    const roles = schools.length > 0 && Array.isArray(schools[0].roles) ? schools[0].roles : [];
-
-    // create roles map
-    let isAtLeast = {
-      student: 0,
-      professor: 0,
-      admin: 0,
-      portalAdmin: 0,
-    };
-    for (const role of roles) {
-      if (role == 'student') {
-        isAtLeast.student = 1;
-      } else if (role == 'professor') {
-        isAtLeast.student = 1;
-        isAtLeast.professor = 1;
-      } else if (role == 'admin') {
-        isAtLeast.student = 1;
-        isAtLeast.professor = 1;
-        isAtLeast.admin = 1;
-      } else if (role == 'portal-admin') {
-        isAtLeast.portalAdmin = 1;
-      }
+    const permissions = { hideFields: school?.hideFields || {} };
+    for (const page of new Set(Object.values(RolesPages).flatMap(({ read }) => read))) {
+      permissions[page] = {
+        read: rolesPages.some(({ read }) => read.includes(page)) ? 1 : 0,
+        write: rolesPages.some(({ write }) => write.includes(page)) ? 1 : 0,
+      };
     }
-
-    const permissions = {
-      schools: { read: isAtLeast.portalAdmin, write: isAtLeast.portalAdmin },
-      users: { read: isAtLeast.portalAdmin, write: isAtLeast.portalAdmin }, // all the users of the portal
-
-      admins: { read: isAtLeast.admin, write: isAtLeast.admin },
-      students: { read: isAtLeast.student, write: isAtLeast.admin },
-      professors: { read: isAtLeast.student, write: isAtLeast.admin },
-      groups: { read: isAtLeast.student, write: isAtLeast.admin },
-      locations: { read: isAtLeast.student, write: isAtLeast.admin },
-      classes: { read: isAtLeast.student, write: isAtLeast.admin },
-      schedules: { read: isAtLeast.student, write: isAtLeast.admin },
-
-      settings: { read: isAtLeast.admin, write: isAtLeast.admin }, // the settings of the school
-
-      events: { read: isAtLeast.admin, write: 0 },
-      globalEvents: { read: isAtLeast.portalAdmin, write: 0 }, // the events outside the schools (logins, password resets)
-    };
-
     return permissions;
   } catch (e) {
     console.error('Error processing roles permissions', e);

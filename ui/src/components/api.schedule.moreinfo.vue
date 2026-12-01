@@ -43,6 +43,7 @@
           -->
           <ApiRefProfessors
             ref="fieldDetailsProfessorsComponent"
+            place="schedules.professors"
             :titleAdd="itemDetails.name"
             :items="fieldProfessors"
             :apiFn="{
@@ -116,6 +117,7 @@
           -->
           <ApiRefStudents
             ref="fieldDetailsGroupsStudentsComponent"
+            place="schedules.groups.students"
             title="schedules.groups.students"
             :titleAdd="itemDetails.name"
             :items="fieldGroupsStudents"
@@ -137,6 +139,7 @@
           -->
           <ApiRefStudents
             ref="fieldDetailsExtraStudentsComponent"
+            place="schedules.students"
             title="schedules.extra.students"
             :titleAdd="itemDetails.name"
             :items="fieldExtraStudents"

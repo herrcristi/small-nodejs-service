@@ -1,0 +1,57 @@
+{
+  "about": [
+    "what each role sees of its school (all: everything, none: nothing); what is not written here is not seen",
+    "show, of a list (students, professors, groups, schedules): all, none, or the objects where one of these fields is, or contains, the current user",
+    "show, of the people inside an object (groups.students: the students of a group): all, none, or school-setting-<name>: all when this setting of the school is 'show', none otherwise; the current user is always shown",
+    "hideFields: the fields that are removed from the objects that are shown (never from the current user itself)"
+  ],
+
+  "roles": {
+    "admin": "all",
+
+    "portal-admin": "none",
+
+    "professor": {
+      "students": {
+        "show": {
+          "schedules.professors": "contains-current-user",
+          "groups.schedules.professors": "contains-current-user"
+        },
+        "hideFields": []
+      },
+      "professors": { "show": "all", "hideFields": [] },
+
+      "groups": { "show": { "schedules.professors": "contains-current-user" } },
+      "groups.students": { "show": "all", "hideFields": [] },
+
+      "schedules": { "show": { "professors": "contains-current-user" } },
+      "schedules.professors": { "show": "all", "hideFields": [] },
+      "schedules.students": { "show": "all", "hideFields": [] },
+      "schedules.groups.students": { "show": "all", "hideFields": [] }
+    },
+
+    "student": {
+      "students": { "show": { "id": "is-current-user" }, "hideFields": ["user.email"] },
+      "professors": {
+        "show": {
+          "schedules.students": "contains-current-user",
+          "schedules.groups.students": "contains-current-user"
+        },
+        "hideFields": []
+      },
+
+      "groups": { "show": { "students": "contains-current-user" } },
+      "groups.students": { "show": "school-setting-classmates", "hideFields": ["user.email"] },
+
+      "schedules": {
+        "show": {
+          "students": "contains-current-user",
+          "groups.students": "contains-current-user"
+        }
+      },
+      "schedules.professors": { "show": "all", "hideFields": [] },
+      "schedules.students": { "show": "school-setting-classmates", "hideFields": ["user.email"] },
+      "schedules.groups.students": { "show": "school-setting-classmates", "hideFields": ["user.email"] }
+    }
+  }
+}

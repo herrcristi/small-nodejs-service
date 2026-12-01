@@ -136,6 +136,8 @@ const currentUserID = auth?.raw?.userID;
 const app = useAppStore();
 const read = app?.rolesPermissions?.students?.read;
 const write = app?.rolesPermissions?.students?.write;
+// without the fields that the user does not see of others (the email)
+const getFields = (fields) => ComponentsUtils.getShownFields(fields, 'students', app?.rolesPermissions);
 
 /**
  * fields
@@ -143,10 +145,10 @@ const write = app?.rolesPermissions?.students?.write;
 const apiFields = {
   // the status of the referenced user: the user status while it has the role, removed (the role was removed) or deleted
   // (the account was deleted): a removed member stays in the list (by the setting of the school), to know what happened
-  fields: ['user.name', 'user.status', 'user.email'],
-  projectionFields: ['user.name', 'user.status', 'user.email'],
-  sortFields: ['user.name', 'user.status', 'user.email'],
-  filterFields: ['user.name', '_lang.user.status', 'user.email'],
+  fields: getFields(['user.name', 'user.status', 'user.email']),
+  projectionFields: getFields(['user.name', 'user.status', 'user.email']),
+  sortFields: getFields(['user.name', 'user.status', 'user.email']),
+  filterFields: getFields(['user.name', '_lang.user.status', 'user.email']),
   addFields: ['user.email', 'user.language'], // the language of the invitation (its email, the new user)
   editFields: ['user.name'], // the status of a person is global: only a portal admin changes it
 };

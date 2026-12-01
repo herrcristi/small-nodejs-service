@@ -48,7 +48,7 @@ sequenceDiagram
 
 1. **Token:** the browser sends the HttpOnly cookie automatically. The token proves who the user is.
 2. **Tenant:** `x-tenant-id` says which school the request is for. The user must be a member of it.
-3. **Route and role:** `config.roles.json` lists which roles may call which route. The role is the one the user has _in that school_.
+3. **Route and role:** `config.roles.routes.json` lists which roles may call which route. The role is the one the user has _in that school_.
 4. **Context:** the controller receives the resolved user and tenant as `req._ctx`, and services use it to pick the tenant's data.
 
 ## Domain model
@@ -126,21 +126,40 @@ After login the UI shows the active schools. The school the user picks becomes `
 | `student`      | a school          | The same read-only access as a professor                                                                                                          |
 | `portal-admin` | the Portal School | Runs the portal: creates schools and manages the other portal admins (next section)                                                               |
 
-**What a member sees of its school** (the roles permissions, `src/services/roles.permissions.js`). The role matrix allows a route; the lists and the details then show only what concerns the caller, by its roles in the school of the request (an admin sees everything; a member that is both a professor and a student sees what each role sees):
+**What a member sees of its school** (the roles permissions). `config.roles.routes.json` allows a route; what the route shows is decided in one file, `src/services/config.roles.permissions.json`, by the roles of the caller in the school of the request, and applied by `src/services/roles.permissions.js`. Today:
 
-| Caller    | Students                                                   | Professors                      | Groups                      | Schedules                                          |
-| --------- | ---------------------------------------------------------- | ------------------------------- | --------------------------- | -------------------------------------------------- |
-| Admin     | all                                                        | all                             | all                         | all                                                |
-| Professor | the students of its schedules (listed, or in their groups) | only itself                     | the groups of its schedules | the ones where it is listed                        |
-| Student   | only itself                                                | the professors of its schedules | its groups                  | the ones where it, or one of its groups, is listed |
+| Role           | `students`                                           | `professors`     | `groups`              | `schedules`                        | The students of them                                     | The professors of them |
+| -------------- | ---------------------------------------------------- | ---------------- | --------------------- | ---------------------------------- | -------------------------------------------------------- | ---------------------- |
+| `admin`        | all                                                  | all              | all                   | all                                | all                                                      | all                    |
+| `professor`    | of its schedules, and of the groups of its schedules | all              | of its schedules      | where it is a professor            | all                                                      | all                    |
+| `student`      | only itself                                          | of its schedules | where it is a student | where it, or one of its groups, is | by the school setting `classmates`, without `user.email` | all                    |
+| `portal-admin` | none                                                 | none             | none                  | none                               | none                                                     | none                   |
 
-A group or a schedule that the caller does not see answers `404` (as one that does not exist). In a group or a schedule, a student sees the other students only when the school setting `classmates` is `show` (the default); with `hide` it sees only itself. A call of another service is not restricted.
+Every list, and every place where people are inside an object, has its own entry. This is a part of the student:
+
+```json
+"groups": { "show": { "students": "contains-current-user" } },
+"groups.students": { "show": "school-setting-classmates", "hideFields": ["user.email"] },
+"schedules": { "show": { "students": "contains-current-user", "groups.students": "contains-current-user" } }
+```
+
+- **`show` of a list** (`students`, `professors`, `groups`, `schedules`): `all`, `none`, or a rule on its objects, where one of the fields is enough. `"students": "contains-current-user"` shows the groups whose `students` contain the current user; `"id": "is-current-user"` shows only itself. A field can also go through the schedules of the objects: `"schedules.professors"` on a group, `"groups.schedules.professors"` on a student. The fields that the rule of each list can use are in `roles.permissions.js` (`StudentsRuleFields`, `ProfessorsRuleFields`, `GroupsRuleFields`, `SchedulesRuleFields`); a field or a word that is not there shows nothing.
+- **`show` of the people inside an object** (`groups.students`, `schedules.professors`, `schedules.students`, `schedules.groups.students`): `all`, `none`, or `school-setting-<name>`, which is all of them when that setting of the school is `show` and none otherwise. The current user is always shown.
+- **`hideFields`**: the fields that are removed from the answer (never from the current user itself). It is always written for people, also when it is empty.
+- What is not written is not seen. A search or a sort by what the caller does not see is refused (`400`), since it would tell it.
+- A member with several roles sees what each of them sees (in a list of people, a field that one of these roles hides is hidden). When the answer does not tell which role shows an object (a projection without the fields of the rules), only what all the roles see in it is returned.
+- A group or a schedule that the caller does not see answers `404` (as one that does not exist). A call of another service is not restricted.
+- The login and `GET /users-auth/me` answer, with each school, the fields that all the roles hide (`hideFields`, for example `{ "groups.students": ["user.email"] }`), so the UI does not show their columns.
+
+A rule is a filter on the read that is done anyway. Only a rule that goes through the schedules reads them first: one read for all the objects and all the roles. The setting of the school is one more read, only when the answer has people that depend on it.
+
+To add a role: its name in `UsersConstants.Roles`, its routes in `config.roles.routes.json`, all its entries in `config.roles.permissions.json` (a test fails when one is missing or not valid), and its pages in `ui/src/auth.js`.
 
 On top of the role, some routes use the special rule **current user**: any member can work with **their own** user record (and their own student or professor record), because the id in the path must match the logged-in user. This is how a student edits their own profile without being an admin. The current user routes also work **without a school**: a user whose roles were all removed logs in to the school selection, which says that it is not a member of any school, and can still change its profile, its email and its password, or delete its account. Such a route uses the selected school only if the user is a member of it; otherwise the school of the request is ignored.
 
 Admins add and remove people **by their roles**: a school admin adds a role with an invitation and removes it with `PATCH /users-auth/school/user/:uid` (or the delete of the person on its page), and a portal admin does the same for the admins of a school and for the portal admins. This changes only the roles of the user in that school; the account and the other schools are not touched. Only the user changes its own email.
 
-The exact routes of each role are in `src/services/config.roles.json`. A route not listed for a role is refused (`403`; `401` when the user is not a member of the tenant).
+The exact routes of each role are in `src/services/config.roles.routes.json`. A route not listed for a role is refused (`403`; `401` when the user is not a member of the tenant).
 
 ## Who can see what
 
@@ -154,7 +173,7 @@ The access model is built around the idea that **everybody sees the minimum they
 | Student      | The school data they need to attend: classes, locations, schedules, groups                                                                                                                                                                                                                                                                                                                                                                |
 | Any member   | Their own profile (`current-user` rule)                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-> **Design intent and current matrix.** The intent is that a student sees only minimal details and mostly nothing about other students, and that a professor sees the list of their own students. Today `config.roles.json` gives professors and students the same read access (including the people lists). Narrowing it is a change to that file plus the services' filters, not a new mechanism.
+> **Design intent.** A student sees only minimal details and mostly nothing about other students, and a professor sees the list of their own students. The exact permissions are in the table of [the roles](#memberships-and-roles) above.
 
 ## The Portal School
 
@@ -269,7 +288,7 @@ Security is the first design constraint, not a layer added at the end. The model
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Transport          | CORS allow-list with credentials, security headers, HTTPS redirect in production, an `Origin` check that blocks cross-site requests (CSRF)                                                                                                                               |
 | Authentication     | A signed and encrypted token in an **HttpOnly cookie**. The browser sends it; JavaScript cannot read it, and the UI does not store it. Login is rate limited                                                                                                             |
-| Authorization      | Every request, on every route: token, then the user's membership of the tenant in `x-tenant-id`, then the role's permission for the route in `config.roles.json`. The check is repeated on every call, never cached in the client                                        |
+| Authorization      | Every request, on every route: token, then the user's membership of the tenant in `x-tenant-id`, then the role's permission for the route in `config.roles.routes.json`. The check is repeated on every call, never cached in the client                                 |
 | Tenant isolation   | Each school's data lives in its own collections, selected from the tenant in the verified context, not from anything the client chooses freely                                                                                                                           |
 | Service to service | Services call each other through REST wrappers. Between processes a call carries a signed service token, the request context, and the API URL as `Origin`; a route takes the token instead of a cookie. Internal routes are never part of the public API                 |
 | Input              | Every body is validated with Joi; unknown fields are rejected; list filters accept only the fields a service declares; query operators such as `$where` are refused                                                                                                      |
@@ -302,7 +321,7 @@ Independent security, adversarial, flow, concurrency, and scalability reviews we
 | Principle                | What it means                                                                                                                                                                                                                                                                  |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Tenant context           | Tenant requests carry the school in `x-tenant-id`. The middleware checks the membership once; services receive the resolved context and use it to pick the tenant's data                                                                                                       |
-| Authorization in the API | `config.roles.json` maps routes to roles. The UI hides and guards for convenience only                                                                                                                                                                                         |
+| Authorization in the API | `config.roles.routes.json` maps routes to roles. The UI hides and guards for convenience only                                                                                                                                                                                  |
 | Layers                   | Router (routes) → controller (HTTP) → service (validation and rules) → database module (collections and indexes). Other services are reached through `src/services/rest/` wrappers                                                                                             |
 | Shared helpers           | Joi schemas for input, `RestApiUtils` for list filters, `DbOpsUtils` for MongoDB, reference utilities for related records                                                                                                                                                      |
 | Events and notifications | A successful change made through a public route raises an event, which names who did it, and a notification. Subscribers update their referenced objects. Notification routes are internal. See [Data modes](#data-modes-joins-or-notifications)                               |
@@ -784,9 +803,9 @@ Every user accepts three agreements before using the account, one checkbox each,
 
 - **Each agreement has a version and a date** (`Agreements` in `src/services/users/users.constants.js`). Its document is `src/translations/legal/v<version>/<language>.<eula|terms|privacy>.md`, in every language of the application. The service reads the current ones once at startup, fills in the operator of `SMALL_API_LEGAL_CONFIG`, the address `SMALL_UI_URL`, the version and the date, and splits them into blocks (headings, paragraphs, lists). The UI shows the blocks as text, never as HTML.
 - **Reading them is public**, in the language of the request (`x-lang`): `GET /users/agreements` lists them (`{ language, data: [{ name, version, date, title }] }`) and `GET /users/agreements/:id` answers one with its document (`blocks`). The setup page, the login page and the footer of every page link to them.
-- **The user itself accepts them**: `POST /users/:id/agreements` with the versions it read (`{ eula: 1, terms: 1, privacy: 1 }`). All of them are required, each in its current version; an older one (a document changed after it was read) is refused with `400`. The user keeps `agreements: { <name>: { version, date, acceptedAt } }`. No other route writes it, so nobody accepts for another user.
+- **The user itself accepts them**: `POST /users/:id/agreements` with the versions it read (`{ eula: 1, terms: 2, privacy: 1 }`). All of them are required, each in its current version; an older one (a document changed after it was read) is refused with `400`. The user keeps `agreements: { <name>: { version, date, acceptedAt } }`. No other route writes it, so nobody accepts for another user.
 - **An invited user accepts them when it sets up its account**: `PUT /users-auth/setup-token/account` requires `agreements` (the same versions), checked before the link is used.
-- **Accounts that have not accepted the current versions** (created before the agreements, or a document changed since) still log in. The login and `GET /users-auth/me` answer the names in `agreementsPending`, and until they accept, their session can only use the routes of the section `agreements-pending` of `config.roles.json`: accept them, read the current user, log out, or delete the account. Every other request answers `403`. The UI shows the accept page instead of the page that was opened, and reads `/me` again after a `403`.
+- **Accounts that have not accepted the current versions** (created before the agreements, or a document changed since) still log in. The login and `GET /users-auth/me` answer the names in `agreementsPending`, and until they accept, their session can only use the routes of the section `agreements-pending` of `config.roles.routes.json`: accept them, read the current user, log out, or delete the account. Every other request answers `403`. The UI shows the accept page instead of the page that was opened, and reads `/me` again after a `403`.
 - **To publish a new version** of a document, add it in every language to the folder of the new version and change its version and date in the constants: every user accepts it again at its next request. The older folders stay: they are what the users accepted.
 
 ## API conventions
@@ -1093,7 +1112,8 @@ curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$AP
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`                                         |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                         |
-| Role-to-route policy                                          | `src/services/config.roles.json`                                                          |
+| Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                   |
+| What each role sees                                           | `src/services/config.roles.permissions.json`, applied by `src/services/roles.permissions.js` |
 | Domain service modules                                        | `src/services/<service>/`                                                                 |
 | Service-to-service REST wrappers                              | `src/services/rest/`                                                                      |
 | Shared MongoDB, validation, references, events, notifications | `src/core/utils/` (a library: no reference to this application, it receives its settings) |

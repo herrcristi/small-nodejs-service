@@ -95,6 +95,7 @@ const Validators = {
       'groups.name',
       'students.id',
       'students.user.name',
+      'groups.students.id',
     ], // some have index
     sort: { name: 1 },
   },
@@ -578,13 +579,11 @@ const Public = {
     }
     const filter = rf.value;
 
-    // what the caller sees (a student its schedules and the ones of its groups, a professor its schedules); a school admin and a call of a service: all
-    const rScope = await RolesPermissions.getScope(_ctx);
+    // only what the caller sees (config.roles.permissions.json)
+    const rScope = await RolesPermissions.restrict(filter, SchedulesConstants.ServiceName, _ctx);
     if (rScope.error) {
       return rScope;
     }
-    const scope = rScope.value;
-    RolesPermissions.restrict(filter, scope, SchedulesConstants.ServiceName);
 
     // get all (and expanded too)
     let r = await Public.getAll(filter, _ctx, options);
@@ -592,10 +591,10 @@ const Public = {
       return r;
     }
 
-    // the students seen by a student: all, or only itself (the setting of the school)
-    const rClassmates = await RolesPermissions.filterClassmates(r.value, scope, _ctx);
-    if (rClassmates.error) {
-      return rClassmates;
+    // without what the caller does not see in them (config.roles.permissions.json)
+    const rHide = await RolesPermissions.hide(r.value, rScope.value, _ctx);
+    if (rHide.error) {
+      return rHide;
     }
 
     // get corresponding count
@@ -663,32 +662,36 @@ const Public = {
   },
 
   /**
-   * get one for a request (GET /schedules/:id): only one that the caller sees (another one: 404, as one that does not exist),
-   * its students by the setting of the school for a student (classmates)
+   * get one for a request (GET /schedules/:id): as the list of the caller, only one that it sees (another one: 404, as one
+   * that does not exist)
    * returns { status, value } or { status, error }
    */
   getOneForReq: async (objID, projection, _ctx) => {
-    const rScope = await RolesPermissions.getScope(_ctx);
+    const filter = { filter: { id: objID }, projection, limit: 1 };
+    const rScope = await RolesPermissions.restrict(filter, SchedulesConstants.ServiceName, _ctx);
     if (rScope.error) {
       return rScope;
     }
-    const scope = rScope.value;
-    if (!RolesPermissions.canSee(scope, SchedulesConstants.ServiceName, objID)) {
+
+    // not restricted
+    if (!rScope.value) {
+      return await Public.getOne(objID, projection, _ctx);
+    }
+
+    const r = await Public.getAll(filter, _ctx);
+    if (r.error) {
+      return r;
+    }
+    if (!r.value.length) {
       const msg = 'Not found';
       return { status: 404, error: { message: msg, error: new Error(msg) } };
     }
 
-    const r = await Public.getOne(objID, projection, _ctx);
-    if (r.error) {
-      return r;
+    const rHide = await RolesPermissions.hide(r.value, rScope.value, _ctx);
+    if (rHide.error) {
+      return rHide;
     }
-
-    // the students seen by a student: all, or only itself (the setting of the school)
-    const rClassmates = await RolesPermissions.filterClassmates([r.value], scope, _ctx);
-    if (rClassmates.error) {
-      return rClassmates;
-    }
-    return r;
+    return { status: 200, value: r.value[0] };
   },
 
   /**

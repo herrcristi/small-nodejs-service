@@ -33,7 +33,7 @@
             <v-card-title>
               {{ s.user.name }}
             </v-card-title>
-            <v-card-subtitle>
+            <v-card-subtitle v-if="s.user.email">
               {{ s.user.email }}
             </v-card-subtitle>
           </v-card>
@@ -49,10 +49,10 @@
       :title="title"
       :titleAdd="titleAdd"
       :items="items"
-      :fields="['user.name', 'user.status', 'user.email']"
-      :projectionFields="['user.name', 'user.status', 'user.email']"
-      :sortFields="['user.name', 'user.status', 'user.email']"
-      :filterFields="['user.name', '_lang.user.status', 'user.email']"
+      :fields="peopleFields"
+      :projectionFields="peopleFields"
+      :sortFields="peopleFields"
+      :filterFields="peopleFilterFields"
       :apiFn="{
         getAll: Api.getProfessors,
         getAllParams: apiFn.getAllParams,
@@ -70,6 +70,7 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue';
 import ApiFieldDetails from './api.base.field.details.vue';
+import ComponentsUtils from './components.utils.js';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';
 import { useI18n } from 'vue-i18n';
@@ -81,6 +82,7 @@ const { t } = useI18n();
 const props = defineProps({
   items: { type: Array, default: [] },
 
+  place: { type: String, default: 'professors' }, // where these professors are (groups.students), for the fields that are hidden there
   title: { type: String, default: 'professors' },
   titleAdd: { type: String, default: '' },
   loading: { type: [Boolean, Number], default: true },
@@ -97,6 +99,11 @@ const props = defineProps({
 const app = useAppStore();
 const readProfessors = app?.rolesPermissions?.professors?.read;
 const writeProfessors = app?.rolesPermissions?.professors?.write;
+
+// without the fields that the user does not see of others (the email)
+const getFields = (fields) => ComponentsUtils.getShownFields(fields, props.place, app?.rolesPermissions);
+const peopleFields = getFields(['user.name', 'user.status', 'user.email']);
+const peopleFilterFields = getFields(['user.name', '_lang.user.status', 'user.email']);
 
 const fieldDetailsComponent = ref();
 

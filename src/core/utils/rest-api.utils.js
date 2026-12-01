@@ -12,6 +12,8 @@ const Constants = {
   // the operators allowed inside a filter field (`a=x,y` gives $in, `a!=x` $ne, `a>1` $gt, ...); any other one is
   // refused, like $where
   FilterOperators: ['$in', '$nin', '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$exists', '$not', '$regex', '$options'],
+  // a field of a projection or of a sort: names separated by dots (user.name), never an operator or an expression ($)
+  FieldName: /^[\w-]+(\.[\w-]+)*$/,
 };
 
 const Utils = {
@@ -21,6 +23,16 @@ const Utils = {
   invalid: (msg, _ctx) => {
     console.log(`\nList request not valid: ${msg}`);
     return { status: 400, error: { message: msg, error: new Error(msg) } };
+  },
+
+  /**
+   * if a projection or a sort has only field names, with one of the allowed values; an expression as a value
+   * ({ "x": "$user.email" }) would return a field under another name
+   */
+  hasValidFields: (fields, values) => {
+    return Object.entries(fields || {}).every(
+      ([field, value]) => Constants.FieldName.test(field) && values.includes(value)
+    );
   },
 
   /**
@@ -108,6 +120,11 @@ const Public = {
       filter.projection ??= {};
       filter.projection['_id'] = 0;
 
+      // the projection: fields to include (1) or not (0) only, it can be written as json and have expressions otherwise
+      if (!Utils.hasValidFields(filter.projection, [0, 1])) {
+        return Utils.invalid('"projection" must have only field names', _ctx);
+      }
+
       // the limit: a whole number from 1, or -1 / 0 / none for all (the UI sends -1 for "All"), at most MaxLimit; a
       // negative limit would give one object (MongoDB reads it as "one batch")
       const limit = filter.limit ?? -1;
@@ -123,6 +140,11 @@ const Public = {
       }
       filter.skip = skip;
       filter.sort = filter.sort || config?.sort;
+
+      // the sort: fields, ascending (1) or descending (-1) only
+      if (!Utils.hasValidFields(filter.sort, [1, -1])) {
+        return Utils.invalid('"sort" must have only field names', _ctx);
+      }
 
       // convert multi fields into OR fields
       filter.filter = Utils.convertFilter(filter.filter, _ctx);

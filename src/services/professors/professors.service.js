@@ -619,17 +619,22 @@ const Public = {
     }
     const filter = rf.value;
 
-    // what the caller sees (a professor only itself, a student the professors of its schedules); a school admin and a call of a service: all
-    const rScope = await RolesPermissions.getScope(_ctx);
+    // only what the caller sees (config.roles.permissions.json)
+    const rScope = await RolesPermissions.restrict(filter, ProfessorsConstants.ServiceName, _ctx);
     if (rScope.error) {
       return rScope;
     }
-    RolesPermissions.restrict(filter, rScope.value, ProfessorsConstants.ServiceName);
 
     // get all (and expanded too)
     let r = await Public.getAll(filter, _ctx, options);
     if (r.error) {
       return r;
+    }
+
+    // without what the caller does not see in them (config.roles.permissions.json)
+    const rHide = await RolesPermissions.hide(r.value, rScope.value, _ctx);
+    if (rHide.error) {
+      return rHide;
     }
 
     // get corresponding count
