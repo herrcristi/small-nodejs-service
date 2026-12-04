@@ -8,16 +8,18 @@ The security model of the project. The short version is in the [project README](
 
 ## Where things are enforced
 
-| Concern                           | Where                                                                                                                 |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Which role may call which route   | `src/services/config.roles.routes.json`, checked by `src/services/users-auth/`                                        |
-| The tenant of a request           | The auth middleware resolves it from the verified membership into `req._ctx`                                          |
-| Service-to-service calls          | `src/core/utils/rest-communications.utils.js`, with the service token checked by `service2service-auth.middleware.js` |
-| Input validation                  | Joi validators in each service; list filters in `src/core/utils/rest-api.utils.js`                                    |
-| Cookie and token                  | `src/core/utils/jwt.utils.js` and `src/services/users-auth/`                                                          |
-| Web server hardening              | `src/core/web-server/` (CORS, security headers, HTTPS redirect, rate limits)                                          |
-| Who may invite or hold which role | `src/services/users-auth/users-auth.signup.service.js` and `users-auth.service.js`                                    |
-| Logs                              | `CommonUtils.protectData` masks the secrets of what is logged; a public form logs its decision, not the address       |
+| Concern                            | Where                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which role may call which route    | `src/services/config.roles.routes.json`, checked by `src/services/users-auth/`                                                                                                                          |
+| What a role sees inside its school | `src/services/roles.permissions.js`: a filter added to the read, what is hidden removed from the answer (the emails, the other students by the setting of the school), a search or a sort by it refused |
+| The own records of a person        | `current-user` in `config.roles.routes.json`: the own profile, and only the read of the own student or professor record                                                                                 |
+| The tenant of a request            | The auth middleware resolves it from the verified membership into `req._ctx`                                                                                                                            |
+| Service-to-service calls           | `src/core/utils/rest-communications.utils.js`, with the service token checked by `service2service-auth.middleware.js`                                                                                   |
+| Input validation                   | Joi validators in each service; list filters in `src/core/utils/rest-api.utils.js`                                                                                                                      |
+| Cookie and token                   | `src/core/utils/jwt.utils.js` and `src/services/users-auth/`                                                                                                                                            |
+| Web server hardening               | `src/core/web-server/` (CORS, security headers, HTTPS redirect, rate limits)                                                                                                                            |
+| Who may invite or hold which role  | `src/services/users-auth/users-auth.signup.service.js` and `users-auth.service.js`                                                                                                                      |
+| Logs                               | `CommonUtils.protectData` masks the secrets of what is logged; a public form logs its decision, not the address                                                                                         |
 
 ## Review method and design guarantees
 

@@ -101,10 +101,13 @@ and then the web server starts with the routers from the same file.
 
 - `all`: routes any logged-in user may call without a school (logout, session, own password).
 - `portal-admin`: routes for portal admins, valid only with the Portal School as the tenant.
-- `current-user`: routes a person may call on their own record only (the id in the path must be theirs).
+- `current-user`: routes a person may call on their own records only (the id in the path must be theirs): its user record (the profile), and only the read of its own student or professor record.
 - `deny-not-current-school`: routes that are valid only for the selected school itself.
+- `agreements-pending`: the only routes of a person that has not accepted the current agreements (accept them, read itself, log out, delete the account).
 
 A route that is not listed for the user's role in the selected school is refused.
+
+What a route shows is decided after it, in `src/services/roles.permissions.js`: one object for each list (students, professors, groups, schedules) with the filter of what the roles of the caller see (added to the read itself), the fields that a search or a sort can not use, and what is removed from the answer (the emails of the others for a student, the other students by the setting of the school). An admin and a call of another service are not restricted. The rules are in [the detailed README](../README.details.md#memberships-and-roles).
 
 ## Writes: the usual sequence
 
@@ -139,16 +142,25 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 1. Create the five files above, with the same shape as an existing service, and its REST wrapper.
 2. Register it in `config.services.js`: initialisation, the local services, the REST addresses, and the router list.
 3. Add its routes to the role matrix, and its tests and the test suite registration.
+4. If members read its list, write what each role sees of it in `roles.permissions.js` (its filter, the fields that a search can not use, what is removed), with its tests; a role that is not written there sees nothing of it.
 
 ### Add a relationship (a reference)
 
 1. In the service that stores the copy, add the reference to its configuration: the field, the service it points to, and the projection (the fields to copy).
 2. Subscribe it to the other service's notifications in `config.services.js`, with a projection that contains the copied fields.
 3. Choose the mode: copy on write with notifications, or join on read. [Data modes](../README.details.md#data-modes-joins-or-notifications) explains both.
+4. If the copied objects are people (students, professors) in a group or a schedule, the new place is filtered in `roles.permissions.js`: a test fills every place of people of the configuration and fails when one is not.
 
-### Add a status or a role
+### Add a status
 
 Use the constants of the owning service. Do not repeat the literal values in controllers or in the UI when a constant or helper exists.
+
+### Add a role
+
+1. Its name in `UsersConstants.Roles`.
+2. Its routes in `config.roles.routes.json`.
+3. What it sees of each list in `roles.permissions.js` (until then it sees nothing inside a school; a test lists the known roles).
+4. Its pages in `ui/src/auth.js`.
 
 ## Conventions
 

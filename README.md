@@ -255,7 +255,7 @@ Each decision, with its trade-off, is in [Design decisions](README.details.md#de
 
 ## How it is verified
 
-- **Unit tests:** about 1,500 Mocha tests, with Sinon stubs for service dependencies, in one suite per service. They cover all the application code, and they set their own settings: nothing of the shell or of the machine is used.
+- **Unit tests:** about 1,600 Mocha tests, with Sinon stubs for service dependencies, in one suite per service. They cover all the application code, and they set their own settings: nothing of the shell or of the machine is used.
 - **Functional tests** against a real MongoDB are separate (`npm run testdb`): the operations of the services, and the flows of the accounts through the API (login, signup, invite, the remove of a role, the delete of an account and its invitation again, the expiry of the invitations).
 - **Independent reviews** were run for security, adversarial behaviour, flow correctness, concurrency, and scalability, with runnable scripts. Their conclusions feed the [security model](README.details.md#security-model), the [sizing guide](README.details.md#sizing-guide), and the [design invariants](README.design-invariants.md): the promises of the design, each with the check that proves it. The method is the [review guide](README.review-guide.md).
 
