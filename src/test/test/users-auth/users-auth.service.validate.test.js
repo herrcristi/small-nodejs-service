@@ -255,6 +255,56 @@ describe('Users Auth Service', function () {
   }).timeout(10000);
 
   /**
+   * the own student or professor record (the current-user rule) is only read: its classes are changed by an admin, and the
+   * record follows the roles (only an admin removes a role)
+   */
+  it('should validate only the read of the own student or professor record', async () => {
+    const testAuthUser = _.cloneDeep(TestConstants.UsersAuth[0]);
+    const testInfoUser = _.cloneDeep(TestConstants.Users[0]);
+    testInfoUser.agreements = _.cloneDeep(TestConstants.AcceptedAgreements); // the current agreements accepted
+    testInfoUser.schools = [
+      { id: 'school-univ1', roles: ['student'], status: 'active' },
+      { id: 'school-high3', roles: ['professor'], status: 'active' },
+    ];
+
+    // stub: the user and a valid session token
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
+    sinon.stub(UsersLocalAuthService, 'validateToken').returns({
+      status: 200,
+      value: { username: testAuthUser.id, userID: testInfoUser.id },
+    });
+
+    // call: each method on its own record, as a student and as a professor
+    _ctx.userID = testInfoUser.id;
+    _ctx.username = testAuthUser.id;
+    for (const [tenantID, list] of [
+      ['school-univ1', 'students'],
+      ['school-high3', 'professors'],
+    ]) {
+      _ctx.tenantID = tenantID;
+      _ctx.reqUrl = `/api/v1/${list}/${testInfoUser.id}`;
+      for (const [method, status] of [
+        ['get', 200],
+        ['put', 403],
+        ['patch', 403],
+        ['delete', 403],
+      ]) {
+        const res = await UsersAuthService.validate({ token: 'token', method, route: `/api/v1/${list}/:id` }, _ctx);
+        chai.expect(res.status, `${method} ${list}`).to.equal(status);
+      }
+
+      // case: the record of another member is not read
+      _ctx.reqUrl = `/api/v1/${list}/other-user`;
+      const resOther = await UsersAuthService.validate(
+        { token: 'token', method: 'get', route: `/api/v1/${list}/:id` },
+        _ctx
+      );
+      chai.expect(resOther.status, list).to.equal(403);
+    }
+  }).timeout(10000);
+
+  /**
    * the memberships of the answer: only the schools with a role (none for a user without schools)
    */
   it('should answer only the memberships with a role', async () => {

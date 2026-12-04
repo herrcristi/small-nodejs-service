@@ -176,14 +176,10 @@
         "PATCH": ["/api/v1/users/:id"]
       },
       "professors": {
-        "GET": ["/api/v1/professors/:id"],
-        "PUT": ["/api/v1/professors/:id"],
-        "PATCH": ["/api/v1/professors/:id"]
+        "GET": ["/api/v1/professors/:id"]
       },
       "students": {
-        "GET": ["/api/v1/students/:id"],
-        "PUT": ["/api/v1/students/:id"],
-        "PATCH": ["/api/v1/students/:id"]
+        "GET": ["/api/v1/students/:id"]
       }
     }
   }
