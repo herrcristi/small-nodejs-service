@@ -13,7 +13,8 @@
       <v-chip-group selected-class="text-primary" column text="chip">
         <template v-for="s in fieldInnerSchedules" :key="s.id">
           <v-chip>
-            {{ s.frequency }}, {{ getInnerScheduleTime(s.frequency, s.timestamp) }}, {{ s.location.name }}</v-chip
+            {{ s.frequency }}, {{ getInnerScheduleTime(s.frequency, s.timestamp) }},
+            {{ getLocationName(s.location) }}</v-chip
           >
         </template>
       </v-chip-group>
@@ -30,7 +31,7 @@
       <template v-for="s in fieldInnerSchedules" :key="s.id" small>
         <v-col cols="12" md="10">
           <v-card>
-            <v-card-title> {{ s.location.name }} </v-card-title>
+            <v-card-title> {{ getLocationName(s.location) }} </v-card-title>
             <v-card-subtitle> {{ s.frequency }}, {{ getInnerScheduleTime(s.frequency, s.timestamp) }} </v-card-subtitle>
             <v-card-subtitle>
               {{ s.location.address }}
@@ -67,6 +68,11 @@
       <!-- timestamp -->
       <template v-slot:item.timestamp="{ item }">
         {{ getInnerScheduleTime(item.frequency, item.timestamp) }}
+      </template>
+
+      <!-- the location (a deleted one keeps its name, with a mark) -->
+      <template v-slot:item.location.name="{ item }">
+        {{ getLocationName(item.location) }}
       </template>
 
       <!-- add -->
@@ -333,6 +339,14 @@ function onAddUpdateFieldLocation(itemData, newObjs, removeIDs) {
   // on add schedules dialog
   // on add ApiFieldDetails calling updateField with actual objects instead of ids
   itemData.location = newObjs?.length > 0 ? newObjs[0] : { id: '', status: 'pending', name: '', address: '' };
+}
+
+/**
+ * the name of the location of a time: a deleted location is kept in the schedule, with its name and a mark
+ */
+function getLocationName(location) {
+  const name = location?.name || '';
+  return location?.status === 'deleted' ? `${name} (${t('deleted')})` : name;
 }
 
 function getInnerScheduleTime(frequency, timestamp) {

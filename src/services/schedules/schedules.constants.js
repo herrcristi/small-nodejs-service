@@ -22,6 +22,12 @@ const Public = {
     Disabled: 'disabled',
   },
 
+  // the status of a referenced class or location that was deleted: the schedule keeps it with this status, so it still
+  // shows what it was (it is not a status of a schedule: a schedule can not be given it)
+  ReferenceStatus: {
+    Deleted: 'deleted',
+  },
+
   // freq
   Frequency: {
     Once: 'once',

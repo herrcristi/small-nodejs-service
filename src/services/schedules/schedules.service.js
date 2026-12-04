@@ -228,6 +228,29 @@ const Private = {
   },
 
   /**
+   * a deleted class or location, as the schedules keep it: its referenced fields, with the status deleted, and one more
+   * change than its last version (modifiedCount), so it is newer than every referenced version (they are all updated, see
+   * DbOpsUtils.updateManyReferences) and a late notification of an older change does not bring it back
+   * example: { id: 'class1', name: 'Physics', status: 'active', modifiedCount: 3, extra: 1 }
+   *   -> { id: 'class1', name: 'Physics', status: 'deleted', modifiedCount: 4 }
+   * (without a modifiedCount it has none: it is updated everywhere it is referenced)
+   */
+  getDeletedReference: (obj, ref) => {
+    // its referenced fields: { id: 'class1', name: 'Physics', status: 'active', modifiedCount: 3 }
+    const deletedObj = CommonUtils.getProjectedObj(obj, ref.projection);
+
+    // marked deleted: { ..., status: 'deleted' }
+    deletedObj.status = SchedulesConstants.ReferenceStatus.Deleted;
+
+    // newer than its last version: { ..., modifiedCount: 4 }
+    if (typeof deletedObj.modifiedCount === 'number') {
+      deletedObj.modifiedCount += 1;
+    }
+
+    return deletedObj;
+  },
+
+  /**
    * notify the schedules that changed (modified): the students, professors and groups keep the class of their schedules
    * returns { status, value: [ ids ] } or { status, error }
    */
@@ -253,7 +276,7 @@ const Private = {
   /**
    * classes notification: the classes referenced by the schedules (class)
    * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the class was deleted): its reference keeps only its id (the schedules are notified)
+   * - removed (the class was deleted): the schedules keep the referenced class, with the status deleted (they are notified)
    * (a class is given to a schedule by the edit of the schedule, not by a notification)
    * the schedules whose class changed are notified (the students, professors and groups keep the class of their schedules)
    * a failure is logged and the next classes are still done; the first failure is returned at the end
@@ -283,35 +306,21 @@ const Private = {
       rUpdate.ids.forEach((id) => changedSchedulesIDs.add(id));
     }
 
-    // the deleted classes
+    // the deleted classes: the schedules keep them, marked deleted (the schedules that have them are notified)
     for (const schoolClass of notification[Private.Notification.Removed] || []) {
-      console.log(`\n${SchedulesConstants.ServiceName}: remove the deleted class ${schoolClass.id} from the schedules`);
-      // the schedules that have it (they are notified)
-      const rSchedules = await DbOpsUtils.getAllByReference(
-        config,
-        classRef,
-        schoolClass.id,
-        { _id: 0, id: 1 },
-        _ctx,
-        { readPreference: DbOpsUtils.Constants.ReadPrimary } // the notification is handled in the request that wrote: read the primary
+      console.log(
+        `\n${SchedulesConstants.ServiceName}: the schedules keep the deleted class ${schoolClass.id}, marked deleted`
       );
-      if (rSchedules.error) {
+      const deletedClass = Private.getDeletedReference(schoolClass, classRef); // { id, name, ..., status: 'deleted' }
+      const rDeleted = await DbOpsUtils.updateManyReferences(config, classRef, deletedClass, _ctx);
+      if (rDeleted.error) {
         console.log(
-          `\n${SchedulesConstants.ServiceName}: failed to remove the class ${schoolClass.id}: ${rSchedules.error.message}`
+          `\n${SchedulesConstants.ServiceName}: failed to mark the deleted class ${schoolClass.id}: ${rDeleted.error.message}`
         );
-        failure ??= rSchedules;
+        failure ??= rDeleted;
         continue;
       }
-      rSchedules.value.forEach((item) => changedSchedulesIDs.add(item.id));
-
-      const referencedClass = CommonUtils.getProjectedObj(schoolClass, classRef.projection);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, classRef, referencedClass, _ctx);
-      if (rRemove.error) {
-        console.log(
-          `\n${SchedulesConstants.ServiceName}: failed to remove the class ${schoolClass.id}: ${rRemove.error.message}`
-        );
-        failure ??= rRemove;
-      }
+      rDeleted.ids.forEach((id) => changedSchedulesIDs.add(id));
     }
 
     // the changed schedules are notified, also after a failure
@@ -322,7 +331,7 @@ const Private = {
   /**
    * locations notification: the locations referenced by the schedules (schedules[].location)
    * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the location was deleted): its references keep only its id
+   * - removed (the location was deleted): the times keep the referenced location, with the status deleted
    * (a location is given by the edit of the schedule)
    * nothing is notified (the other services do not keep the locations of the schedules)
    * a failure is logged and the next locations are still done; the first failure is returned at the end
@@ -352,18 +361,21 @@ const Private = {
       rUpdate.ids.forEach((id) => changedSchedulesIDs.add(id));
     }
 
-    // the deleted locations
+    // the deleted locations: the times keep them, marked deleted
     for (const location of notification[Private.Notification.Removed] || []) {
-      console.log(`\n${SchedulesConstants.ServiceName}: remove the deleted location ${location.id} from the schedules`);
-
-      const referencedLocation = CommonUtils.getProjectedObj(location, locationsRef.projection);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, locationsRef, referencedLocation, _ctx);
-      if (rRemove.error) {
+      console.log(
+        `\n${SchedulesConstants.ServiceName}: the schedules keep the deleted location ${location.id}, marked deleted`
+      );
+      const deletedLocation = Private.getDeletedReference(location, locationsRef); // { id, name, ..., status: 'deleted' }
+      const rDeleted = await DbOpsUtils.updateManyReferences(config, locationsRef, deletedLocation, _ctx);
+      if (rDeleted.error) {
         console.log(
-          `\n${SchedulesConstants.ServiceName}: failed to remove the location ${location.id}: ${rRemove.error.message}`
+          `\n${SchedulesConstants.ServiceName}: failed to mark the deleted location ${location.id}: ${rDeleted.error.message}`
         );
-        failure ??= rRemove;
+        failure ??= rDeleted;
+        continue;
       }
+      rDeleted.ids.forEach((id) => changedSchedulesIDs.add(id));
     }
 
     return failure || { status: 200, value: [...changedSchedulesIDs] };

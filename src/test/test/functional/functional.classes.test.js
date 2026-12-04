@@ -7,6 +7,8 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 
 const ClassesDatabase = require('../../../services/classes/classes.database.js');
+const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
+const SchedulesService = require('../../../services/schedules/schedules.service.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
 const EventsDatabase = require('../../../services/events/events.database.js');
 
@@ -205,7 +207,7 @@ describe('Classes Functional', function () {
   }).timeout(10000);
 
   /**
-   * delete with success
+   * delete with success: the schedule that references it keeps the referenced class (its name), with the status deleted
    */
   it('should delete with success', async () => {
     const testClasses = _.cloneDeep(TestConstants.Classes);
@@ -227,6 +229,11 @@ describe('Classes Functional', function () {
 
     chai.expect(res.status).to.equal(200);
 
+    // the class as it is before the delete (its last version)
+    const lastClass = await (
+      await ClassesDatabase.collection(_ctx)
+    ).findOne({ id: testClassID }, { projection: { _id: 0, id: 1, name: 1, type: 1, status: 1, modifiedCount: 1 } });
+
     // events before
     let eventsCountBefore = await (await EventsDatabase.collection(_ctx)).countDocuments();
     console.log(`\nEvents count before: ${eventsCountBefore}\n`);
@@ -241,6 +248,20 @@ describe('Classes Functional', function () {
     // check
     chai.expect(res.status).to.equal(200);
     chai.expect(res.body.id).to.equal(testClassID);
+
+    // check: the schedule that uses it keeps it, marked deleted
+    const schedule = await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
+    chai.expect(schedule.class.id).to.equal(testClassID);
+    chai.expect(schedule.class.name).to.equal('new name');
+    chai.expect(schedule.class.status).to.equal('deleted');
+
+    // case: a late notification of its last change, and the same delete delivered again: it stays deleted
+    const rLate = await SchedulesService.notification({ serviceName: 'classes', modified: [lastClass] }, _ctx);
+    chai.expect(rLate).to.deep.equal({ status: 200, value: [] });
+    const rAgain = await SchedulesService.notification({ serviceName: 'classes', removed: [lastClass] }, _ctx);
+    chai.expect(rAgain).to.deep.equal({ status: 200, value: [] });
+    const scheduleAfter = await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
+    chai.expect(scheduleAfter.class).to.deep.equal(schedule.class);
 
     // events after
     let eventsCountAfter = await (await EventsDatabase.collection(_ctx)).countDocuments();
