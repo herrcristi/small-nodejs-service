@@ -47,7 +47,7 @@ sequenceDiagram
 ```
 
 1. **Token:** the browser sends the HttpOnly cookie automatically. The token proves who the user is.
-2. **Tenant:** `x-tenant-id` says which school the request is for. The user must be a member of it.
+2. **Tenant:** `x-tenant-id` says which school the request is for. The user must be a member of it, with a role, and the school must not be disabled.
 3. **Route and role:** `config.roles.routes.json` lists which roles may call which route. The role is the one the user has _in that school_.
 4. **Context:** the controller receives the resolved user and tenant as `req._ctx`, and services use it to pick the tenant's data.
 
@@ -122,8 +122,8 @@ After login the UI shows the active schools. The school the user picks becomes `
 | Role           | Where             | What it can do                                                                                                                                    |
 | -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `admin`        | a school          | Everything inside the school: manage classes, locations, groups, schedules, admins, professors, and students; invite users; manage the own school |
-| `professor`    | a school          | Read the school data: classes, locations, schedules, groups, and the lists of professors and students                                             |
-| `student`      | a school          | The same read-only access as a professor                                                                                                          |
+| `professor`    | a school          | Read the school data: classes, locations, the schedules where it is a professor and their groups, their students, and all the professors          |
+| `student`      | a school          | Read the school data it attends: classes, locations, its groups and schedules, and the professors of its schedules                                |
 | `portal-admin` | the Portal School | Runs the portal: creates schools and manages the other portal admins (next section)                                                               |
 
 **What a member sees of its school** (the roles permissions). `config.roles.routes.json` allows a route; what the route shows is decided in one file, `src/services/roles.permissions.js`, by the roles of the caller in the school of the request. Today:
@@ -151,7 +151,7 @@ On top of the role, some routes use the special rule **current user**: any membe
 
 Admins add and remove people **by their roles**: a school admin adds a role with an invitation and removes it with `PATCH /users-auth/school/user/:uid` (or the delete of the person on its page), and a portal admin does the same for the admins of a school and for the portal admins. This changes only the roles of the user in that school; the account and the other schools are not touched. Only the user changes its own email.
 
-The exact routes of each role are in `src/services/config.roles.routes.json`. A route not listed for a role is refused (`403`; `401` when the user is not a member of the tenant).
+The exact routes of each role are in `src/services/config.roles.routes.json`. A route not listed for a role is refused (`403`; `401` when the user is not a member of the tenant or the school is disabled).
 
 ## Who can see what
 
@@ -184,7 +184,7 @@ Two rules keep it separate from the normal schools, and the backend enforces bot
 ```mermaid
 flowchart TD
   start["Startup"] --> school["Create the Portal School if it is missing"]
-  school --> any{"Is there a portal admin already?"}
+  school --> any{"Is there an active portal admin?"}
   any -->|"no, and SMALL_API_PORTAL_ADMIN_EMAIL is set"| invite["Invite that email as portal admin"]
   any -->|"yes"| ready["Ready"]
   invite --> mail["The user gets the password setup email"]
@@ -567,7 +567,7 @@ for (const rest of [StudentsRest, ProfessorsRest, SchedulesRest]) {
 }
 ```
 
-**3. What happens on receipt?** The subscriber's `notification` handler calls the handler of that source (`onClassesNotification`, `onUsersNotification`, ...), which says what it does: for example the schedules update a modified class where they reference it and remove a deleted one; the students take a group that lists them and leave a group that does not list them anymore. A referenced object is updated only when it is older than the change: the same record (the same `createdTimestamp`) with a smaller or missing `modifiedCount`, or a record created again with the same id (another `createdTimestamp`, for example an account created again by an invitation); one `updateMany` for each changed record and reference (`DbOpsUtils.updateManyReferences`, and the matching add and delete helpers). The service then notifies the records whose referenced objects changed, so the objects that reference them follow: a user changes its students, a student changes its groups, a group changes its schedules. A change that comes back to a service through a cycle finds its referenced objects up to date, so nothing is updated and the chain stops.
+**3. What happens on receipt?** The subscriber's `notification` handler calls the handler of that source (`onClassesNotification`, `onUsersNotification`, ...), which says what it does: for example the schedules update a modified class where they reference it and keep a deleted one, marked `deleted` (its name stays, so the schedule still shows what it was); the students take a group that lists them and leave a group that does not list them anymore. A referenced object is updated only when it is older than the change: the same record (the same `createdTimestamp`) with a smaller or missing `modifiedCount`, or a record created again with the same id (another `createdTimestamp`, for example an account created again by an invitation); one `updateMany` for each changed record and reference (`DbOpsUtils.updateManyReferences`, and the matching add and delete helpers). The service then notifies the records whose referenced objects changed, so the objects that reference them follow: a user changes its students, a student changes its groups, a group changes its schedules. A change that comes back to a service through a cycle finds its referenced objects up to date, so nothing is updated and the chain stops.
 
 #### Who notifies whom
 
@@ -599,6 +599,7 @@ Examples from this project:
 - A class rename updates the class where it is referenced: in schedules, students, and professors.
 - A change of a student (for example its classes, or its status when it leaves the school) updates it where it is referenced: in groups and schedules.
 - A rename of a user updates its students, professors and admins, then the groups and the schedules that keep those students.
+- A deleted class or location stays in the schedules that use it, marked `deleted`, with its name (a schedule keeps its class). A deleted group, professor or student is removed from the lists that have it.
 - A school rename or status change updates the school memberships stored in every user. That is why the login response and the tenant selector need no school lookup.
 
 #### Caveats
