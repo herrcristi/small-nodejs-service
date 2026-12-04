@@ -502,4 +502,43 @@ describe('Rest Api Utils', function () {
     const resOther = await RestApiUtils.buildFilterFromReq(reqOther, schema, roCtx);
     chai.expect(resOther.status).to.equal(400);
   }).timeout(10000);
+
+  /**
+   * a projection and a sort have only field names: a projection can be written as json, and an expression would return
+   * a field under another name ({ "x": "$user.email" }), which is not removed from the answer
+   */
+  it('should refuse a projection or a sort that has more than field names', async () => {
+    const schema = { filter: ['name'] };
+
+    // an expression, an operator, a positional field, another value
+    for (const projection of [
+      '{"x":"$user.email"}',
+      '{"x":{"$concat":["$user.email",""]}}',
+      '{"students":{"$slice":1}}',
+      '{"students":{"$elemMatch":{"user.email":"a"}}}',
+      '{"$where":1}',
+      '{"name":2}',
+      '{"name":true}',
+      'students.$',
+      'x:$students',
+      'name..user',
+    ]) {
+      const res = await RestApiUtils.buildFilterFromReq({ query: { projection } }, schema, _ctx);
+      chai.expect(res.status, projection).to.equal(400);
+      chai.expect(res.error.message).to.include('"projection" must have only field names');
+    }
+    for (const sort of ['students.$', '{"a":1}', '$natural']) {
+      const res = await RestApiUtils.buildFilterFromReq({ query: { sort } }, schema, _ctx);
+      chai.expect(res.status, sort).to.equal(400);
+      chai.expect(res.error.message).to.include('"sort" must have only field names');
+    }
+
+    // field names: included, not included, with parts, translated, with a dash
+    const query = { projection: 'id,_lang_en,user.name', sort: '-user.name,created-date' };
+    const res = await RestApiUtils.buildFilterFromReq({ query }, null, _ctx);
+    chai.expect(res.value.projection).to.deep.equal({ id: 1, _lang_en: 1, 'user.name': 1, _id: 0 });
+    chai.expect(res.value.sort).to.deep.equal({ 'user.name': -1, 'created-date': 1 });
+    const resExcluded = await RestApiUtils.buildFilterFromReq({ query: { projection: '-name' } }, null, _ctx);
+    chai.expect(resExcluded.value.projection).to.deep.equal({ name: 0, _id: 0 });
+  }).timeout(10000);
 });

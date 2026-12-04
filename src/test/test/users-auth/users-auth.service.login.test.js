@@ -139,7 +139,21 @@ describe('Users Auth Service', function () {
         status: testInfoUser.status,
         name: testInfoUser.name,
         language: testInfoUser.language,
-        schools: testInfoUser.schools,
+        // with the fields that it does not see in each school: a student, then a professor that is also an admin
+        schools: [
+          {
+            ...testInfoUser.schools[0],
+            hideFields: {
+              students: ['user.email'],
+              professors: ['user.email'],
+              'groups.students': ['user.email'],
+              'schedules.professors': ['user.email'],
+              'schedules.students': ['user.email'],
+              'schedules.groups.students': ['user.email'],
+            },
+          },
+          { ...testInfoUser.schools[1], hideFields: {} },
+        ],
         agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
       },
       token: 'token',
@@ -250,7 +264,21 @@ describe('Users Auth Service', function () {
         status: testInfoUser.status,
         name: testInfoUser.name,
         language: testInfoUser.language,
-        schools: testInfoUser.schools,
+        // with the fields that it does not see in each school: a student, then a professor that is also an admin
+        schools: [
+          {
+            ...testInfoUser.schools[0],
+            hideFields: {
+              students: ['user.email'],
+              professors: ['user.email'],
+              'groups.students': ['user.email'],
+              'schedules.professors': ['user.email'],
+              'schedules.students': ['user.email'],
+              'schedules.groups.students': ['user.email'],
+            },
+          },
+          { ...testInfoUser.schools[1], hideFields: {} },
+        ],
         agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
       },
       token: 'token',

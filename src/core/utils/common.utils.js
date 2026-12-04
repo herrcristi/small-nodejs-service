@@ -15,6 +15,21 @@ const Public = {
   },
 
   /**
+   * the moment from which a duration is measured (getDuration); it is not the time of the clock, which can be set back (or
+   * forward) while something is measured
+   */
+  getStartTime: () => {
+    return performance.now();
+  },
+
+  /**
+   * the duration from a moment (getStartTime), in milliseconds
+   */
+  getDuration: (startTime) => {
+    return Math.round(performance.now() - startTime);
+  },
+
+  /**
    * is debug
    */
   isDebug: () => {
@@ -281,6 +296,53 @@ const Public = {
     }
 
     return false;
+  },
+
+  /**
+   * get the values of a field of an object, the field can go through lists
+   * example: obj is { name: 'Math', groups: [groupA, groupB] }
+   *   groupA is { id: 'A', students: [{ id: 'jane' }, { id: 'john' }] }
+   *   groupB is { id: 'B', students: [{ id: 'mary' }] }
+   *   getValues(obj, 'name') returns ['Math']
+   *   getValues(obj, 'groups.id') returns ['A', 'B']
+   *   getValues(obj, 'groups.students.id') returns ['jane', 'john', 'mary']
+   *   getValues(obj, 'professors.id') returns [] (the object does not have the field)
+   */
+  getValues: (obj, field) => {
+    // go one name deeper at each step, from all the values found so far (the items of a list are separate values)
+    // example, 'groups.students.id':
+    //   at the start, the values are [obj]
+    //   after 'groups', the values are its 2 groups: [groupA, groupB]
+    //   after 'students', the values are the students of these groups: [{ id: 'jane' }, { id: 'john' }, { id: 'mary' }]
+    //   after 'id', the values are the ids of these students: ['jane', 'john', 'mary']
+    let values = [obj];
+    for (const name of field.split('.')) {
+      values = values.flatMap((value) => value?.[name] ?? []);
+    }
+    return values;
+  },
+
+  /**
+   * remove a field from an object (the object is changed), the field can be inside other objects
+   * example: obj is { id: 'john', user: { name: 'John', email: 'john@test.test' } }
+   *   after removeField(obj, 'user.email'), obj is { id: 'john', user: { name: 'John' } }
+   */
+  removeField: (obj, field) => {
+    // example, 'user.email': the owner of the field is obj.user, the name to delete from it is 'email'
+    const ownerNames = field.split('.');
+    const lastName = ownerNames.pop();
+
+    // go to the owner of the field; the object does not have it: nothing to remove
+    let owner = obj;
+    for (const name of ownerNames) {
+      if (!owner || !Object.hasOwn(owner, name)) {
+        return;
+      }
+      owner = owner[name];
+    }
+    if (owner) {
+      delete owner[lastName];
+    }
   },
 
   /**

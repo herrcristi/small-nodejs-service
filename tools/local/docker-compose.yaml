@@ -16,6 +16,12 @@ services:
       # a named volume by default; set MONGODB_DATA_DIR to a folder (absolute path) to keep the data there instead
       - '${MONGODB_DATA_DIR:-mongodb_data}:/data/db'
     command: mongod --auth --wiredTigerCacheSizeGB 1.0
+    # MongoDB keeps files open for each collection and each index (each school has its own): with the default limit (1024)
+    # it stops after many runs of the functional tests ("Too many open files")
+    ulimits:
+      nofile:
+        soft: 64000
+        hard: 64000
 
   # mongo-express:
   #   image: 'mongo-express:latest'

@@ -37,7 +37,7 @@ const Public = {
   // a changed document gets a new version (a new folder) and its date: every user accepts it again
   Agreements: {
     eula: { version: 1, date: '2026-11-25' },
-    terms: { version: 1, date: '2026-11-25' },
+    terms: { version: 2, date: '2026-12-01' },
     privacy: { version: 1, date: '2026-11-25' },
   },
 

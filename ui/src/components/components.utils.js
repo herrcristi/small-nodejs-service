@@ -403,6 +403,15 @@ const Utils = {
   TranslatedField: '_lang.',
 
   /**
+   * the fields of a table that the user sees: without the ones that the server does not send to its roles, like the emails
+   * of the students for a student
+   * place: students, professors, or the people inside an object (groups.students); rolesPermissions: { hideFields }
+   */
+  getShownFields: (fields, place, rolesPermissions) => {
+    return fields.filter((field) => !rolesPermissions?.hideFields?.[place]?.includes(field));
+  },
+
+  /**
    * the fields of a search of the server: a translated field (_lang.user.status) is searched in the text the server
    * translated in the language of the UI (_lang_ro.user.status), the one shown; the requests carry the same language
    * (x-lang), the server accepts only it

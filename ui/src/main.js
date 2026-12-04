@@ -11,6 +11,14 @@ import Router, { setBootstrapComplete } from './router/router.js';
 import 'vuetify/styles';
 // Material Design Icons (used by v-icon)
 import '@mdi/font/css/materialdesignicons.css';
+// Roboto (the weights used by Vuetify): bundled, not loaded from Google Fonts, so the address of a visitor is not sent
+// to a third party
+import '@fontsource/roboto/100.css';
+import '@fontsource/roboto/300.css';
+import '@fontsource/roboto/400.css';
+import '@fontsource/roboto/500.css';
+import '@fontsource/roboto/700.css';
+import '@fontsource/roboto/900.css';
 import { createVuetify } from 'vuetify';
 import * as components from 'vuetify/components';
 import * as directives from 'vuetify/directives';

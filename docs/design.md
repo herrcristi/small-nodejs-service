@@ -97,7 +97,7 @@ and then the web server starts with the routers from the same file.
 
 ## Authorization
 
-`src/services/config.roles.json` lists, for each role, the routes it may call. Besides the roles:
+`src/services/config.roles.routes.json` lists, for each role, the routes it may call. Besides the roles:
 
 - `all`: routes any logged-in user may call without a school (logout, session, own password).
 - `portal-admin`: routes for portal admins, valid only with the Portal School as the tenant.
@@ -130,7 +130,7 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 
 1. Add the route to the service's router and the handler to its controller.
 2. Put the logic in the service, with a Joi validator for the input.
-3. Add the route to `config.roles.json` for exactly the roles that need it.
+3. Add the route to `config.roles.routes.json` for exactly the roles that need it.
 4. If other services or the UI call it, add the function to the REST wrapper and to `ui/src/api/api.js`.
 5. Add tests (see [testing.md](testing.md)), including the role check.
 

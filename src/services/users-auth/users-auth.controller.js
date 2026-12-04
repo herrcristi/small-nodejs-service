@@ -7,6 +7,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthService = require('./users-auth.service.js');
+const RolesPermissions = require('../roles.permissions.js');
 
 const Private = {
   /**
@@ -162,7 +163,7 @@ const Public = {
         username: r.value.username,
         name: r.value.name,
         language: r.value.language, // the language of the UI chosen by the user
-        schools: r.value.schools || [],
+        schools: RolesPermissions.addHideFields(r.value.schools), // with the fields that it does not see in them
         agreementsPending: r.value.agreementsPending || [], // the agreements to accept before using the account
         expires: r.value.sessionExpiresAt, // when the session ends
       });

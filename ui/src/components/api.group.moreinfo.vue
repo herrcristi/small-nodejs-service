@@ -25,6 +25,7 @@
 
           <ApiRefStudents
             ref="fieldDetailsStudentsComponent"
+            place="groups.students"
             :titleAdd="itemDetails.name"
             :items="fieldStudents"
             :apiFn="{

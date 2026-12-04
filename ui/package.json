@@ -19,6 +19,7 @@
   "author": "Small",
   "license": "ISC",
   "dependencies": {
+    "@fontsource/roboto": "5.3.0",
     "@mdi/font": "7.4.47",
     "axios": "1.21.1",
     "pinia": "3.0.3",

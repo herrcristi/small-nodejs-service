@@ -299,12 +299,12 @@ describe('Users Auth Service', function () {
       school.status = SchoolsRest.Constants.Status.Active;
     }
 
-    // there is no users-auth/:id route for current-user in config.roles.json, so add one when the roles are loaded
+    // there is no users-auth/:id route for current-user in config.roles.routes.json, so add one when the roles are loaded
     const route = '/api/v1/users-auth/:id';
     const readFileSync = fs.readFileSync;
     sinon.stub(fs, 'readFileSync').callsFake((...args) => {
       const content = readFileSync(...args);
-      if (!`${args[0]}`.endsWith('config.roles.json')) {
+      if (!`${args[0]}`.endsWith('config.roles.routes.json')) {
         return content;
       }
       const roles = JSON.parse(content);
@@ -338,7 +338,7 @@ describe('Users Auth Service', function () {
       res = await UsersAuthService.validate({ token: 'token', method: 'get', route }, _ctx);
       chai.expect(res.status).to.equal(403);
     } finally {
-      // load back the roles from config.roles.json for the other tests
+      // load back the roles from config.roles.routes.json for the other tests
       await UsersAuthService.init();
     }
   }).timeout(10000);

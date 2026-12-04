@@ -10,7 +10,7 @@ The security model of the project. The short version is in the [project README](
 
 | Concern                           | Where                                                                                                                 |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Which role may call which route   | `src/services/config.roles.json`, checked by `src/services/users-auth/`                                               |
+| Which role may call which route   | `src/services/config.roles.routes.json`, checked by `src/services/users-auth/`                                        |
 | The tenant of a request           | The auth middleware resolves it from the verified membership into `req._ctx`                                          |
 | Service-to-service calls          | `src/core/utils/rest-communications.utils.js`, with the service token checked by `service2service-auth.middleware.js` |
 | Input validation                  | Joi validators in each service; list filters in `src/core/utils/rest-api.utils.js`                                    |
