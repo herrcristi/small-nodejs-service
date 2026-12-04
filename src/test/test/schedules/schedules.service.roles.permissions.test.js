@@ -8,14 +8,15 @@ const SchedulesService = require('../../../services/schedules/schedules.service.
 
 /**
  * what a student sees of the schedules (RolesPermissions): the list and the details of the ones where it is a student, without
- * the emails of the other students; a failure to read what it sees is returned
+ * the emails of the professors and of the other students; a failure to read what it sees is returned
  */
 describe('Schedules Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1', userID: 'user1', roles: ['student'] };
-  const seen = { $or: [{ 'students.id': { $in: ['user1'] } }, { 'groups.students.id': { $in: ['user1'] } }] };
+  const seen = { $or: [{ 'students.id': 'user1' }, { 'groups.students.id': 'user1' }] };
   const getObj = () => ({
     id: 's1',
     name: 'Name',
+    professors: [{ id: 'user3', user: { name: 'User 3', email: 'user3@testdomain.test' } }],
     students: [
       { id: 'user1', user: { name: 'User 1', email: 'user1@testdomain.test' } },
       { id: 'user2', user: { name: 'User 2', email: 'user2@testdomain.test' } },
@@ -23,6 +24,7 @@ describe('Schedules Service', function () {
   });
   const itself = { id: 'user1', user: { name: 'User 1', email: 'user1@testdomain.test' } };
   const other = { id: 'user2', user: { name: 'User 2' } }; // without its email
+  const professors = [{ id: 'user3', user: { name: 'User 3' } }]; // without their emails
 
   afterEach(async function () {
     sinon.restore();
@@ -47,12 +49,12 @@ describe('Schedules Service', function () {
     chai.expect(stubGetAll.callCount).to.equal(1);
     chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
-    chai.expect(res.value.data).to.deep.equal([{ id: 's1', name: 'Name', students: [itself, other] }]);
+    chai.expect(res.value.data).to.deep.equal([{ id: 's1', name: 'Name', professors, students: [itself, other] }]);
 
     // case: the setting hides the other students
     stubSettings.resolves({ status: 200, value: { classmates: 'hide' } });
     const resHide = await SchedulesService.getAllForReq({ query: {} }, { ..._ctx });
-    chai.expect(resHide.value.data).to.deep.equal([{ id: 's1', name: 'Name', students: [itself] }]);
+    chai.expect(resHide.value.data).to.deep.equal([{ id: 's1', name: 'Name', professors, students: [itself] }]);
 
     // case: the setting can not be read
     stubSettings.resolves({ status: 500, error: { message: 'Database failure' } });
@@ -82,7 +84,8 @@ describe('Schedules Service', function () {
     const res = await SchedulesService.getOneForReq('s1', { students: 1 }, { ..._ctx });
 
     // check: one read
-    chai.expect(res).to.deep.equal({ status: 200, value: { id: 's1', name: 'Name', students: [itself, other] } });
+    const value = { id: 's1', name: 'Name', professors, students: [itself, other] };
+    chai.expect(res).to.deep.equal({ status: 200, value });
     chai.expect(stubGetAll.callCount).to.equal(1);
     chai
       .expect(stubGetAll.firstCall.args[1])

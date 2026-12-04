@@ -10,7 +10,7 @@ const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const TestConstants = require('../../test-constants.js');
 const StudentsService = require('../../../services/students/students.service.js');
 const RolesPermissions = require('../../../services/roles.permissions.js');
-const Config = require('../../../services/config.roles.permissions.json');
+const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 
 describe('Students Service', function () {
   const tenantID = _.cloneDeep(TestConstants.Schools[0].id);
@@ -185,15 +185,18 @@ describe('Students Service', function () {
   }).timeout(10000);
 
   /**
-   * the list of a student has only itself (RolesPermissions: a filter, nothing else is read), with its count
+   * the list of a student has only itself (RolesPermissions: a filter, nothing else is read), with its count; a professor
+   * has the students of its schedules, with their emails
    */
-  it('should getAllForReq only what the student sees', async () => {
+  it('should getAllForReq only what the student or the professor sees', async () => {
     // stub
     const getPerson = (id) => ({ id, user: { name: id, email: `${id}@testdomain.test` } });
     const stubGetAll = sinon
       .stub(DbOpsUtils, 'getAll')
       .callsFake(async () => ({ status: 200, value: [getPerson('user1'), getPerson('user2')] }));
     const stubCount = sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 1 });
+    const schedule = { id: 'schedule1', groups: [{ id: 'group1' }] };
+    const stubSchedules = sinon.stub(SchedulesRest, 'getAll').resolves({ status: 200, value: [schedule] });
 
     // call
     const ctx = { ..._ctx, userID: 'user1', roles: ['student'] };
@@ -202,21 +205,26 @@ describe('Students Service', function () {
     // check: the list and its count
     chai.expect(res.status).to.equal(200);
     chai.expect(stubGetAll.callCount).to.equal(1);
-    chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal({ $or: [{ id: { $in: ['user1'] } }] });
-    chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal({ $or: [{ id: { $in: ['user1'] } }] });
+    chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal({ $or: [{ id: 'user1' }] });
+    chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal({ $or: [{ id: 'user1' }] });
+    chai.expect(stubSchedules.callCount).to.equal(0);
 
-    // case: a role that does not see the emails: they are removed, a search and a sort by them are refused
-    sinon.stub(Config.roles, 'student').value({ students: { show: 'all', hideFields: ['user.email'] } });
-    const resEmails = await StudentsService.getAllForReq({ query: {} }, ctx);
-    const other = { id: 'user2', user: { name: 'user2' } };
-    chai.expect(resEmails.value.data).to.deep.equal([getPerson('user1'), other]);
-    for (const query of [{ sort: 'user.email' }, { 'user.email': '/a/i' }]) {
-      const resRefused = await StudentsService.getAllForReq({ query }, ctx);
-      chai.expect(resRefused.status).to.equal(400);
-    }
+    // case: a professor, the students of its schedules (they have the schedule, or one of its groups), with their emails
+    const resProfessor = await StudentsService.getAllForReq({ query: {} }, { ...ctx, roles: ['professor'] });
+    const ofSchedules = { $or: [{ 'schedules.id': { $in: ['schedule1'] } }, { 'groups.id': { $in: ['group1'] } }] };
+    chai.expect(stubGetAll.lastCall.args[1].filter.$and[1]).to.deep.equal(ofSchedules);
+    chai.expect(resProfessor.value.data).to.deep.equal([getPerson('user1'), getPerson('user2')]);
+
+    // case: its schedules can not be read
+    stubSchedules.resolves({ status: 500, error: { message: 'Database failure' } });
+    chai
+      .expect((await StudentsService.getAllForReq({ query: {} }, { ...ctx, roles: ['professor'] })).status)
+      .to.equal(500);
 
     // case: what it does not see can not be decided
-    sinon.stub(RolesPermissions, 'hide').resolves({ status: 500, error: { message: 'Database failure' } });
+    sinon
+      .stub(RolesPermissions, 'filterAllowedValues')
+      .resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await StudentsService.getAllForReq({ query: {} }, ctx)).status).to.equal(500);
   }).timeout(10000);
 });

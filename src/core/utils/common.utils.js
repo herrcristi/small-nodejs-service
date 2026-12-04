@@ -323,32 +323,6 @@ const Public = {
   },
 
   /**
-   * get the values that are in all the lists (each one once)
-   * example: getCommonValues([['a', 'b', 'c'], ['b', 'c', 'd'], ['c', 'd']]) returns ['c']
-   */
-  getCommonValues: (lists) => {
-    // each value that is in all the lists so far, with the position of the last list that has it
-    const common = new Map();
-    for (const [position, list] of lists.entries()) {
-      // the first list gives the values, the next lists only mark the ones that they have too
-      for (const value of list) {
-        if (position === 0 || common.has(value)) {
-          common.set(value, position);
-        }
-      }
-
-      // remove the values that this list does not have
-      // example: after the second list, 'b' and 'c' are marked with 1 and 'a' still has 0, so 'a' is removed
-      for (const [value, lastPosition] of common) {
-        if (lastPosition !== position) {
-          common.delete(value);
-        }
-      }
-    }
-    return [...common.keys()];
-  },
-
-  /**
    * remove a field from an object (the object is changed), the field can be inside other objects
    * example: obj is { id: 'john', user: { name: 'John', email: 'john@test.test' } }
    *   after removeField(obj, 'user.email'), obj is { id: 'john', user: { name: 'John' } }

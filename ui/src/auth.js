@@ -41,7 +41,7 @@ export async function processLoginResponse(response, options = {}) {
 /**
  * the pages of each role: what it reads, and what it changes (the server decides, config.roles.routes.json: these only
  * show the pages and the buttons); the fields that are hidden in the pages of a school (the emails) come from the server
- * with each school (hideFields, config.roles.permissions.json)
+ * with each school (hideFields, src/services/roles.permissions.js)
  */
 const MemberPages = ['students', 'professors', 'groups', 'locations', 'classes', 'schedules'];
 const SchoolPages = [...MemberPages, 'admins'];

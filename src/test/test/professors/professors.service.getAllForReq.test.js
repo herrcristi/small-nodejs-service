@@ -10,8 +10,8 @@ const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const TestConstants = require('../../test-constants.js');
 const ProfessorsService = require('../../../services/professors/professors.service.js');
 const RolesPermissions = require('../../../services/roles.permissions.js');
-const Config = require('../../../services/config.roles.permissions.json');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
+const StudentsRest = require('../../../services/rest/students.rest.js');
 
 describe('Professors Service', function () {
   const tenantID = _.cloneDeep(TestConstants.Schools[0].id);
@@ -186,50 +186,58 @@ describe('Professors Service', function () {
   }).timeout(10000);
 
   /**
-   * the list of a student has only the professors of its schedules (RolesPermissions), with its count; a professor has all
-   * the professors; a failure to read the schedules is returned
+   * the list of a student has only the professors of its schedules (RolesPermissions: the ones where it is added, or one
+   * of its groups is, from its own record), without their emails, with its count; a professor has all the professors,
+   * with their emails; a failure to read the schedules is returned
    */
   it('should getAllForReq only what the student or the professor sees', async () => {
     // stub
     const getPerson = (id) => ({ id, user: { name: id, email: `${id}@testdomain.test` } });
-    const schedule = { students: [{ id: 'user1' }], professors: [{ id: 'user2' }] };
-    const stubSchedules = sinon.stub(SchedulesRest, 'getAll').resolves({ status: 200, value: [schedule] });
+    const student = { id: 'user1', schedules: [{ id: 'schedule1' }], groups: [{ id: 'group1' }] };
+    const stubStudents = sinon.stub(StudentsRest, 'getAllByIDs').resolves({ status: 200, value: [student] });
+    const stubSchedules = sinon
+      .stub(SchedulesRest, 'getAll')
+      .resolves({ status: 200, value: [{ professors: [{ id: 'user2' }] }] });
     const stubGetAll = sinon
       .stub(DbOpsUtils, 'getAll')
-      .callsFake(async () => ({ status: 200, value: [getPerson('user1'), getPerson('user2')] }));
+      .callsFake(async () => ({ status: 200, value: [getPerson('user2')] }));
     const stubCount = sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 1 });
 
     // call
     const ctx = { ..._ctx, userID: 'user1', roles: ['student'] };
     const res = await ProfessorsService.getAllForReq({ query: {} }, ctx);
 
-    // check: the list and its count, with the emails
-    const seen = { $or: [{ id: { $in: ['user2'] } }, { id: { $in: [] } }] };
+    // check: the list and its count, without the emails
+    const seen = { id: { $in: ['user2'] } };
+    chai
+      .expect(stubStudents.firstCall.args.slice(0, 2))
+      .to.deep.equal([['user1'], { 'schedules.id': 1, 'groups.id': 1 }]);
+    const search =
+      'filter={"$or":[{"id":{"$in":["schedule1"]}},{"groups.id":{"$in":["group1"]}}]}&projection=professors.id';
+    chai.expect(decodeURIComponent(stubSchedules.firstCall.args[0])).to.equal(search);
     chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
-    chai.expect(res.value.data).to.deep.equal([getPerson('user1'), getPerson('user2')]);
+    chai.expect(res.value.data).to.deep.equal([{ id: 'user2', user: { name: 'user2' } }]);
+
+    // case: a sort by their emails is refused
+    const resSort = await ProfessorsService.getAllForReq({ query: { sort: 'user.email' } }, ctx);
+    chai.expect(resSort.status).to.equal(400);
 
     // case: a professor sees all of them, with the emails
     stubSchedules.resetHistory();
     const resAll = await ProfessorsService.getAllForReq({ query: {} }, { ...ctx, roles: ['professor'] });
     chai.expect(stubGetAll.lastCall.args[1].filter).to.deep.equal({ id: { $exists: true } });
-    chai.expect(resAll.value.data).to.deep.equal([getPerson('user1'), getPerson('user2')]);
+    chai.expect(resAll.value.data).to.deep.equal([getPerson('user2')]);
     chai.expect(stubSchedules.callCount).to.equal(0);
 
-    // case: a role that does not see the emails
-    const permission = { show: 'all', hideFields: ['user.email'] };
-    sinon.stub(Config.roles, 'student').value({ professors: permission });
-    const resEmails = await ProfessorsService.getAllForReq({ query: {} }, ctx);
-    const other = { id: 'user2', user: { name: 'user2' } };
-    chai.expect(resEmails.value.data).to.deep.equal([getPerson('user1'), other]);
-
     // case: what it does not see can not be decided
-    const stubHide = sinon.stub(RolesPermissions, 'hide').resolves({ status: 500, error: { message: 'failure' } });
+    const stubAllowed = sinon
+      .stub(RolesPermissions, 'filterAllowedValues')
+      .resolves({ status: 500, error: { message: 'failure' } });
     chai.expect((await ProfessorsService.getAllForReq({ query: {} }, ctx)).status).to.equal(500);
-    stubHide.restore();
+    stubAllowed.restore();
 
     // case: the schedules can not be read
-    permission.show = { 'schedules.students': 'contains-current-user' };
     stubSchedules.resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await ProfessorsService.getAllForReq({ query: {} }, ctx)).status).to.equal(500);
   }).timeout(10000);

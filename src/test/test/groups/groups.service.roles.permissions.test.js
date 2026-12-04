@@ -4,15 +4,17 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const RolesPermissions = require('../../../services/roles.permissions.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
+const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const GroupsService = require('../../../services/groups/groups.service.js');
 
 /**
  * what a student sees of the groups (RolesPermissions): the list and the details of the ones where it is a student, without
- * the emails of the other students; a failure to read what it sees is returned
+ * the emails of the other students; a professor the groups of its schedules, with everything; a failure to read what it
+ * sees is returned
  */
 describe('Groups Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1', userID: 'user1', roles: ['student'] };
-  const seen = { $or: [{ 'students.id': { $in: ['user1'] } }] };
+  const seen = { $or: [{ 'students.id': 'user1' }] };
   const getObj = () => ({
     id: 'g1',
     name: 'Name',
@@ -101,6 +103,39 @@ describe('Groups Service', function () {
     // case: what it sees can not be read
     sinon.stub(RolesPermissions, 'restrict').resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await GroupsService.getOneForReq('g1', null, { ..._ctx })).status).to.equal(500);
+  }).timeout(10000);
+
+  /**
+   * a professor: the groups of its schedules (one read of its schedules), with all their students and their emails,
+   * whatever the setting of the school
+   */
+  it('should getAllForReq the groups of the schedules of a professor', async () => {
+    // stub
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').callsFake(async () => ({ status: 200, value: [getObj()] }));
+    sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 1 });
+    const stubSchedules = sinon
+      .stub(SchedulesRest, 'getAll')
+      .resolves({ status: 200, value: [{ groups: [{ id: 'g1' }] }] });
+    const stubSettings = sinon
+      .stub(SchoolsRest, 'getSettings')
+      .resolves({ status: 200, value: { classmates: 'hide' } });
+
+    // call
+    const res = await GroupsService.getAllForReq(
+      { query: { sort: 'students.user.email' } },
+      { ..._ctx, roles: ['professor'] }
+    );
+
+    // check
+    chai.expect(stubSchedules.firstCall.args[0]).to.equal('professors.id=string(user1)&projection=groups.id');
+    chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal({ $or: [{ id: { $in: ['g1'] } }] });
+    chai.expect(res.value.data).to.deep.equal([getObj()]);
+    chai.expect(stubSettings.callCount).to.equal(0);
+
+    // case: its schedules can not be read
+    stubSchedules.resolves({ status: 500, error: { message: 'Database failure' } });
+    const resFailed = await GroupsService.getAllForReq({ query: {} }, { ..._ctx, roles: ['professor'] });
+    chai.expect(resFailed.status).to.equal(500);
   }).timeout(10000);
 
   /**

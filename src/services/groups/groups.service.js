@@ -340,10 +340,10 @@ const Public = {
     }
     const filter = rf.value;
 
-    // only what the caller sees (config.roles.permissions.json)
-    const rScope = await RolesPermissions.restrict(filter, GroupsConstants.ServiceName, _ctx);
-    if (rScope.error) {
-      return rScope;
+    // only what the caller sees, by its roles (RolesPermissions)
+    const rRestrict = await RolesPermissions.restrict(filter, GroupsConstants.ServiceName, _ctx);
+    if (rRestrict.error) {
+      return rRestrict;
     }
 
     // get all (and expanded too)
@@ -352,10 +352,10 @@ const Public = {
       return r;
     }
 
-    // without what the caller does not see in them (config.roles.permissions.json)
-    const rHide = await RolesPermissions.hide(r.value, rScope.value, _ctx);
-    if (rHide.error) {
-      return rHide;
+    // without the values that the caller does not see in them, by its roles (RolesPermissions)
+    const rAllowed = await RolesPermissions.filterAllowedValues(r.value, GroupsConstants.ServiceName, _ctx);
+    if (rAllowed.error) {
+      return rAllowed;
     }
 
     // get corresponding count
@@ -429,13 +429,13 @@ const Public = {
    */
   getOneForReq: async (objID, projection, _ctx) => {
     const filter = { filter: { id: objID }, projection, limit: 1 };
-    const rScope = await RolesPermissions.restrict(filter, GroupsConstants.ServiceName, _ctx);
-    if (rScope.error) {
-      return rScope;
+    const rRestrict = await RolesPermissions.restrict(filter, GroupsConstants.ServiceName, _ctx);
+    if (rRestrict.error) {
+      return rRestrict;
     }
 
-    // not restricted
-    if (!rScope.value) {
+    // not restricted (an admin, a call of another service)
+    if (!rRestrict.value) {
       return await Public.getOne(objID, projection, _ctx);
     }
 
@@ -448,9 +448,9 @@ const Public = {
       return { status: 404, error: { message: msg, error: new Error(msg) } };
     }
 
-    const rHide = await RolesPermissions.hide(r.value, rScope.value, _ctx);
-    if (rHide.error) {
-      return rHide;
+    const rAllowed = await RolesPermissions.filterAllowedValues(r.value, GroupsConstants.ServiceName, _ctx);
+    if (rAllowed.error) {
+      return rAllowed;
     }
     return { status: 200, value: r.value[0] };
   },
