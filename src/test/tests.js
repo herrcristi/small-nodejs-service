@@ -8,10 +8,13 @@ require('../core/test/core.all.tests.js');
 // the setup of the tests
 require('./test/test-setup/test-setup.all.tests.js');
 require('./test/config/config.settings.test.js');
+require('./test/config/config.services.test.js');
+require('./test/config/config.containers.test.js');
 
 // services tests
 require('./test/index/index.all.tests.js');
 require('./test/web-server/web-server.all.tests.js');
+require('./test/gateway/gateway.all.tests.js');
 
 require('./test/users-auth/users-auth.all.tests.js');
 require('./test/users/users.all.tests.js');

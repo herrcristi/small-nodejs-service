@@ -1,0 +1,929 @@
+# The processes of the services, one for each service (src/services/config.services.allremote.js): a Deployment and a
+# Service for each one, named after the process (the others reach it by this name, SMALL_API_PROCESSES_HOST {name}), on
+# its port (SMALL_API_PROCESSES_PORT, then the next ones, in the order of the mode). Their images are built from their
+# container files (docker compose -f tools/dockers/docker-compose.allremote.yaml build). Each one tries its setup again
+# while the others start, in any order.
+
+# the process schools (node index.js allremote schools): schools
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: schools
+  labels:
+    app.kubernetes.io/name: schools
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: schools
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: schools
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: schools
+          image: small-allremote/schools:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8180
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: schools
+  labels:
+    app.kubernetes.io/name: schools
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: schools
+  ports:
+    - name: http
+      port: 8180
+      targetPort: http
+---
+# the process users-auth (node index.js allremote users-auth): users-auth
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: users-auth
+  labels:
+    app.kubernetes.io/name: users-auth
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: users-auth
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: users-auth
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: users-auth
+          image: small-allremote/users-auth:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8181
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: users-auth
+  labels:
+    app.kubernetes.io/name: users-auth
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: users-auth
+  ports:
+    - name: http
+      port: 8181
+      targetPort: http
+---
+# the process users (node index.js allremote users): users
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: users
+  labels:
+    app.kubernetes.io/name: users
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: users
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: users
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: users
+          image: small-allremote/users:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8182
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: users
+  labels:
+    app.kubernetes.io/name: users
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: users
+  ports:
+    - name: http
+      port: 8182
+      targetPort: http
+---
+# the process events (node index.js allremote events): events
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: events
+  labels:
+    app.kubernetes.io/name: events
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: events
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: events
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: events
+          image: small-allremote/events:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8183
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: events
+  labels:
+    app.kubernetes.io/name: events
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: events
+  ports:
+    - name: http
+      port: 8183
+      targetPort: http
+---
+# the process admins (node index.js allremote admins): admins
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admins
+  labels:
+    app.kubernetes.io/name: admins
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: admins
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: admins
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: admins
+          image: small-allremote/admins:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8184
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admins
+  labels:
+    app.kubernetes.io/name: admins
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: admins
+  ports:
+    - name: http
+      port: 8184
+      targetPort: http
+---
+# the process students (node index.js allremote students): students
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: students
+  labels:
+    app.kubernetes.io/name: students
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: students
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: students
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: students
+          image: small-allremote/students:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8185
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: students
+  labels:
+    app.kubernetes.io/name: students
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: students
+  ports:
+    - name: http
+      port: 8185
+      targetPort: http
+---
+# the process professors (node index.js allremote professors): professors
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: professors
+  labels:
+    app.kubernetes.io/name: professors
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: professors
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: professors
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: professors
+          image: small-allremote/professors:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8186
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: professors
+  labels:
+    app.kubernetes.io/name: professors
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: professors
+  ports:
+    - name: http
+      port: 8186
+      targetPort: http
+---
+# the process classes (node index.js allremote classes): classes
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: classes
+  labels:
+    app.kubernetes.io/name: classes
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: classes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: classes
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: classes
+          image: small-allremote/classes:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8187
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: classes
+  labels:
+    app.kubernetes.io/name: classes
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: classes
+  ports:
+    - name: http
+      port: 8187
+      targetPort: http
+---
+# the process locations (node index.js allremote locations): locations
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: locations
+  labels:
+    app.kubernetes.io/name: locations
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: locations
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: locations
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: locations
+          image: small-allremote/locations:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8188
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: locations
+  labels:
+    app.kubernetes.io/name: locations
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: locations
+  ports:
+    - name: http
+      port: 8188
+      targetPort: http
+---
+# the process groups (node index.js allremote groups): groups
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: groups
+  labels:
+    app.kubernetes.io/name: groups
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: groups
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: groups
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: groups
+          image: small-allremote/groups:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8189
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: groups
+  labels:
+    app.kubernetes.io/name: groups
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: groups
+  ports:
+    - name: http
+      port: 8189
+      targetPort: http
+---
+# the process schedules (node index.js allremote schedules): schedules
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: schedules
+  labels:
+    app.kubernetes.io/name: schedules
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: schedules
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: schedules
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: schedules
+          image: small-allremote/schedules:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8190
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: schedules
+  labels:
+    app.kubernetes.io/name: schedules
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: schedules
+  ports:
+    - name: http
+      port: 8190
+      targetPort: http

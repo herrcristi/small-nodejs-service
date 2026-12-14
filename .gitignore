@@ -129,3 +129,6 @@ dist
 .yarn/install-state.gz
 .pnp.*
 .vscode/
+
+# the secrets of the Kubernetes setup (tools/kubernetes/common/secrets.env.example)
+tools/kubernetes/common/secrets.env

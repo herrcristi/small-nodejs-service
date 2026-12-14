@@ -1,0 +1,19 @@
+# The processes of the services take requests only from the pods of the application: the gateway, and each other (the
+# internal routes). Only the gateway is reached from outside, through its Service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: processes
+  labels:
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: process
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: small-nodejs-service
