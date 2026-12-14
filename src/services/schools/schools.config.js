@@ -1,0 +1,74 @@
+/**
+ * Schools config: the setup of the schools service in the process that runs it (see config.services.js)
+ */
+const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
+
+const SchoolsConstants = require('./schools.constants.js');
+const SchoolsService = require('./schools.service.js');
+const SchoolsDatabase = require('./schools.database.js');
+const SchoolsSetupService = require('./schools.setup.service.js');
+const SchoolsRouter = require('./schools.router.js');
+const SchoolsRest = require('../rest/schools.rest.js');
+
+const UsersRest = require('../rest/users.rest.js');
+
+const Public = {
+  /**
+   * the name of the service: 'schools'
+   */
+  ServiceName: SchoolsConstants.ServiceName,
+
+  /**
+   * the path of its public routes: '/api/v1/schools' (the gateway sends the requests of this path to its process)
+   */
+  ApiPath: SchoolsConstants.ApiPath,
+
+  /**
+   * init the service: its database, then the service
+   */
+  init: async () => {
+    await SchoolsDatabase.init();
+    await SchoolsService.init();
+  },
+
+  /**
+   * the services that keep referenced schools are notified of their changes: users
+   * (in the process of the schools: their service raises the notifications)
+   */
+  initNotifications: async () => {
+    // the fields they keep
+    const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
+    for (const rest of [UsersRest]) {
+      await SchoolsRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+    }
+  },
+
+  /**
+   * the calls to the service: it adds itself to the direct calls (setupLocal) and the paths of its routes to the REST
+   * calls (setupRemote); it is called directly in the process that runs it, over REST from the others
+   * setupLocal: { 'schools': SchoolsService }, setupRemote: { 'schools': { path: '/api/v1/schools' } }
+   */
+  initComms: (setupLocal, setupRemote) => {
+    // the public calls: 'schools' -> SchoolsService or '/api/v1/schools'
+    setupLocal[SchoolsConstants.ServiceName] = SchoolsService;
+    setupRemote[SchoolsConstants.ServiceName] = { path: SchoolsConstants.ApiPath };
+
+    // the internal calls (only between services): 'schools-internal' -> '/api/internal_v1/schools'
+    setupLocal[SchoolsConstants.ServiceNameInternal] = SchoolsService;
+    setupRemote[SchoolsConstants.ServiceNameInternal] = { path: SchoolsConstants.ApiPathInternal };
+  },
+
+  /**
+   * the setup after all the services started: the portal school exists and is active (through its REST wrapper)
+   */
+  setup: async () => {
+    await SchoolsSetupService.init();
+  },
+
+  /**
+   * the routes of the service
+   */
+  getRoutes: () => [SchoolsRouter],
+};
+
+module.exports = { ...Public };
