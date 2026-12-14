@@ -1,0 +1,341 @@
+# The processes of the services, grouped in clusters (src/services/config.services.clusters.js): a Deployment and a
+# Service for each one, named after the process (the others reach it by this name, SMALL_API_PROCESSES_HOST {name}), on
+# its port (SMALL_API_PROCESSES_PORT, then the next ones, in the order of the mode). Their images are built from their
+# container files (docker compose -f tools/dockers/docker-compose.clusters.yaml build). Each one tries its setup again
+# while the others start, in any order.
+
+# the process accounts (node index.js clusters accounts): schools, users-auth, users, admins, students, professors
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accounts
+  labels:
+    app.kubernetes.io/name: accounts
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: accounts
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: accounts
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: accounts
+          image: small-clusters/accounts:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8180
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: accounts
+  labels:
+    app.kubernetes.io/name: accounts
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: accounts
+  ports:
+    - name: http
+      port: 8180
+      targetPort: http
+---
+# the process events (node index.js clusters events): events
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: events
+  labels:
+    app.kubernetes.io/name: events
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: events
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: events
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: events
+          image: small-clusters/events:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8181
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: events
+  labels:
+    app.kubernetes.io/name: events
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: events
+  ports:
+    - name: http
+      port: 8181
+      targetPort: http
+---
+# the process classes-locations (node index.js clusters classes-locations): classes, locations
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: classes-locations
+  labels:
+    app.kubernetes.io/name: classes-locations
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: classes-locations
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: classes-locations
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: classes-locations
+          image: small-clusters/classes-locations:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8182
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: classes-locations
+  labels:
+    app.kubernetes.io/name: classes-locations
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: classes-locations
+  ports:
+    - name: http
+      port: 8182
+      targetPort: http
+---
+# the process groups-schedules (node index.js clusters groups-schedules): groups, schedules
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: groups-schedules
+  labels:
+    app.kubernetes.io/name: groups-schedules
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: groups-schedules
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: groups-schedules
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: groups-schedules
+          image: small-clusters/groups-schedules:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+          ports:
+            - name: http
+              containerPort: 8183
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: groups-schedules
+  labels:
+    app.kubernetes.io/name: groups-schedules
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: groups-schedules
+  ports:
+    - name: http
+      port: 8183
+      targetPort: http

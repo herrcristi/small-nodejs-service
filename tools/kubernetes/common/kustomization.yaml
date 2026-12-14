@@ -1,0 +1,16 @@
+# The common part of the Kubernetes setups (clusters, allremote): the namespace, the settings of the services (a
+# ConfigMap from settings.env, a Secret from secrets.env) and the network rules.
+# secrets.env is never committed: copy secrets.env.example to secrets.env and set its values.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: small-settings
+    envs:
+      - settings.env
+secretGenerator:
+  - name: small-secrets
+    envs:
+      - secrets.env

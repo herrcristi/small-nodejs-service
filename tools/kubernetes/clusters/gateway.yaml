@@ -1,0 +1,82 @@
+# the gateway (node gateway clusters): the port of the api in front of the processes, the only one reached from
+# outside: kubectl -n small port-forward service/gateway 8080:8080, or an Ingress (with TLS) in front of it, whose
+# addresses are then the proxies it trusts (SMALL_API_TRUST_PROXY in settings.env)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway
+        app.kubernetes.io/component: gateway
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: small/gateway:latest
+          imagePullPolicy: IfNotPresent
+          command: ['node', 'gateway', 'clusters']
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

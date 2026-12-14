@@ -15,6 +15,9 @@ describe('Config Settings', function () {
     'SMALL_API_DATABASE_LIMITS',
     'SMALL_API_URL',
     'SMALL_API_LEGAL_CONFIG',
+    'SMALL_API_PORT',
+    'SMALL_API_PROCESSES_PORT',
+    'SMALL_API_PROCESSES_HOST',
   ];
   const saved = {};
 
@@ -55,6 +58,48 @@ describe('Config Settings', function () {
     for (const value of ['0', '-60', '1.5', 'three days']) {
       process.env.SMALL_API_PENDING_EXPIRES_IN = value;
       chai.expect(ConfigSettings.getPendingExpiresIn(), value).to.equal(ConfigSettings.PendingExpiresIn);
+    }
+  }).timeout(10000);
+
+  /**
+   * the host of a process of the services: localhost by default, the configured one with the name of the process in
+   * place of {name}
+   */
+  it('should get the host of a process', async () => {
+    // case: not configured, empty
+    delete process.env.SMALL_API_PROCESSES_HOST;
+    chai.expect(ConfigSettings.getProcessesHost('events')).to.equal('localhost');
+    process.env.SMALL_API_PROCESSES_HOST = ' ';
+    chai.expect(ConfigSettings.getProcessesHost('events')).to.equal('localhost');
+
+    // case: the name of the process (containers), a name inside a host (Kubernetes services), a fixed host
+    process.env.SMALL_API_PROCESSES_HOST = '{name}';
+    chai.expect(ConfigSettings.getProcessesHost('events')).to.equal('events');
+    process.env.SMALL_API_PROCESSES_HOST = '{name}.small.svc.cluster.local';
+    chai.expect(ConfigSettings.getProcessesHost('events')).to.equal('events.small.svc.cluster.local');
+    process.env.SMALL_API_PROCESSES_HOST = '10.0.0.5';
+    chai.expect(ConfigSettings.getProcessesHost('events')).to.equal('10.0.0.5');
+  }).timeout(10000);
+
+  /**
+   * the first port of the processes of the services (npm run allremote, npm run clusters): the configured port, the
+   * port of the api + 100 by default (also for a value that is not a port)
+   */
+  it('should get the first port of the processes', async () => {
+    process.env.SMALL_API_PORT = '8080';
+
+    // case: not configured
+    delete process.env.SMALL_API_PROCESSES_PORT;
+    chai.expect(ConfigSettings.getProcessesPort()).to.equal(8180);
+
+    // case: configured
+    process.env.SMALL_API_PROCESSES_PORT = '9000';
+    chai.expect(ConfigSettings.getProcessesPort()).to.equal(9000);
+
+    // case: not a port
+    for (const value of ['', '0', '-1', '80.5', '65536', 'port']) {
+      process.env.SMALL_API_PROCESSES_PORT = value;
+      chai.expect(ConfigSettings.getProcessesPort(), value).to.equal(8180);
     }
   }).timeout(10000);
 

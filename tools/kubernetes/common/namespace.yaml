@@ -1,0 +1,7 @@
+# The namespace of the application
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: small
+  labels:
+    app.kubernetes.io/part-of: small-nodejs-service

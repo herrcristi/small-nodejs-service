@@ -1,385 +1,187 @@
 /**
  * Services Config
+ *
+ * the services run in one process or in several: the modes (npm run alllocal, allremote, clusters) are in
+ * config.services.<mode>.js; each service has its own config (<service>/<service>.config.js): its init, the services
+ * notified of its changes, how it is called, its setup and its routes
  */
 const RestCommsUtils = require('../core/utils/rest-communications.utils.js');
-const BaseServiceUtils = require('../core/utils/base-service.utils.js');
 const DatabaseManagerUtils = require('../core/utils/database-manager.utils.js');
 
 const ConfigSettings = require('./config.settings.js');
+const AllLocal = require('./config.services.alllocal.js');
+const AllRemote = require('./config.services.allremote.js');
+const Clusters = require('./config.services.clusters.js');
 
-const WebConstants = require('../web-server/web-server.constants.js');
-
-const SchoolsConstants = require('./schools/schools.constants.js');
-const SchoolsService = require('./schools/schools.service.js');
-const SchoolsDatabase = require('./schools/schools.database.js');
-const SchoolsSetupService = require('./schools/schools.setup.service.js');
-const SchoolsRouter = require('./schools/schools.router.js');
-const SchoolsRest = require('./rest/schools.rest.js');
-
-const UsersAuthConstants = require('./users-auth/users-auth.constants.js');
-const UsersAuthService = require('./users-auth/users-auth.service.js');
-const UsersAuthSignupService = require('./users-auth/users-auth.signup.service.js');
-const UsersAuthSetupService = require('./users-auth/users-auth.setup.service.js');
-const UsersAuthDatabase = require('./users-auth/users-local-auth.database.js');
-const UsersAuthSessionsDatabase = require('./users-auth/users-auth.sessions.database.js');
-const UsersAuthRouter = require('./users-auth/users-auth.router.js');
-const UsersAuthRest = require('./rest/users-auth.rest.js');
 const UsersAuthMiddleware = require('./users-auth/users-auth.middleware.js');
 const Service2ServiceAuthMiddleware = require('./users-auth/service2service-auth.middleware.js');
 
-const UsersConstants = require('./users/users.constants.js');
-const UsersService = require('./users/users.service.js');
-const UsersDatabase = require('./users/users.database.js');
-const UsersRouter = require('./users/users.router.js');
-const UsersRest = require('./rest/users.rest.js');
+const Constants = {
+  /**
+   * the ways to run the services: the processes of each one
+   */
+  Modes: {
+    alllocal: AllLocal.Processes,
+    allremote: AllRemote.Processes,
+    clusters: Clusters.Processes,
+  },
 
-const EventsConstants = require('./events/events.constants.js');
-const EventsService = require('./events/events.service.js');
-const EventsDatabase = require('./events/events.database.js');
-const EventsRouter = require('./events/events.router.js');
-const EventsRest = require('./rest/events.rest.js');
+  /**
+   * the mode when none is given (npm start, the tests)
+   */
+  DefaultMode: 'alllocal',
 
-const AdminsConstants = require('./admins/admins.constants.js');
-const AdminsService = require('./admins/admins.service.js');
-const AdminsDatabase = require('./admins/admins.database.js');
-const AdminsRouter = require('../services/admins/admins.router.js');
-const AdminsRest = require('./rest/admins.rest.js');
+  /**
+   * the setup of a process of several: how many times it is tried, the pause between two (1 minute in all)
+   */
+  SetupAttempts: 30,
+  SetupRetryDelay: 2000,
+};
 
-const StudentsConstants = require('./students/students.constants.js');
-const StudentsService = require('./students/students.service.js');
-const StudentsDatabase = require('./students/students.database.js');
-const StudentsRouter = require('../services/students/students.router.js');
-const StudentsRest = require('./rest/students.rest.js');
+const Private = {
+  /**
+   * the services of this process (init)
+   */
+  Services: [],
 
-const ProfessorsConstants = require('./professors/professors.constants.js');
-const ProfessorsService = require('./professors/professors.service.js');
-const ProfessorsDatabase = require('./professors/professors.database.js');
-const ProfessorsRouter = require('../services/professors/professors.router.js');
-const ProfessorsRest = require('./rest/professors.rest.js');
+  /**
+   * the setup of a service, tried again after a pause when it fails, up to the number of attempts
+   * 3 attempts: failed, a pause, failed, a pause, done; or failed 3 times: the error of the last one is thrown
+   */
+  setupService: async (service, attempts) => {
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      try {
+        return await service.setup();
+      } catch (e) {
+        const seconds = Constants.SetupRetryDelay / 1000;
+        console.log(
+          `\nThe setup of ${service.ServiceName} failed (${attempt}/${attempts}): ${e.message}. Again in ${seconds} s`
+        );
+        await new Promise((resolve) => setTimeout(resolve, Constants.SetupRetryDelay));
+      }
+    }
 
-const ClassesConstants = require('./classes/classes.constants.js');
-const ClassesService = require('./classes/classes.service.js');
-const ClassesDatabase = require('./classes/classes.database.js');
-const ClassesRouter = require('../services/classes/classes.router.js');
-const ClassesRest = require('./rest/classes.rest.js');
-
-const LocationsConstants = require('./locations/locations.constants.js');
-const LocationsService = require('./locations/locations.service.js');
-const LocationsDatabase = require('./locations/locations.database.js');
-const LocationsRouter = require('../services/locations/locations.router.js');
-const LocationsRest = require('./rest/locations.rest.js');
-
-const GroupsConstants = require('./groups/groups.constants.js');
-const GroupsService = require('./groups/groups.service.js');
-const GroupsDatabase = require('./groups/groups.database.js');
-const GroupsRouter = require('../services/groups/groups.router.js');
-const GroupsRest = require('./rest/groups.rest.js');
-
-const SchedulesConstants = require('./schedules/schedules.constants.js');
-const SchedulesService = require('./schedules/schedules.service.js');
-const SchedulesDatabase = require('./schedules/schedules.database.js');
-const SchedulesRouter = require('../services/schedules/schedules.router.js');
-const SchedulesRest = require('./rest/schedules.rest.js');
+    // the last attempt: its error is thrown
+    return await service.setup();
+  },
+};
 
 const Public = {
   /**
-   * init all services
+   * the processes of a mode, each one with its address; undefined for an unknown mode
+   * one process: on the port of the api (SMALL_API_PORT); several: each one on its host
+   * (ConfigSettings.getProcessesHost: localhost, or its name for the containers) and its port, from the first port
+   * of the processes (ConfigSettings.getProcessesPort), one after the other; the gateway is then on the port of the api
+   * example: 'clusters' -> [{ name: 'accounts', services: [...], host: 'localhost', port: 8180 },
+   *   { name: 'events', ..., host: 'localhost', port: 8181 }, ...]
    */
-  init: async (port) => {
+  getProcesses: (mode) => {
+    const processes = Constants.Modes[mode];
+    if (!processes) {
+      return undefined;
+    }
+
+    // one process: localhost:8080
+    if (processes.length === 1) {
+      return [{ ...processes[0], host: 'localhost', port: Number(process.env.SMALL_API_PORT) }];
+    }
+
+    // several: localhost:8180, localhost:8181, ... (or accounts:8180, events:8181, ... in containers)
+    const firstPort = ConfigSettings.getProcessesPort();
+    return processes.map((serviceProcess, index) => ({
+      ...serviceProcess,
+      host: ConfigSettings.getProcessesHost(serviceProcess.name),
+      port: firstPort + index,
+    }));
+  },
+
+  /**
+   * init the services of a process of a mode: the one with this name, or the first one ('all' of alllocal)
+   * the setup of the services runs later (setup): it may call the services of the other processes
+   */
+  init: async (mode = Constants.DefaultMode, processName = undefined) => {
+    const processes = Public.getProcesses(mode) || [];
+    const current = processName
+      ? processes.find((serviceProcess) => serviceProcess.name === processName)
+      : processes[0];
+    if (!current) {
+      throw new Error(`No process ${processName} in the mode ${mode}`);
+    }
+
+    const names = current.services.map((service) => service.ServiceName);
+    console.log(`\nInit the services of the process ${current.name} (${mode}): ${names.join(', ')}`);
+    Private.Services = current.services;
+
     // the limits of the database (before the first connection): the connections, the wait for one, the time of a call
     const databaseLimits = ConfigSettings.getDatabaseLimits();
     DatabaseManagerUtils.init(databaseLimits);
 
-    // init databases
-    for (const database of [
-      SchoolsDatabase,
-      UsersAuthDatabase,
-      UsersAuthSessionsDatabase,
-      UsersDatabase,
-      EventsDatabase,
-      AdminsDatabase,
-      StudentsDatabase,
-      ProfessorsDatabase,
-      ClassesDatabase,
-      LocationsDatabase,
-      GroupsDatabase,
-      SchedulesDatabase,
-    ]) {
-      await database.init();
-    }
-
-    // init services
-    for (const service of [
-      SchoolsService,
-      UsersAuthService,
-      UsersService,
-      EventsService,
-      AdminsService,
-      StudentsService,
-      ProfessorsService,
-      ClassesService,
-      LocationsService,
-      GroupsService,
-      SchedulesService,
-    ]) {
+    // init the services: their databases, then the services
+    for (const service of current.services) {
       await service.init();
     }
 
-    // add sync subscribers
-    const notifyProjection = { ...BaseServiceUtils.Constants.DefaultProjection };
-
-    // schools
-    for (const rest of [UsersRest]) {
-      const projection = { ...notifyProjection };
-      await SchoolsRest.subscribe({ callback: rest.notification, projection });
+    // the services notified of their changes (a service raises its notifications in its own process)
+    for (const service of current.services) {
+      await service.initNotifications();
     }
 
-    // users
-    for (const rest of [AdminsRest, StudentsRest, ProfessorsRest, UsersAuthRest]) {
-      const projection = { ...notifyProjection, email: 1, schools: 1 };
-      await UsersRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // classes
-    for (const rest of [StudentsRest, ProfessorsRest, SchedulesRest]) {
-      const projection = { ...notifyProjection, description: 1, credits: 1, required: 1 };
-      await ClassesRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // groups
-    for (const rest of [StudentsRest, SchedulesRest]) {
-      const projection = { ...notifyProjection, students: 1 };
-      await GroupsRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // students (previousID: a trace linked to the user invited again, see relinkTraces)
-    for (const rest of [GroupsRest, SchedulesRest]) {
-      const projection = { ...notifyProjection, user: 1, previousID: 1 };
-      await StudentsRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // professors (previousID: a trace linked to the user invited again, see relinkTraces)
-    for (const rest of [SchedulesRest]) {
-      const projection = { ...notifyProjection, user: 1, previousID: 1 };
-      await ProfessorsRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // schedules
-    for (const rest of [ProfessorsRest, GroupsRest, StudentsRest]) {
-      const projection = { ...notifyProjection, class: 1, schedules: 1, professors: 1, groups: 1, students: 1 };
-      await SchedulesRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // locations
-    for (const rest of [SchedulesRest]) {
-      const projection = { ...notifyProjection, address: 1 };
-      await LocationsRest.subscribe({ callback: rest.notification, projection });
-    }
-
-    // signup + invite are implemented in the signup service, so expand the users-auth service with them
-    // (prototype lookup keeps the other functions delegated to UsersAuthService)
-    const usersAuthLocal = Object.create(UsersAuthService);
-    Object.assign(usersAuthLocal, {
-      signup: UsersAuthSignupService.signup,
-      invite: UsersAuthSignupService.invite,
-    });
-
-    // init the communication
+    // the calls between the services: the ones of this process are called directly, and each one has its REST address
+    // (the address of the process that runs it)
     const config = {
       issuer: 'SmallApp-Service2Service',
       s2sPass: process.env.SMALL_API_S2SPASS,
       origin: process.env.SMALL_API_URL, // the Origin of the calls between services (allowed by the CORS check)
-
-      local: {
-        [SchoolsConstants.ServiceName]: SchoolsService,
-        [UsersAuthConstants.ServiceName]: usersAuthLocal,
-        [UsersConstants.ServiceName]: UsersService,
-        [EventsConstants.ServiceName]: EventsService,
-        [AdminsConstants.ServiceName]: AdminsService,
-        [StudentsConstants.ServiceName]: StudentsService,
-        [ProfessorsConstants.ServiceName]: ProfessorsService,
-        [ClassesConstants.ServiceName]: ClassesService,
-        [LocationsConstants.ServiceName]: LocationsService,
-        [GroupsConstants.ServiceName]: GroupsService,
-        [SchedulesConstants.ServiceName]: SchedulesService,
-        // internal calls only
-        [SchoolsConstants.ServiceNameInternal]: SchoolsService,
-        [UsersAuthConstants.ServiceNameInternal]: UsersAuthService,
-        [UsersConstants.ServiceNameInternal]: UsersService,
-        [EventsConstants.ServiceNameInternal]: EventsService,
-        [AdminsConstants.ServiceNameInternal]: AdminsService,
-        [StudentsConstants.ServiceNameInternal]: StudentsService,
-        [ProfessorsConstants.ServiceNameInternal]: ProfessorsService,
-        [ClassesConstants.ServiceNameInternal]: ClassesService,
-        [LocationsConstants.ServiceNameInternal]: LocationsService,
-        [GroupsConstants.ServiceNameInternal]: GroupsService,
-        [SchedulesConstants.ServiceNameInternal]: SchedulesService,
-      },
-
-      rest: {
-        [SchoolsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: SchoolsConstants.ApiPath,
-        },
-        [UsersAuthConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: UsersAuthConstants.ApiPath,
-        },
-        [UsersConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: UsersConstants.ApiPath,
-        },
-        [EventsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: EventsConstants.ApiPath,
-        },
-        [AdminsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: AdminsConstants.ApiPath,
-        },
-        [StudentsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: StudentsConstants.ApiPath,
-        },
-        [ProfessorsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: ProfessorsConstants.ApiPath,
-        },
-        [ClassesConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: ClassesConstants.ApiPath,
-        },
-        [LocationsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: LocationsConstants.ApiPath,
-        },
-        [GroupsConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: GroupsConstants.ApiPath,
-        },
-        [SchedulesConstants.ServiceName]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: SchedulesConstants.ApiPath,
-        },
-
-        // internal calls only
-        [SchoolsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: SchoolsConstants.ApiPathInternal,
-        },
-        [UsersAuthConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: UsersAuthConstants.ApiPathInternal,
-        },
-        [UsersConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: UsersConstants.ApiPathInternal,
-        },
-        [EventsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: EventsConstants.ApiPathInternal,
-        },
-        [AdminsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: AdminsConstants.ApiPathInternal,
-        },
-        [StudentsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: StudentsConstants.ApiPathInternal,
-        },
-        [ProfessorsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: ProfessorsConstants.ApiPathInternal,
-        },
-        [ClassesConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: ClassesConstants.ApiPathInternal,
-        },
-        [LocationsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: LocationsConstants.ApiPathInternal,
-        },
-        [GroupsConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: GroupsConstants.ApiPathInternal,
-        },
-        [SchedulesConstants.ServiceNameInternal]: {
-          protocol: 'http',
-          host: 'localhost',
-          port: port,
-          path: SchedulesConstants.ApiPathInternal,
-        },
-      },
+      local: {},
+      rest: {},
     };
+    for (const serviceProcess of processes) {
+      for (const service of serviceProcess.services) {
+        // what the service adds: setupLocal { classes: ClassesService, ... },
+        // setupRemote { classes: { path: '/api/v1/classes' }, ... }
+        const setupLocal = {};
+        const setupRemote = {};
+        service.initComms(setupLocal, setupRemote);
+
+        // called directly when it runs in this process
+        if (serviceProcess.name === current.name) {
+          Object.assign(config.local, setupLocal);
+        }
+
+        // over REST at the address of its process:
+        // { classes: { protocol: 'http', host: 'localhost', port: 8182, path: '/api/v1/classes' } }
+        for (const [name, remote] of Object.entries(setupRemote)) {
+          config.rest[name] = {
+            protocol: 'http',
+            host: serviceProcess.host,
+            port: serviceProcess.port,
+            path: remote.path,
+          };
+        }
+      }
+    }
 
     await RestCommsUtils.init(config);
-
-    // setup the portal school through its REST wrapper
-    await SchoolsSetupService.init();
-
-    // bootstrap the first portal admin (if configured and there is none yet), needs the portal school
-    await UsersAuthSetupService.init();
   },
 
   /**
-   * get routes
+   * the setup of the services of this process, in their order (it calls other services: the portal school, then the
+   * first portal admin)
+   * attempts: with several processes the others may not answer yet (they start at the same time, in any order: the
+   *   processes, the containers, the pods), so a setup that fails is tried again after a pause (SetupRetryDelay), up
+   *   to this number of times; then the error is thrown (the start fails)
+   */
+  setup: async (attempts = 1) => {
+    for (const service of Private.Services) {
+      await Private.setupService(service, attempts);
+    }
+  },
+
+  /**
+   * get routes: the ones of the services of this process
    */
   getRoutes: () => {
-    return [
-      SchoolsRouter,
-      UsersAuthRouter,
-      UsersRouter,
-      EventsRouter,
-      AdminsRouter,
-      StudentsRouter,
-      ProfessorsRouter,
-      ClassesRouter,
-      LocationsRouter,
-      GroupsRouter,
-      SchedulesRouter,
-    ];
+    return Private.Services.flatMap((service) => service.getRoutes());
   },
 
   /**
@@ -397,4 +199,4 @@ const Public = {
   },
 };
 
-module.exports = { ...Public };
+module.exports = { ...Public, Constants };

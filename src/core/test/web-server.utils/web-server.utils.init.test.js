@@ -279,4 +279,21 @@ describe('Web Server Utils', function () {
     chai.expect(res.status).to.equal(500);
     chai.expect(web.app.get('trust proxy')).to.equal(false);
   }).timeout(10000);
+
+  /**
+   * a port that is already used: the init fails (the start stops), it does not return before the port is open
+   */
+  it('should fail to init on a port that is already used', async () => {
+    const port = 8091;
+    const web = await WebServer.init(port, []);
+    server = web?.server;
+    chai.expect(server.listening).to.equal(true);
+
+    // call: the same port
+    let failure = null;
+    await WebServer.init(port, []).catch((e) => (failure = e));
+
+    // check
+    chai.expect(failure?.code).to.equal('EADDRINUSE');
+  }).timeout(10000);
 });

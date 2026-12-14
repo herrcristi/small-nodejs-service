@@ -1,0 +1,20 @@
+# The services in Kubernetes, grouped in clusters (src/services/config.services.clusters.js), and the gateway in
+# front of them.
+#
+# 1. the images (from src/, with the settings of the shell as for npm run dockers):
+#    docker compose -f ../tools/dockers/docker-compose.clusters.yaml build
+#    then load them into the cluster (kind load docker-image ..., minikube image load ...), or push them to a registry
+#    and name it below (images)
+# 2. the settings: ../common/settings.env, and ../common/secrets.env (from secrets.env.example)
+# 3. npm run kubernetes (kubectl apply -k tools/kubernetes/clusters)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: small
+resources:
+  - ../common
+  - processes.yaml
+  - gateway.yaml
+# images:
+#   - name: small-clusters/accounts
+#     newName: registry.example.test/small-clusters/accounts
+#     newTag: '1.0.0'

@@ -55,6 +55,33 @@ const Public = {
     return limits;
   },
 
+  // how far after the port of the api the processes of the services are, when they run in several (npm run allremote,
+  // npm run clusters, npm run dockers): 8080 -> 8180, 8181, ...
+  ProcessesPortOffset: 100,
+
+  /**
+   * the port of the first process of the services when they run in several (npm run allremote, npm run clusters, npm
+   * run dockers), the next ones are on the next ports: SMALL_API_PROCESSES_PORT (a port number), the port of the api
+   * (SMALL_API_PORT) + ProcessesPortOffset otherwise (8080 -> 8180)
+   */
+  getProcessesPort: () => {
+    const port = Number(process.env.SMALL_API_PROCESSES_PORT);
+    if (Number.isInteger(port) && port > 0 && port < 65536) {
+      return port;
+    }
+    return Number(process.env.SMALL_API_PORT) + Public.ProcessesPortOffset;
+  },
+
+  /**
+   * the host of a process of the services when they run in several (npm run allremote, npm run clusters, npm run
+   * dockers): SMALL_API_PROCESSES_HOST, where {name} is the name of the process, localhost otherwise
+   * example: '{name}' (the containers, named after their process), 'events' -> 'events'; not set -> 'localhost'
+   */
+  getProcessesHost: (name) => {
+    const host = `${process.env.SMALL_API_PROCESSES_HOST || ''}`.trim() || 'localhost';
+    return host.replaceAll('{name}', name);
+  },
+
   // the fields of SMALL_API_LEGAL_CONFIG: the operator of the application, named in its legal documents (the end user
   // license agreement, the terms and conditions, the privacy policy)
   LegalFields: ['name', 'address', 'email', 'country'],

@@ -1,0 +1,103 @@
+# The services in containers, grouped in clusters (npm run dockers): a container for each cluster of
+# src/services/config.services.clusters.js, built from its file (tools/dockers/clusters/<cluster>.Dockerfile), and the gateway in
+# front of them. Each container is named after its process, which is how the others reach it; only the gateway is
+# published, on the port of the api. Each container retries its setup while the others start (in any order, as in
+# Kubernetes).
+#
+# npm run up first (MongoDB), then from src/: npm run dockers
+
+# the settings of every container, from the shell (as for npm start, see src/.env.example); the containers call each
+# other by their names (SMALL_API_PROCESSES_HOST), and reach the database of npm run up through the host
+x-settings: &settings
+  NODE_ENV: ${NODE_ENV:-production}
+  SMALL_API_PORT: ${SMALL_API_PORT}
+  SMALL_API_PROCESSES_PORT: ${SMALL_API_PROCESSES_PORT:-}
+  SMALL_API_PROCESSES_HOST: '{name}'
+  SMALL_API_URL: ${SMALL_API_URL}
+  SMALL_UI_URL: ${SMALL_UI_URL}
+  SMALL_API_CORS_ORIGIN: ${SMALL_API_CORS_ORIGIN}
+  SMALL_API_COOKIE_SAMESITE: ${SMALL_API_COOKIE_SAMESITE:-}
+  SMALL_API_AUTH_PROVIDER_TYPE: ${SMALL_API_AUTH_PROVIDER_TYPE}
+  SMALL_API_SALT: ${SMALL_API_SALT}
+  SMALL_API_S2SPASS: ${SMALL_API_S2SPASS}
+  SMALL_API_PREVAUTHPASS: ${SMALL_API_PREVAUTHPASS}
+  SMALL_API_AUTHPASS: ${SMALL_API_AUTHPASS}
+  SMALL_API_RATE_LIMIT_MAX: ${SMALL_API_RATE_LIMIT_MAX:-}
+  SMALL_API_RATE_LIMIT_LOGIN_MAX: ${SMALL_API_RATE_LIMIT_LOGIN_MAX:-}
+  SMALL_API_RATE_LIMIT_LOGIN_ACCOUNT_MAX: ${SMALL_API_RATE_LIMIT_LOGIN_ACCOUNT_MAX:-}
+  SMALL_API_RATE_LIMIT_RESET_MAX: ${SMALL_API_RATE_LIMIT_RESET_MAX:-}
+  SMALL_API_SMTP_CONFIG: ${SMALL_API_SMTP_CONFIG}
+  SMALL_API_LEGAL_CONFIG: ${SMALL_API_LEGAL_CONFIG:-}
+  SMALL_API_DATABASE_URL: mongodb://${MONGODB_ROOT_USERNAME}:${MONGODB_ROOT_PASSWORD}@host.docker.internal:27017/
+  SMALL_API_DATABASE_DB: ${SMALL_API_DATABASE_DB}
+  SMALL_API_DATABASE_LIMITS: ${SMALL_API_DATABASE_LIMITS:-}
+  SMALL_API_PORTAL_SCHOOL_ID: ${SMALL_API_PORTAL_SCHOOL_ID}
+  SMALL_API_PORTAL_ADMIN_EMAIL: ${SMALL_API_PORTAL_ADMIN_EMAIL:-}
+  SMALL_API_PENDING_EXPIRES_IN: ${SMALL_API_PENDING_EXPIRES_IN:-}
+
+# every container: it runs as the user node (uid 1000), never as root, with a file system it can not change, without
+# the capabilities of the system and without a way to get them
+x-user: &user
+  user: '1000:1000'
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - 'no-new-privileges:true'
+
+# a process of the services: it trusts only the gateway as a proxy (a container of this network)
+x-process: &process
+  <<: *user
+  environment:
+    <<: *settings
+    SMALL_API_TRUST_PROXY: 'loopback, uniquelocal'
+  extra_hosts:
+    - 'host.docker.internal:host-gateway'
+
+services:
+  accounts:
+    <<: *process
+    image: small-clusters/accounts
+    build:
+      context: ../../src
+      dockerfile: ../tools/dockers/clusters/accounts.Dockerfile
+
+  events:
+    <<: *process
+    image: small-clusters/events
+    build:
+      context: ../../src
+      dockerfile: ../tools/dockers/clusters/events.Dockerfile
+
+  classes-locations:
+    <<: *process
+    image: small-clusters/classes-locations
+    build:
+      context: ../../src
+      dockerfile: ../tools/dockers/clusters/classes-locations.Dockerfile
+
+  groups-schedules:
+    <<: *process
+    image: small-clusters/groups-schedules
+    build:
+      context: ../../src
+      dockerfile: ../tools/dockers/clusters/groups-schedules.Dockerfile
+
+  # the gateway: the port of the api, the only one published; the proxies in front of it are the ones of the shell
+  gateway:
+    <<: *user
+    image: small/gateway
+    build:
+      context: ../../src
+      dockerfile: gateway/gateway.Dockerfile
+    command: ['node', 'gateway', 'clusters']
+    environment:
+      <<: *settings
+      SMALL_API_TRUST_PROXY: ${SMALL_API_TRUST_PROXY:-}
+    ports:
+      - '${SMALL_API_PORT}:${SMALL_API_PORT}'
+    depends_on:
+      - accounts
+      - events
+      - classes-locations
+      - groups-schedules

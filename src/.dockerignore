@@ -1,0 +1,9 @@
+# not in the images of the containers (*.Dockerfile): what the tests and the tools write, the tests, the settings
+node_modules
+coverage
+.nyc_output
+xunit.xml
+test
+core/test
+.env*
+*.Dockerfile
