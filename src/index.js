@@ -50,9 +50,61 @@ const Private = {
     }
     return problems;
   },
+
+  /**
+   * start the services of a process: the only one of the mode, or the one with this name
+   */
+  startServices: async (mode, processes, processName) => {
+    const current = processName
+      ? processes.find((serviceProcess) => serviceProcess.name === processName)
+      : processes[0];
+    if (!current) {
+      throw new Error(`No process ${processName} in the mode ${mode}`);
+    }
+
+    // one of several processes: the services call each other over REST, so the internal routes are served
+    const isOneOfSeveral = processes.length > 1;
+    if (isOneOfSeveral) {
+      process.env.SMALL_API_INTERNAL_ROUTES = 'true';
+    }
+
+    // init language
+    for (const lang of WebServerConstants.Languages) {
+      const stringsFile = path.resolve(__dirname, `translations/${lang}.json`);
+      await TranslationsUtils.initStrings(lang, stringsFile);
+      const emailsFile = path.resolve(__dirname, `translations/${lang}.emails.json`);
+      await TranslationsUtils.initEmails(lang, emailsFile);
+    }
+
+    // init services
+    await ConfigServices.init(mode, current.name);
+
+    // init web server
+    await WebServer.init(current.port);
+
+    // the setup of the services (it calls other services): with several processes, tried again while the others start
+    const attempts = isOneOfSeveral ? ConfigServices.Constants.SetupAttempts : 1;
+    await ConfigServices.setup(attempts);
+  },
 };
 
 const Public = {
+  /**
+   * the mode and the process of this start, from its arguments: node index.js <mode> <process name>
+   * node index.js (npm start)                 -> { mode: 'alllocal' }
+   * node index.js clusters events             -> { mode: 'clusters', processName: 'events' } (npm run clusters, a
+   *                                              container of npm run dockers)
+   * index.js required, not run (the tests)    -> { mode: 'alllocal' }
+   */
+  getStartArgs: (argv = process.argv, isRun = require.main === module) => {
+    if (!isRun) {
+      return { mode: ConfigServices.Constants.DefaultMode };
+    }
+
+    const [mode = ConfigServices.Constants.DefaultMode, processName] = argv.slice(2);
+    return { mode, processName };
+  },
+
   /**
    * init env
    */
@@ -125,6 +177,15 @@ const Public = {
   },
 
   /**
+   * stop (SIGTERM, the stop of a container or a pod): the process ends; node, the first process of a container, does not
+   * end on it by itself
+   */
+  stop: () => {
+    console.log('\nStopped');
+    process.exit(0);
+  },
+
+  /**
    * init micro service: it is started once (when index.js is loaded), the next calls wait for the same start (the
    * tests: the service may have started before they listen to the inited event)
    * returns its promise: true when started
@@ -136,28 +197,33 @@ const Public = {
 
   /**
    * start micro service (once, see init)
+   * startArgs: { mode, processName? } the mode and the process of this start (getStartArgs)
    */
-  start: async () => {
+  start: async (startArgs = Public.getStartArgs()) => {
     try {
       console.log('\nInit service');
 
       // init env
       await Public.initEnv();
 
-      // init language
-      for (const lang of WebServerConstants.Languages) {
-        const stringsFile = path.resolve(__dirname, `translations/${lang}.json`);
-        await TranslationsUtils.initStrings(lang, stringsFile);
-        const emailsFile = path.resolve(__dirname, `translations/${lang}.emails.json`);
-        await TranslationsUtils.initEmails(lang, emailsFile);
+      // the processes of the services (npm run alllocal, allremote, clusters)
+      const { mode, processName } = startArgs;
+      const processes = ConfigServices.getProcesses(mode);
+      if (!processes) {
+        const modes = Object.keys(ConfigServices.Constants.Modes).join(', ');
+        throw new Error(`Unknown mode ${mode}, expected one of: ${modes}`);
       }
 
-      const port = process.env.SMALL_API_PORT;
-      // init services
-      await ConfigServices.init(port);
-
-      // init web server
-      await WebServer.init(port);
+      // several processes: each one is started on its own, with its name (npm run allremote, clusters, dockers start
+      // all of them, and the gateway)
+      if (processes.length > 1 && !processName) {
+        const names = processes.map((serviceProcess) => serviceProcess.name).join(', ');
+        throw new Error(
+          `The mode ${mode} runs in several processes: node index.js ${mode} <process> for each one (${names}), ` +
+            `and node gateway ${mode}`
+        );
+      }
+      await Private.startServices(mode, processes, processName);
 
       // emit that service was inited
       console.log('\nService inited');
@@ -170,6 +236,11 @@ const Public = {
     }
   },
 };
+
+// run (node index.js ...), not required by the tests: stopped by SIGTERM, the stop of a container or a pod
+if (require.main === module) {
+  process.once('SIGTERM', Public.stop);
+}
 
 // auto init
 Public.init();

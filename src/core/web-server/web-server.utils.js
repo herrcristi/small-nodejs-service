@@ -1,6 +1,7 @@
 /**
  * Web server
  */
+const { once } = require('events');
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
@@ -145,8 +146,9 @@ const Public = {
     });
     app.use(ErrorMiddleware.middleware);
 
-    // listen
+    // listen: it returns when the port is open (a port already used fails the start)
     const server = app.listen(port);
+    await once(server, 'listening');
 
     console.log('\nWeb server Listening on port ' + port);
 

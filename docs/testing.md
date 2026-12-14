@@ -55,6 +55,9 @@ src/
     hooks.js                   global setup: environment, stubs for the database connection and the mailer
     test-constants.js          fixtures (users, schools, tokens, ...)
     tests.utils.js             helpers
+    test/config/               the settings, the modes, the config of each service (config.services.test.js), the
+                               containers and the Kubernetes setups that follow the modes (config.containers.test.js)
+    test/gateway/              the gateway in front of the processes of the services
     test/<service>/            one folder per service
       <service>.all.tests.js   registers the suite of the service
       <service>.controller.all.test.js   routes through the real web server
@@ -123,7 +126,7 @@ describe('Schools Service', function () {
 | A multi-step operation                             | Each step failing in turn, and the undo of the earlier steps                                                                                                                                                                                                                                                                                                                                                        |
 | A rule or invariant (a status, a role restriction) | The rule holding, and the case that must be refused                                                                                                                                                                                                                                                                                                                                                                 |
 | What a role sees (`roles.permissions.js`)          | The filter of each role and of several roles together; the reads it needs, and none when it does not; what is removed (the emails, the other students by the setting of the school); the search and the sort that are refused; an answer without the fields of the rules (a projection). `roles.permissions.test.js` fills every place of people of the groups and the schedules and fails when one is not filtered |
-| Start-up                                           | A repeated start, and a wrong configuration                                                                                                                                                                                                                                                                                                                                                                         |
+| Start-up                                           | A repeated start, and a wrong configuration; a new service in the three modes (`config.services.test.js` checks every mode has every service once) with its init, its subscriptions and its calls                                                                                                                                                                                                                   |
 | A shared utility                                   | Its own folder in `src/core/test/`, including the error branches                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Functional tests with MongoDB
@@ -149,6 +152,8 @@ The detailed README has the login and the request examples with `curl`: [Authent
 1. Log in as a user of the school and keep the cookie.
 2. Call the route with the right role and the right `x-tenant-id`: it should work.
 3. Call it with another role, with another school's id, and without the cookie: it should be refused, and nothing should change.
+
+A change of the calls between services (a REST wrapper, a notification, an internal route) is also worth a run with the services in several processes, `npm run clusters` or `npm run allremote` (or in containers, `npm run dockers`): the same routine, through the same port.
 
 ## Placeholders
 

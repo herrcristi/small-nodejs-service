@@ -1,0 +1,129 @@
+/**
+ * Gateway proxy
+ *
+ * one port in front of the processes of an application (each one runs some of its services, at its own address): each
+ * request goes to the process of its path, as it was sent, and its answer comes back as the process sent it
+ *
+ * GET /api/v1/classes/class1   ->  localhost:8182
+ *   (routes: [{ path: '/api/v1/classes', host: 'localhost', port: 8182 }])
+ * GET /api/internal_v1/classes ->  404 (no route: only the services call it, directly at the address of the process)
+ */
+const http = require('http');
+const { once } = require('events');
+const { pipeline } = require('stream');
+const express = require('express');
+
+const WebServerUtils = require('../core/web-server/web-server.utils.js');
+
+const Private = {
+  /**
+   * the headers of a connection, not of the request: they are not sent further
+   */
+  HopByHopHeaders: [
+    'connection',
+    'keep-alive',
+    'proxy-authenticate',
+    'proxy-authorization',
+    'proxy-connection',
+    'te',
+    'trailer',
+    'transfer-encoding',
+    'upgrade',
+  ],
+
+  /**
+   * the headers without the ones of the connection: { host, cookie, 'content-type', ... }
+   */
+  getHeaders: (headers) => {
+    const sent = { ...headers };
+    for (const name of Private.HopByHopHeaders) {
+      delete sent[name];
+    }
+    return sent;
+  },
+
+  /**
+   * the route of a path: the route whose path is the path or its start, as a whole part (case insensitive, as the
+   * routes of express)
+   * '/api/v1/classes/class1' -> { path: '/api/v1/classes', host: 'localhost', port: 8182 }
+   * '/api/v1/classesx' -> undefined
+   */
+  findRoute: (routes, path) => {
+    const lowerPath = path.toLowerCase();
+    return routes.find((route) => {
+      const routePath = route.path.toLowerCase();
+      return lowerPath === routePath || lowerPath.startsWith(`${routePath}/`);
+    });
+  },
+
+  /**
+   * send a request to the process of its route, and its answer back
+   */
+  forward: (req, res, route) => {
+    // the headers as they were sent, with the address of the client found by the gateway (with the proxies it trusts):
+    // the process trusts the gateway only, so this is the address it sees
+    const headers = Private.getHeaders(req.headers);
+    headers['x-forwarded-for'] = req.ip;
+
+    const options = { host: route.host, port: route.port, method: req.method, path: req.originalUrl, headers };
+    const processReq = http.request(options, (processRes) => {
+      res.writeHead(processRes.statusCode, Private.getHeaders(processRes.headers));
+
+      // the answer; the process stopped while answering: the answer is cut (the client sees it failed)
+      pipeline(processRes, res, (e) => {
+        if (e) {
+          console.log(
+            `\nGateway: the answer of ${req.method} ${req.path} from ${route.host}:${route.port} failed: ${e.message}`
+          );
+        }
+      });
+    });
+
+    // the process does not answer (it stopped): 502 (an answer that started is ended by its pipeline, above)
+    processReq.on('error', (e) => {
+      console.log(`\nGateway: ${req.method} ${req.path} to ${route.host}:${route.port} failed: ${e.message}`);
+      if (!res.headersSent) {
+        res.sendStatus(502);
+      }
+    });
+
+    // the body of the request; the client stopped sending it: the request to the process is stopped too
+    pipeline(req, processReq, () => {});
+  },
+};
+
+const Public = {
+  /**
+   * init the gateway: it listens on the port, and sends each request to the process of its route
+   * routes: [{ path: '/api/v1/classes', host: 'localhost', port: 8182 }]; the paths of no route are not found (404)
+   * settings: { trustProxy } the proxies in front of the gateway, as for the web server
+   *   (core/web-server/web-server.utils)
+   * returns { app, server } when it listens
+   */
+  init: async (port, routes, settings = {}) => {
+    console.log(`\nInit gateway on port ${port}: ${JSON.stringify(routes)}`);
+
+    const app = express();
+    app.disable('x-powered-by');
+
+    // the proxies in front of the gateway: req.ip is then the client (from x-forwarded-for)
+    app.set('trust proxy', WebServerUtils.getTrustProxy(settings.trustProxy));
+
+    // a path of no route: not found, as a web server answers a path it does not have (the default of express)
+    app.use((req, res, next) => {
+      const route = Private.findRoute(routes, req.path);
+      if (!route) {
+        return next();
+      }
+      Private.forward(req, res, route);
+    });
+
+    const server = app.listen(port);
+    await once(server, 'listening');
+    console.log(`\nGateway listening on port ${port}`);
+
+    return { app, server };
+  },
+};
+
+module.exports = { ...Public };

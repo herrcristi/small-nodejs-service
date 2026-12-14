@@ -52,13 +52,15 @@ flowchart TD
 
 Every domain service has the same files under `src/services/<service>/`:
 
-| File                      | Role                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| `<service>.constants.js`  | Paths (`/api/v1/...` and `/api/internal_v1/...`), service names, type, statuses, roles |
-| `<service>.router.js`     | The routes                                                                             |
-| `<service>.controller.js` | The handlers                                                                           |
-| `<service>.service.js`    | Validators, the configuration of references and notifications, and the operations      |
-| `<service>.database.js`   | The collection for a tenant, and its indexes                                           |
+| File                      | Role                                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<service>.constants.js`  | Paths (`/api/v1/...` and `/api/internal_v1/...`), service names, type, statuses, roles                                                          |
+| `<service>.router.js`     | The routes                                                                                                                                      |
+| `<service>.controller.js` | The handlers                                                                                                                                    |
+| `<service>.service.js`    | Validators, the configuration of references and notifications, and the operations                                                               |
+| `<service>.database.js`   | The collection for a tenant, and its indexes                                                                                                    |
+| `<service>.config.js`     | Its setup in the process that runs it: its start, the services notified of its changes, how it is called, its setup after the start, its routes |
+| `<service>.Dockerfile`    | Its container, when it runs alone (`npm run dockers:allremote`)                                                                                 |
 
 and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, and schedules.
 
@@ -73,21 +75,24 @@ flowchart LR
   w -->|"separate process: internal REST route with a signed service token"| b
 ```
 
-- **Local call:** the wrapper calls the function of service B in the same process. This is the shipped configuration.
-- **Internal REST:** the wrapper calls `/api/internal_v1/...` on service B, with a short-lived signed service token and the original request context (user, tenant, request id, language). Internal routes refuse calls without a valid token.
+- **Local call:** the wrapper calls the function of service B in the same process. This is the default (`npm start`).
+- **Internal REST:** the wrapper calls `/api/internal_v1/...` on service B, with a short-lived signed service token and the original request context (user, tenant, request id, language). Internal routes refuse calls without a valid token. This is how the services call each other when they run in several processes or containers (`npm run clusters`, `npm run allremote`, `npm run dockers`, `npm run dockers:allremote`).
 
 Each wrapper function names the local function to call (`localCall`) and the REST path to use, so moving a service to its own process is configuration, not a rewrite.
 
 ## Start-up and wiring
 
-`src/index.js` checks the environment, initialises the translations, and calls `src/services/config.services.js`, which:
+`src/index.js` checks the environment and reads from its command line the mode and the process: `node index.js alllocal` (`npm start`), or `node index.js <mode> <process>` for a process of a mode of several (`node index.js clusters events`). A mode is a list of processes, each with its services (`src/services/config.services.<mode>.js`), and each service has its config (`src/services/<service>/<service>.config.js`).
 
-1. initialises every service (databases, indexes, providers),
-2. subscribes services to each other's notifications,
-3. registers the local services and the REST addresses with the communication layer,
-4. creates the Portal School if it is missing, and invites the first portal admin if one is configured and none exists yet,
+A process initialises the translations and calls `src/services/config.services.js`, which, for its services:
 
-and then the web server starts with the routers from the same file.
+1. initialises them (`init`: the databases, indexes, providers, then the service),
+2. subscribes the services notified of their changes (`initNotifications`: a service raises its notifications in its own process, so its subscriptions are there),
+3. registers the calls between the services with the communication layer (`initComms`: each service adds itself to the direct calls and the paths of its routes to the REST calls): a service of this process is called directly, and every service has its REST address (the host and the port of the process that runs it),
+
+then the web server starts with their routers, and their setup runs (`setup`): the Portal School is created if it is missing, then the first portal admin is invited if one is configured and none exists yet.
+
+With one process (`alllocal`) that is all. With several (`clusters`, `allremote`), each process starts on its own, in any order: a process on this machine (`tools/local/processes.sh`, `npm run clusters`), a container (`tools/dockers/`, `npm run dockers`), or a pod (`tools/kubernetes/`, `npm run kubernetes`). In a container no process runs as root. It serves the internal routes, and its setup is tried again for up to a minute while the services it calls do not answer yet. The gateway is a service of its own (`src/gateway/`, `node gateway <mode>`): on the port of the API, it sends each request to the process of its service, and never sends an internal route.
 
 ## Tenancy in the data
 
@@ -140,14 +145,14 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 ### Add a service
 
 1. Create the five files above, with the same shape as an existing service, and its REST wrapper.
-2. Register it in `config.services.js`: initialisation, the local services, the REST addresses, and the router list.
+2. Create its config `<service>.config.js`, with the same shape as an existing one (`init`, `initNotifications`, `initComms`, `setup`, `getRoutes`), and add it to the three modes (`config.services.alllocal.js`, `config.services.clusters.js` in the cluster it fits, `config.services.allremote.js`). Create its container file `<service>.Dockerfile`, its container in `tools/dockers/docker-compose.allremote.yaml`, and its Deployment and Service in `tools/kubernetes/allremote/processes.yaml` (a cluster runs the services the mode gives it, so only a new cluster gets a container file in `tools/dockers/clusters/` and its container, Deployment and Service). `config.containers.test.js` checks that they follow the modes.
 3. Add its routes to the role matrix, and its tests and the test suite registration.
 4. If members read its list, write what each role sees of it in `roles.permissions.js` (its filter, the fields that a search can not use, what is removed), with its tests; a role that is not written there sees nothing of it.
 
 ### Add a relationship (a reference)
 
 1. In the service that stores the copy, add the reference to its configuration: the field, the service it points to, and the projection (the fields to copy).
-2. Subscribe it to the other service's notifications in `config.services.js`, with a projection that contains the copied fields.
+2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with a projection that contains the fields it keeps.
 3. Choose the mode: copy on write with notifications, or join on read. [Data modes](../README.details.md#data-modes-joins-or-notifications) explains both.
 4. If the copied objects are people (students, professors) in a group or a schedule, the new place is filtered in `roles.permissions.js`: a test fills every place of people of the configuration and fails when one is not.
 
