@@ -198,7 +198,9 @@ const Private = {
     const expiresIn = ConfigSettings.getPendingExpiresIn();
     const interval = Math.min(UsersConstants.PendingCleanupInterval, expiresIn) * 1000;
     console.log(
-      `\n${UsersConstants.ServiceName}: the pending users expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
+      `\n${
+        UsersConstants.ServiceName
+      }: the pending users expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
     );
     Private.PendingCleanupTimer = setInterval(async () => {
       // the events of the cleanup are written in the log of the portal school
@@ -427,46 +429,136 @@ const Private = {
   },
 
   /**
-   * get the difference that was removed
+   * the roles a patch removed from a user: they are notified as removed, and the service of each role (admins,
+   * professors, students) keeps its record of the user as a trace or deletes it (the setting of the school)
+   * the examples of the two steps are about jane, a member of the schools A and B
+   * userBefore: jane read before the patch (a separate read)
+   * userAfter: jane after the patch (the answer of its write)
+   * rolesRemovedByPatch: the roles the patch asked to remove (patchInfo.remove.schools)
+   * returns userAfter with only the removed roles as its schools (with the other fields of the memberships):
+   *   { ...userAfter, schools: [{ id: 'A', roles: ['professor'] }, { id: 'B', roles: ['admin'] }] }
    */
-  getSchoolsDiff: (user, newUser) => {
-    let userDiff = {
-      ...newUser,
-      schools: [],
-    };
+  getSchoolsDiff: (userBefore, userAfter, rolesRemovedByPatch = []) => {
+    // the roles of jane after the patch, by school: { A: Set ['student'] } (no B: the membership was removed)
+    const rolesAfter = new Map(userAfter.schools.map((school) => [school.id, new Set(school.roles)]));
 
-    // create a map for schools
-    let schoolsMap = {};
-    for (const school of newUser.schools) {
-      schoolsMap[school.id] = school;
+    // step 1: the roles jane had before the patch and does not have after it
+    const removedSchools = Private.getRemovedRoles(userBefore.schools, rolesAfter);
+
+    // step 2: the roles the patch removed that the read before it did not see
+    const schools = Private.addRolesRemovedByPatch(removedSchools, rolesRemovedByPatch, rolesAfter);
+    return { ...userAfter, schools };
+  },
+
+  /**
+   * step 1 of getSchoolsDiff: the roles of the memberships before the patch that are not there after it (a membership
+   * is removed with its last role)
+   * example: an admin removes the professor role of jane in A and her admin role in B (her only role in B)
+   *   schoolsBefore: [{ id: 'A', roles: ['student', 'professor'] }, { id: 'B', roles: ['admin'] }]
+   *   rolesAfter: { A: Set ['student'] }
+   *   returns [{ id: 'A', roles: ['professor'] }, { id: 'B', roles: ['admin'] }]
+   */
+  getRemovedRoles: (schoolsBefore, rolesAfter) => {
+    const removedSchools = [];
+    for (const school of schoolsBefore) {
+      // A: ['professor'] (A after has only 'student'); B: ['admin'] (no membership of B after: all its roles)
+      const removedRoles = school.roles.filter((role) => !rolesAfter.get(school.id)?.has(role));
+      if (removedRoles.length) {
+        removedSchools.push({ ...school, roles: removedRoles });
+      }
     }
+    return removedSchools;
+  },
 
-    for (const school of user.schools) {
-      const newSchool = schoolsMap[school.id];
-      if (!newSchool) {
-        // the school was removed completely
-        userDiff.schools.push(school);
+  /**
+   * step 2 of getSchoolsDiff: the roles the patch asked to remove that the user does not have after it, added to the
+   * roles of step 1 when they are not there yet
+   * why: the user before is read before the patch, by a separate call, so a role that another request gives between
+   * the read and the patch is not in it; step 1 does not see that the patch removed that role, and nothing would tell
+   * the service of the role:
+   *   1. jane is a student of A; an admin removes her professor role in A, and the patch reads jane: A ['student']
+   *   2. meanwhile an invite makes jane a professor of A: A ['student', 'professor'], and the professors service adds
+   *      her professor record in A
+   *   3. the patch removes the professor role: jane after is A ['student']
+   *   4. step 1 compares A ['student'] with A ['student']: no role removed; the professors service is not notified,
+   *      and jane stays an active professor of A in its lists, its groups and its schedules, without the role
+   *   5. step 2: the patch removed A ['professor'] and jane after does not have it: A ['professor'] is notified as
+   *      removed, and the professors service keeps her record as a trace or deletes it
+   * a role given again by another request after the patch is in jane after: it is not added (she has it)
+   * a role removed by another request too is notified twice: its service removes it once, the second time it finds
+   * nothing to do
+   * example (the steps above):
+   *   removedSchools: [] (step 1)
+   *   rolesRemovedByPatch: [{ id: 'A', roles: ['professor'] }]
+   *   rolesAfter: { A: Set ['student'] }
+   *   returns [{ id: 'A', roles: ['professor'] }]
+   */
+  addRolesRemovedByPatch: (removedSchools, rolesRemovedByPatch, rolesAfter) => {
+    // the removed roles by school, those of step 1 first: {} (none in the example)
+    const schools = new Map(removedSchools.map((school) => [school.id, school]));
+
+    for (const patchSchool of rolesRemovedByPatch) {
+      // the roles the patch removed that jane does not have after it: A ['professor']
+      const removedRoles = patchSchool.roles.filter((role) => !rolesAfter.get(patchSchool.id)?.has(role));
+      if (!removedRoles.length) {
         continue;
       }
 
-      // must check roles
-      let schoolDiff = {
-        ...school,
-        roles: [],
-      };
-      for (const role of school.roles) {
-        // check if role was removed
-        if (!newSchool.roles.includes(role)) {
-          schoolDiff.roles.push(role);
-        }
-      }
+      // added to the roles that step 1 found in the same school, once: A [] + ['professor'] -> A ['professor']
+      const school = schools.get(patchSchool.id) ?? { id: patchSchool.id, roles: [] };
+      const roles = [...new Set([...school.roles, ...removedRoles])];
+      schools.set(patchSchool.id, { ...school, roles });
+    }
+    return [...schools.values()];
+  },
 
-      if (Object.keys(schoolDiff.roles).length) {
-        userDiff.schools.push(schoolDiff);
-      }
+  /**
+   * update the referenced schools of the memberships a request wrote (a new user, the memberships a patch adds): the
+   * schools are read again after the write; a school changed between its read (populateReferences) and the write,
+   * like a school the portal admin disabled, was notified before the membership existed, so its change is applied now
+   * (as its notification would be: only where the referenced school is older); a school deleted in between is removed
+   * an invite or a change of roles reads its schools once more; the other requests do not
+   * memberships: the memberships as written [{ id, name, status, createdTimestamp, modifiedCount, roles }]
+   * returns { status, value: [ids of the users changed] } or the failure
+   */
+  updateReferencedSchools: async (memberships, _ctx) => {
+    if (!memberships?.length) {
+      return { status: 200, value: [] };
+    }
+    const config = await Private.getConfig(_ctx);
+    const [schoolsRef] = config.references; // the referenced schools (schools[])
+
+    // the schools now, on the primary: { A: { id: 'A', status: 'disabled', modifiedCount: 4, ... } }
+    const ids = memberships.map((school) => school.id);
+    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const rSchools = await SchoolsRest.getAllByIDs(ids, { ...schoolsRef.projection, _id: 0 }, _ctx, options);
+    if (rSchools.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to read again the schools ${ids}: ${rSchools.error.message}`
+      );
+      return rSchools;
+    }
+    const schoolsNow = Object.fromEntries(rSchools.value.map((school) => [school.id, school]));
+
+    // changed since they were read: a larger modifiedCount, or created again (another createdTimestamp); or deleted
+    const isChanged = (school) => {
+      const now = schoolsNow[school.id];
+      return now.modifiedCount > school.modifiedCount || now.createdTimestamp !== school.createdTimestamp;
+    };
+    const modified = memberships.filter((school) => schoolsNow[school.id] && isChanged(school));
+    const removed = memberships.filter((school) => !schoolsNow[school.id]);
+    if (!modified.length && !removed.length) {
+      return { status: 200, value: [] };
     }
 
-    return userDiff;
+    // applied as the notification of the schools: the modified ones as they are now, the removed ones
+    console.log(`\n${UsersConstants.ServiceName}: schools changed while their memberships were written: ${ids}`);
+    const notification = {
+      serviceName: SchoolsRest.Constants.ServiceName,
+      [Private.Notification.Modified]: modified.map((school) => schoolsNow[school.id]),
+      [Private.Notification.Removed]: removed,
+    };
+    return await Private.onSchoolsNotification(notification, _ctx);
   },
 
   /**
@@ -715,6 +807,9 @@ const Public = {
     if (r.error) {
       return r;
     }
+
+    // the schools of its memberships, changed meanwhile (a school disabled): applied now
+    await Private.updateReferencedSchools(objInfo.schools, _ctx);
 
     // raise event for post
     await EventsRest.raiseEventForObject(UsersConstants.ServiceName, Private.Action.Post, r.value, r.value, _ctx);
@@ -982,6 +1077,9 @@ const Public = {
       return r;
     }
 
+    // the schools of the memberships it added, changed meanwhile (a school disabled): applied now
+    await Private.updateReferencedSchools(patchInfo.add?.schools, _ctx);
+
     // raise event for patch
     await EventsRest.raiseEventForObject(UsersConstants.ServiceName, action, r.value, patchInfo, _ctx);
 
@@ -990,7 +1088,7 @@ const Public = {
     let rn = await UsersRest.raiseNotification(Private.Notification.Modified, [rnp.value], _ctx);
 
     // take the difference and notify removed schools roles
-    let rdiff = { status: 200, value: Private.getSchoolsDiff(rget.value, r.value) };
+    let rdiff = { status: 200, value: Private.getSchoolsDiff(rget.value, r.value, patchInfo.remove?.schools) };
     if (Object.keys(rdiff.value.schools).length) {
       let rp = BaseServiceUtils.getProjectedResponse(rdiff, config.notifications.projection /* for sync+async */, _ctx);
       let rndiff = await UsersRest.raiseNotification(Private.Notification.Removed, [rp.value], _ctx);

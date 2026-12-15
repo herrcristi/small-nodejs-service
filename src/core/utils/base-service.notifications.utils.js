@@ -64,10 +64,20 @@ const Public = {
 
       console.log(`\n${config.serviceName}: Raise notification ${JSON.stringify(notification, null, 2)}`);
 
-      // do a sync notification
+      // do a sync notification (a delivery that fails in a way that can pass is tried again: RestCommsUtils)
       try {
         if (sub.callback) {
-          await sub.callback(notification, _ctx);
+          const r = await sub.callback(notification, _ctx);
+
+          // it still failed: logged with what it was about (the type, the objects), so it can be done again; the
+          // referenced objects of the subscriber stay as they are until the next change of these objects
+          if (r?.error) {
+            const ids = notifyObjs.map((obj) => obj.id).join(', ');
+            console.log(
+              `\n${config.serviceName}: Failed to deliver the notification ${notificationType} of ${ids}: ` +
+                `${r.status} ${r.error.message}`
+            );
+          }
         }
       } catch (e) {
         console.log(

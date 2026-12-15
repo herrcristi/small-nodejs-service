@@ -241,4 +241,32 @@ describe('Base Service', function () {
       value: true,
     });
   }).timeout(10000);
+
+  /**
+   * a delivery that still failed (after its retries): logged with the type and the objects, so it can be done again;
+   * the next subscribers are still notified
+   */
+  it('should log a notification that could not be delivered', async () => {
+    // stub
+    const stubLog = sinon.spy(console, 'log');
+    const failing = sinon.stub().resolves({ status: 500, error: { message: 'Failed to update' } });
+    const next = sinon.stub().resolves({ status: 200, value: [] });
+    const config = { serviceName: 'classes', subscribers: [{ callback: failing }, { callback: next }] };
+
+    // call
+    const res = await NotificationsUtils.raiseNotification(
+      config,
+      'removed',
+      [{ id: 'class1' }, { id: 'class2' }],
+      _ctx
+    );
+
+    // check
+    chai.expect(res.status).to.equal(200);
+    chai.expect(next.callCount).to.equal(1);
+    const logged = stubLog.args.map((args) => args[0]).filter((line) => `${line}`.includes('Failed to deliver'));
+    chai
+      .expect(logged)
+      .to.deep.equal(['\nclasses: Failed to deliver the notification removed of class1, class2: 500 Failed to update']);
+  }).timeout(10000);
 });

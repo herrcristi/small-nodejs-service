@@ -12,6 +12,7 @@ const UsersConstants = require('../../../services/users/users.constants.js');
 const UsersService = require('../../../services/users/users.service.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
+const SchoolsRest = require('../../../services/rest/schools.rest.js');
 
 describe('Users Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Users' };
@@ -221,5 +222,37 @@ describe('Users Service', function () {
         error: 'Error: Test error',
       },
     });
+  }).timeout(10000);
+
+  /**
+   * the schools of the memberships of a new user, read again after the write: a school disabled between its read and
+   * the write is applied to the memberships
+   */
+  it('should post and apply a change of a school made while it was written', async () => {
+    // stub: A read active (modifiedCount 1), disabled meanwhile (2)
+    const schoolRead = { name: 'North', type: 'school', status: 'active', createdTimestamp: 't1', modifiedCount: 1 };
+    const schoolNow = { id: 'A', ...schoolRead, status: 'disabled', modifiedCount: 2 };
+    sinon.stub(ReferencesUtils, 'populateReferences').callsFake((config, objInfo) => {
+      objInfo.schools = objInfo.schools.map((school) => ({ ...school, ...schoolRead }));
+      return { status: 200, value: true };
+    });
+    sinon
+      .stub(DbOpsUtils, 'post')
+      .callsFake((config, postObj) => ({ status: 201, value: { ...postObj, id: 'user1' } }));
+    sinon.stub(EventsRest, 'raiseEventForObject').resolves();
+    sinon.stub(UsersRest, 'raiseNotification').resolves();
+    sinon.stub(SchoolsRest, 'getAllByIDs').resolves({ status: 200, value: [schoolNow] });
+    const stubUpdate = sinon
+      .stub(DbOpsUtils, 'updateManyReferences')
+      .resolves({ status: 200, value: true, ids: ['user1'] });
+
+    // call
+    const postReq = { email: 'jane@testdomain.test', schools: [{ id: 'A', roles: ['student'] }] };
+    const res = await UsersService.post(postReq, _ctx);
+
+    // check
+    chai.expect(res.status).to.equal(201);
+    chai.expect(stubUpdate.callCount).to.equal(1);
+    chai.expect(stubUpdate.firstCall.args[2]).to.deep.equal(schoolNow);
   }).timeout(10000);
 });
