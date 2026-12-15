@@ -9,8 +9,9 @@ const JwtUtils = require('../../utils/jwt.utils.js');
 
 /**
  * the calls tried again: a call that did not reach the service (any call); a call that can be repeated (a read, a put,
- * a notification) broken off or answered by a proxy that could not reach the service (502, 504); a notification that
- * failed (500); never a call answered 503 (an overloaded service: a new attempt adds load)
+ * a notification) whose connection closed before its answer or answered by a proxy that could not reach the service
+ * (502, 504); a notification that failed (500); never a call answered 503 (an overloaded service: a new attempt adds
+ * load)
  */
 describe('Rest Communications Utils Retry', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Service' };
@@ -34,7 +35,8 @@ describe('Rest Communications Utils Retry', function () {
   let mockAxios = null;
 
   /**
-   * a failure of the network: the service was not reached (ECONNREFUSED), or the call was broken off (ECONNRESET)
+   * a failure of the network: the service was not reached (ECONNREFUSED), or the connection closed before the answer
+   * (ECONNRESET)
    */
   const networkFailure = (code) => () => Promise.reject(Object.assign(new Error(`${code} failure`), { code }));
 
@@ -123,11 +125,11 @@ describe('Rest Communications Utils Retry', function () {
   }).timeout(10000);
 
   /**
-   * a call that can be repeated (a read, a put), broken off or answered by a proxy that could not reach the service
-   * (502, 504): sent again; a post, a patch or a delete is not (it may have been done)
+   * a call that can be repeated (a read, a put) whose connection closed before its answer, or answered by a proxy that
+   * could not reach the service (502, 504): sent again; a post, a patch or a delete is not (it may have been done)
    */
-  it('should send again a broken off call only when it can be repeated', async () => {
-    // stub: a read through a proxy, a put broken off; then they succeed
+  it('should send again a call whose connection closed only when it can be repeated', async () => {
+    // stub: a read through a proxy, a put whose connection closed; then they succeed
     mockAxios
       .onGet()
       .replyOnce(502)

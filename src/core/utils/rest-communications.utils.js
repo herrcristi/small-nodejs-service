@@ -129,9 +129,10 @@ const Private = {
   NotReachedCodes: ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'],
 
   /**
-   * the errors of a call that was broken off (it may have been done): only a call that can be repeated is sent again
+   * the errors of a call whose connection closed before its answer (it may have been done): only a call that can be
+   * repeated is sent again
    */
-  BrokenOffCodes: ['ECONNRESET', 'EPIPE'],
+  ConnectionClosedCodes: ['ECONNRESET', 'EPIPE'],
 
   /**
    * the answers of a proxy that could not reach the service, or did not get its answer in time (502, 504): a call that
@@ -150,10 +151,11 @@ const Private = {
   /**
    * a failed call that is sent again:
    * - any call that did not reach the service (it was stopped, it starts again: a deploy)
-   * - a call that can be repeated, broken off or answered by a proxy that could not reach the service (502, 504)
+   * - a call that can be repeated, whose connection closed before its answer, or answered by a proxy that could not
+   *   reach the service (502, 504)
    * - a notification that failed (500: a write of a handler failed, like a primary that stepped down; the handlers do
    *   it again, they are idempotent)
-   * r: { status, error, notReached?, brokenOff? }
+   * r: { status, error, notReached?, connectionClosed? }
    */
   isRetried: (config, r) => {
     if (!r.error) {
@@ -165,7 +167,7 @@ const Private = {
     if (!Private.isRepeatable(config)) {
       return false;
     }
-    if (r.brokenOff || Private.ProxyStatuses.includes(r.status)) {
+    if (r.connectionClosed || Private.ProxyStatuses.includes(r.status)) {
       return true;
     }
     return config.repeatable === true && r.status === 500;
@@ -183,14 +185,14 @@ const Private = {
 
   /**
    * a call, tried again (Constants.Retry.Attempts in all) while it fails in a way that can pass (isRetried)
-   * send: one attempt of the call, returns { status, value } or { status, error, notReached?, brokenOff? }
+   * send: one attempt of the call, returns { status, value } or { status, error, notReached?, connectionClosed? }
    */
   withRetries: async (config, send) => {
     for (let attempt = 1; ; attempt++) {
       const r = await send();
       if (attempt >= Constants.Retry.Attempts || !Private.isRetried(config, r)) {
         // the answer, without the reason of the failure (only for the retries)
-        const { notReached, brokenOff, ...answer } = r;
+        const { notReached, connectionClosed, ...answer } = r;
         return answer;
       }
 
@@ -259,7 +261,7 @@ const Private = {
 
   /**
    * one attempt of a rest call, with its own service token
-   * returns { status, value } or { status, error, notReached?, brokenOff? } (see isRetried)
+   * returns { status, value } or { status, error, notReached?, connectionClosed? } (see isRetried)
    */
   send: async (config, srvUri, _ctx) => {
     const time = CommonUtils.getStartTime();
@@ -324,11 +326,11 @@ const Private = {
         `\nCalling ${config.method} ${srvUri} failed: ${e?.message}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      // the service was not reached, or the call was broken off (see isRetried)
+      // the service was not reached, or the connection closed before the answer (see isRetried)
       const code = e?.code || e?.cause?.code;
       const notReached = Private.NotReachedCodes.includes(code);
-      const brokenOff = Private.BrokenOffCodes.includes(code);
-      return { status: 500, error: { message: e?.message, error: e?.message }, notReached, brokenOff };
+      const connectionClosed = Private.ConnectionClosedCodes.includes(code);
+      return { status: 500, error: { message: e?.message, error: e?.message }, notReached, connectionClosed };
     }
   },
 };

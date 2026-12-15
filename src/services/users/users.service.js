@@ -429,65 +429,87 @@ const Private = {
   },
 
   /**
-   * get the difference that was removed
+   * the roles a patch removed from a user: they are notified as removed, and the service of each role (admins,
+   * professors, students) keeps its record of the user as a trace or deletes it (the setting of the school)
+   * the examples of the two steps are about jane, a member of the schools A and B
+   * userBefore: jane read before the patch (a separate read)
+   * userAfter: jane after the patch (the answer of its write)
+   * rolesRemovedByPatch: the roles the patch asked to remove (patchInfo.remove.schools)
+   * returns userAfter with only the removed roles as its schools (with the other fields of the memberships):
+   *   { ...userAfter, schools: [{ id: 'A', roles: ['professor'] }, { id: 'B', roles: ['admin'] }] }
    */
-  getSchoolsDiff: (user, newUser, removedByPatch = []) => {
-    let userDiff = {
-      ...newUser,
-      schools: [],
-    };
+  getSchoolsDiff: (userBefore, userAfter, rolesRemovedByPatch = []) => {
+    // the roles of jane after the patch, by school: { A: Set ['student'] } (no B: the membership was removed)
+    const rolesAfter = new Map(userAfter.schools.map((school) => [school.id, new Set(school.roles)]));
 
-    // create a map for schools
-    let schoolsMap = {};
-    for (const school of newUser.schools) {
-      schoolsMap[school.id] = school;
+    // step 1: the roles jane had before the patch and does not have after it
+    const removedSchools = Private.getRemovedRoles(userBefore.schools, rolesAfter);
+
+    // step 2: the roles the patch removed that the read before it did not see
+    const schools = Private.addRolesRemovedByPatch(removedSchools, rolesRemovedByPatch, rolesAfter);
+    return { ...userAfter, schools };
+  },
+
+  /**
+   * step 1 of getSchoolsDiff: the roles of the memberships before the patch that are not there after it (a membership
+   * is removed with its last role)
+   * example: an admin removes the professor role of jane in A and her admin role in B (her only role in B)
+   *   schoolsBefore: [{ id: 'A', roles: ['student', 'professor'] }, { id: 'B', roles: ['admin'] }]
+   *   rolesAfter: { A: Set ['student'] }
+   *   returns [{ id: 'A', roles: ['professor'] }, { id: 'B', roles: ['admin'] }]
+   */
+  getRemovedRoles: (schoolsBefore, rolesAfter) => {
+    const removedSchools = [];
+    for (const school of schoolsBefore) {
+      // A: ['professor'] (A after has only 'student'); B: ['admin'] (no membership of B after: all its roles)
+      const removedRoles = school.roles.filter((role) => !rolesAfter.get(school.id)?.has(role));
+      if (removedRoles.length) {
+        removedSchools.push({ ...school, roles: removedRoles });
+      }
     }
+    return removedSchools;
+  },
 
-    for (const school of user.schools) {
-      const newSchool = schoolsMap[school.id];
-      if (!newSchool) {
-        // the school was removed completely
-        userDiff.schools.push(school);
+  /**
+   * step 2 of getSchoolsDiff: the roles the patch asked to remove that the user does not have after it, added to the
+   * roles of step 1 when they are not there yet
+   * why: the user before is read before the patch, by a separate call, so a role that another request gives between
+   * the read and the patch is not in it; step 1 does not see that the patch removed that role, and nothing would tell
+   * the service of the role:
+   *   1. jane is a student of A; an admin removes her professor role in A, and the patch reads jane: A ['student']
+   *   2. meanwhile an invite makes jane a professor of A: A ['student', 'professor'], and the professors service adds
+   *      her professor record in A
+   *   3. the patch removes the professor role: jane after is A ['student']
+   *   4. step 1 compares A ['student'] with A ['student']: no role removed; the professors service is not notified,
+   *      and jane stays an active professor of A in its lists, its groups and its schedules, without the role
+   *   5. step 2: the patch removed A ['professor'] and jane after does not have it: A ['professor'] is notified as
+   *      removed, and the professors service keeps her record as a trace or deletes it
+   * a role given again by another request after the patch is in jane after: it is not added (she has it)
+   * a role removed by another request too is notified twice: its service removes it once, the second time it finds
+   * nothing to do
+   * example (the steps above):
+   *   removedSchools: [] (step 1)
+   *   rolesRemovedByPatch: [{ id: 'A', roles: ['professor'] }]
+   *   rolesAfter: { A: Set ['student'] }
+   *   returns [{ id: 'A', roles: ['professor'] }]
+   */
+  addRolesRemovedByPatch: (removedSchools, rolesRemovedByPatch, rolesAfter) => {
+    // the removed roles by school, those of step 1 first: {} (none in the example)
+    const schools = new Map(removedSchools.map((school) => [school.id, school]));
+
+    for (const patchSchool of rolesRemovedByPatch) {
+      // the roles the patch removed that jane does not have after it: A ['professor']
+      const removedRoles = patchSchool.roles.filter((role) => !rolesAfter.get(patchSchool.id)?.has(role));
+      if (!removedRoles.length) {
         continue;
       }
 
-      // must check roles
-      let schoolDiff = {
-        ...school,
-        roles: [],
-      };
-      for (const role of school.roles) {
-        // check if role was removed
-        if (!newSchool.roles.includes(role)) {
-          schoolDiff.roles.push(role);
-        }
-      }
-
-      if (Object.keys(schoolDiff.roles).length) {
-        userDiff.schools.push(schoolDiff);
-      }
+      // added to the roles that step 1 found in the same school, once: A [] + ['professor'] -> A ['professor']
+      const school = schools.get(patchSchool.id) ?? { id: patchSchool.id, roles: [] };
+      const roles = [...new Set([...school.roles, ...removedRoles])];
+      schools.set(patchSchool.id, { ...school, roles });
     }
-
-    // the roles the patch removes and the user after does not have: removed too, also when the user before (a separate
-    // read) did not have them yet (added by another request in between); a role removed by another request too is
-    // then notified twice, which changes nothing (its removal is done once)
-    // example: patch remove [{ id: 'A', roles: ['professor'] }], user after: A ['student'] -> A ['professor'] removed
-    for (const removed of removedByPatch) {
-      const rolesAfter = schoolsMap[removed.id]?.roles || [];
-      const gone = removed.roles.filter((role) => !rolesAfter.includes(role));
-      if (!gone.length) {
-        continue;
-      }
-
-      let schoolDiff = userDiff.schools.find((school) => school.id === removed.id);
-      if (!schoolDiff) {
-        schoolDiff = { id: removed.id, roles: [] };
-        userDiff.schools.push(schoolDiff);
-      }
-      gone.filter((role) => !schoolDiff.roles.includes(role)).forEach((role) => schoolDiff.roles.push(role));
-    }
-
-    return userDiff;
+    return [...schools.values()];
   },
 
   /**
