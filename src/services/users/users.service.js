@@ -198,7 +198,9 @@ const Private = {
     const expiresIn = ConfigSettings.getPendingExpiresIn();
     const interval = Math.min(UsersConstants.PendingCleanupInterval, expiresIn) * 1000;
     console.log(
-      `\n${UsersConstants.ServiceName}: the pending users expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
+      `\n${
+        UsersConstants.ServiceName
+      }: the pending users expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
     );
     Private.PendingCleanupTimer = setInterval(async () => {
       // the events of the cleanup are written in the log of the portal school
@@ -429,7 +431,7 @@ const Private = {
   /**
    * get the difference that was removed
    */
-  getSchoolsDiff: (user, newUser) => {
+  getSchoolsDiff: (user, newUser, removedByPatch = []) => {
     let userDiff = {
       ...newUser,
       schools: [],
@@ -466,7 +468,75 @@ const Private = {
       }
     }
 
+    // the roles the patch removes and the user after does not have: removed too, also when the user before (a separate
+    // read) did not have them yet (added by another request in between); a role removed by another request too is
+    // then notified twice, which changes nothing (its removal is done once)
+    // example: patch remove [{ id: 'A', roles: ['professor'] }], user after: A ['student'] -> A ['professor'] removed
+    for (const removed of removedByPatch) {
+      const rolesAfter = schoolsMap[removed.id]?.roles || [];
+      const gone = removed.roles.filter((role) => !rolesAfter.includes(role));
+      if (!gone.length) {
+        continue;
+      }
+
+      let schoolDiff = userDiff.schools.find((school) => school.id === removed.id);
+      if (!schoolDiff) {
+        schoolDiff = { id: removed.id, roles: [] };
+        userDiff.schools.push(schoolDiff);
+      }
+      gone.filter((role) => !schoolDiff.roles.includes(role)).forEach((role) => schoolDiff.roles.push(role));
+    }
+
     return userDiff;
+  },
+
+  /**
+   * update the referenced schools of the memberships a request wrote (a new user, the memberships a patch adds): the
+   * schools are read again after the write; a school changed between its read (populateReferences) and the write,
+   * like a school the portal admin disabled, was notified before the membership existed, so its change is applied now
+   * (as its notification would be: only where the referenced school is older); a school deleted in between is removed
+   * an invite or a change of roles reads its schools once more; the other requests do not
+   * memberships: the memberships as written [{ id, name, status, createdTimestamp, modifiedCount, roles }]
+   * returns { status, value: [ids of the users changed] } or the failure
+   */
+  updateReferencedSchools: async (memberships, _ctx) => {
+    if (!memberships?.length) {
+      return { status: 200, value: [] };
+    }
+    const config = await Private.getConfig(_ctx);
+    const [schoolsRef] = config.references; // the referenced schools (schools[])
+
+    // the schools now, on the primary: { A: { id: 'A', status: 'disabled', modifiedCount: 4, ... } }
+    const ids = memberships.map((school) => school.id);
+    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const rSchools = await SchoolsRest.getAllByIDs(ids, { ...schoolsRef.projection, _id: 0 }, _ctx, options);
+    if (rSchools.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to read again the schools ${ids}: ${rSchools.error.message}`
+      );
+      return rSchools;
+    }
+    const schoolsNow = Object.fromEntries(rSchools.value.map((school) => [school.id, school]));
+
+    // changed since they were read: a larger modifiedCount, or created again (another createdTimestamp); or deleted
+    const isChanged = (school) => {
+      const now = schoolsNow[school.id];
+      return now.modifiedCount > school.modifiedCount || now.createdTimestamp !== school.createdTimestamp;
+    };
+    const modified = memberships.filter((school) => schoolsNow[school.id] && isChanged(school));
+    const removed = memberships.filter((school) => !schoolsNow[school.id]);
+    if (!modified.length && !removed.length) {
+      return { status: 200, value: [] };
+    }
+
+    // applied as the notification of the schools: the modified ones as they are now, the removed ones
+    console.log(`\n${UsersConstants.ServiceName}: schools changed while their memberships were written: ${ids}`);
+    const notification = {
+      serviceName: SchoolsRest.Constants.ServiceName,
+      [Private.Notification.Modified]: modified.map((school) => schoolsNow[school.id]),
+      [Private.Notification.Removed]: removed,
+    };
+    return await Private.onSchoolsNotification(notification, _ctx);
   },
 
   /**
@@ -715,6 +785,9 @@ const Public = {
     if (r.error) {
       return r;
     }
+
+    // the schools of its memberships, changed meanwhile (a school disabled): applied now
+    await Private.updateReferencedSchools(objInfo.schools, _ctx);
 
     // raise event for post
     await EventsRest.raiseEventForObject(UsersConstants.ServiceName, Private.Action.Post, r.value, r.value, _ctx);
@@ -982,6 +1055,9 @@ const Public = {
       return r;
     }
 
+    // the schools of the memberships it added, changed meanwhile (a school disabled): applied now
+    await Private.updateReferencedSchools(patchInfo.add?.schools, _ctx);
+
     // raise event for patch
     await EventsRest.raiseEventForObject(UsersConstants.ServiceName, action, r.value, patchInfo, _ctx);
 
@@ -990,7 +1066,7 @@ const Public = {
     let rn = await UsersRest.raiseNotification(Private.Notification.Modified, [rnp.value], _ctx);
 
     // take the difference and notify removed schools roles
-    let rdiff = { status: 200, value: Private.getSchoolsDiff(rget.value, r.value) };
+    let rdiff = { status: 200, value: Private.getSchoolsDiff(rget.value, r.value, patchInfo.remove?.schools) };
     if (Object.keys(rdiff.value.schools).length) {
       let rp = BaseServiceUtils.getProjectedResponse(rdiff, config.notifications.projection /* for sync+async */, _ctx);
       let rndiff = await UsersRest.raiseNotification(Private.Notification.Removed, [rp.value], _ctx);

@@ -14,6 +14,22 @@ const JwtUtils = require('./jwt.utils.js');
 const Constants = {
   Timeout: 30000 /* 30s */,
   Refused: 'The request was refused', // a refused call (400) without a reason
+
+  /**
+   * a list of all the objects (getAll) is read in chunks of this size: the most that a list route gives at once
+   * (RestApiUtils MaxLimit)
+   */
+  ChunkSize: 10000,
+
+  /**
+   * a failed call that can pass is tried again (see Private.isRetried): this many attempts in all, the first pause
+   * before the next one (in ms: it doubles after each attempt, up to MaxDelay)
+   */
+  Retry: {
+    Attempts: 4,
+    Delay: 200,
+    MaxDelay: 2000,
+  },
 };
 
 const Private = {
@@ -108,10 +124,114 @@ const Private = {
   Config: null,
 
   /**
-   * rest call
-   * config: { serviceName, method, path, query?, body?, headers?, options? }
+   * the errors of a call that did not reach the service (nothing was done there): it can always be sent again
+   */
+  NotReachedCodes: ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'],
+
+  /**
+   * the errors of a call that was broken off (it may have been done): only a call that can be repeated is sent again
+   */
+  BrokenOffCodes: ['ECONNRESET', 'EPIPE'],
+
+  /**
+   * the answers of a proxy that could not reach the service, or did not get its answer in time (502, 504): a call that
+   * can be repeated is sent again; 503 never is: the service or its database is overloaded (no free connection in time,
+   * a call over its time limit), and under high usage a call sent again adds load where there is already too much (the
+   * caller answers 503, its client tries later)
+   */
+  ProxyStatuses: [502, 504],
+
+  /**
+   * a call that can be repeated, with the same effect: a read, a put (it sets the whole state), a notification (the
+   * handlers are idempotent: a referenced object is written only when it is older, see DbOpsUtils.updateManyReferences)
+   */
+  isRepeatable: (config) => config.repeatable === true || ['GET', 'PUT'].includes(config.method?.toUpperCase()),
+
+  /**
+   * a failed call that is sent again:
+   * - any call that did not reach the service (it was stopped, it starts again: a deploy)
+   * - a call that can be repeated, broken off or answered by a proxy that could not reach the service (502, 504)
+   * - a notification that failed (500: a write of a handler failed, like a primary that stepped down; the handlers do
+   *   it again, they are idempotent)
+   * r: { status, error, notReached?, brokenOff? }
+   */
+  isRetried: (config, r) => {
+    if (!r.error) {
+      return false;
+    }
+    if (r.notReached) {
+      return true;
+    }
+    if (!Private.isRepeatable(config)) {
+      return false;
+    }
+    if (r.brokenOff || Private.ProxyStatuses.includes(r.status)) {
+      return true;
+    }
+    return config.repeatable === true && r.status === 500;
+  },
+
+  /**
+   * the pause before the next attempt: it doubles after each one (Delay, 2 x Delay, ... up to MaxDelay), and a part of
+   * it is random, so the callers of a service that stopped do not all come back at the same time
+   * attempt 1: 100 to 200 ms, attempt 2: 200 to 400 ms, attempt 3: 400 to 800 ms (Delay 200)
+   */
+  getRetryDelay: (attempt) => {
+    const delay = Math.min(Constants.Retry.MaxDelay, Constants.Retry.Delay * 2 ** (attempt - 1));
+    return Math.round(delay / 2 + Math.random() * (delay / 2));
+  },
+
+  /**
+   * a call, tried again (Constants.Retry.Attempts in all) while it fails in a way that can pass (isRetried)
+   * send: one attempt of the call, returns { status, value } or { status, error, notReached?, brokenOff? }
+   */
+  withRetries: async (config, send) => {
+    for (let attempt = 1; ; attempt++) {
+      const r = await send();
+      if (attempt >= Constants.Retry.Attempts || !Private.isRetried(config, r)) {
+        // the answer, without the reason of the failure (only for the retries)
+        const { notReached, brokenOff, ...answer } = r;
+        return answer;
+      }
+
+      const delay = Private.getRetryDelay(attempt);
+      console.log(
+        `\nCall ${config.method} ${config.serviceName}${config.path} failed (${r.status} ${r.error.message}), ` +
+          `attempt ${attempt}/${Constants.Retry.Attempts}: again in ${delay} ms`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  },
+
+  /**
+   * a chunk of a list (Public.getAll): from a service of this process, or over REST
+   * returns { status, value: [objects], meta? }
+   */
+  getChunk: async (serviceName, query, _ctx, options) => {
+    const localService = Private.Config.local[serviceName];
+    if (localService) {
+      // convert query to mongo build filter: { filter, projection, limit, skip, sort }
+      const rf = await RestApiUtils.buildFilterFromReq({ query }, null /* schema */, _ctx);
+      if (rf.error) {
+        return rf;
+      }
+      return await localService.getAll(rf.value, _ctx, options);
+    }
+
+    const config = { serviceName, method: 'GET', path: '', query, options };
+    const r = await Private.restCall(config, _ctx);
+    if (r.error) {
+      return r;
+    }
+    return { status: 200, value: r.value.data, meta: r.value.meta };
+  },
+
+  /**
+   * rest call: tried again while it fails in a way that can pass (withRetries)
+   * config: { serviceName, method, path, query?, body?, headers?, options?, repeatable? }
    * options: { readPreference? } the options of a read, sent in the service token: only a service can set them, and
    *   the called route gives them to its read (restValidation)
+   * repeatable: true for a call that can be repeated other than a read or a put (a notification)
    */
   restCall: async (config, _ctx) => {
     console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(config), null, 2)}`);
@@ -134,13 +254,22 @@ const Private = {
 
     console.log(`\nCurrent url to call: ${config.method} ${srvUri}`);
 
+    return await Private.withRetries(config, () => Private.send(config, srvUri, _ctx));
+  },
+
+  /**
+   * one attempt of a rest call, with its own service token
+   * returns { status, value } or { status, error, notReached?, brokenOff? } (see isRetried)
+   */
+  send: async (config, srvUri, _ctx) => {
     const time = CommonUtils.getStartTime();
 
     // service2service auth
-    // the token is for this request only (method and url), for a short time, and only once (jti)
+    // the token is for this request only (method and url), for a short time, and only once (jti): a new one for each
+    // attempt
     const s2sData = {
       _ctx, // original ctx
-      method: config.method.toUpperCase(),
+      method: config.method,
       url: srvUri,
       timestamp: new Date().toISOString(), // the time of the clock: it is compared with the one of the called service
       jti: CommonUtils.uuidc(),
@@ -195,7 +324,11 @@ const Private = {
         `\nCalling ${config.method} ${srvUri} failed: ${e?.message}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 500, error: { message: e?.message, error: e?.message } };
+      // the service was not reached, or the call was broken off (see isRetried)
+      const code = e?.code || e?.cause?.code;
+      const notReached = Private.NotReachedCodes.includes(code);
+      const brokenOff = Private.BrokenOffCodes.includes(code);
+      return { status: 500, error: { message: e?.message, error: e?.message }, notReached, brokenOff };
     }
   },
 };
@@ -290,37 +423,67 @@ const Public = {
   call: async (config, _ctx) => {
     const localService = Private.Config.local[config.serviceName];
     if (localService) {
-      return await localService[config.localCall.fn](...Object.values(config.localCall.params || {}), _ctx);
+      // in this process: tried again as a rest call would be (a notification whose handler failed, see isRetried)
+      const params = Object.values(config.localCall.params || {});
+      return await Private.withRetries(config, () => localService[config.localCall.fn](...params, _ctx));
     }
     return await Private.restCall(config, _ctx);
   },
 
   /**
-   * get all
-   * queryParams
+   * get all: every object of the query, read in chunks of ChunkSize (a list route gives at most that many at once)
+   * queryParams: a query string ('status=active&projection=id'); its limit (none, -1 or 0: all) and its skip are
+   *   kept; the chunks are sorted by its sort and then by the id, so that a chunk does not skip or repeat an object
    * options: { readPreference? } the options of the read (DbOpsUtils.getAll): passed to a local service, sent in the
    *   service token of a REST call
+   * returns { status, value: [objects], meta? } (meta: the one of the first chunk of a REST call)
    */
   getAll: async (serviceName, queryParams, _ctx, options) => {
-    const localService = Private.Config.local[serviceName];
-    if (localService) {
-      // convert query to mongo build filter: { filter, projection, limit, skip, sort }
-      const rf = await RestApiUtils.buildFilterFromReq({ query: queryParams }, null /* schema */, _ctx);
-      if (rf.error) {
-        return rf;
+    // the query without its paging: 'status=active&limit=1' -> params ['status=active'], paging { limit: '1' }
+    const params = [];
+    const paging = {};
+    for (const param of `${queryParams || ''}`.replace(/^\?/, '').split('&')) {
+      const [key, ...value] = param.split('=');
+      if (['limit', 'skip', 'sort'].includes(key)) {
+        paging[key] = decodeURIComponent(value.join('='));
+      } else if (param) {
+        params.push(param);
       }
-      const filter = rf.value;
-
-      return await localService.getAll(filter, _ctx, options);
     }
 
-    // TODO get in chunks
-    const config = { serviceName, method: 'GET', path: '', query: queryParams, options };
-    let r = await Private.restCall(config, _ctx);
-    if (r.error) {
-      return r;
+    // how many: the limit asked (none, -1 or 0: all), from the skip asked
+    const limit = Number(paging.limit || -1);
+    const wanted = limit > 0 ? limit : Infinity;
+    const skip = Number(paging.skip || 0);
+
+    // the order of the chunks: the sort asked, then the id ('name' -> 'name,id', none -> 'id')
+    const sortFields = paging.sort ? paging.sort.split(',') : [];
+    if (!sortFields.some((field) => field.replace(/^[-+]/, '') === 'id')) {
+      sortFields.push('id');
     }
-    return { status: 200, value: r.value.data, meta: r.value.meta };
+
+    // the chunks: limit=10000&skip=0, limit=10000&skip=10000, ... until a chunk is not full, or enough were read
+    let data = [];
+    let meta = undefined;
+    while (data.length < wanted) {
+      const chunkSize = Math.min(Constants.ChunkSize, wanted - data.length);
+      const chunkParams = [`limit=${chunkSize}`, `skip=${skip + data.length}`, `sort=${sortFields.join(',')}`];
+      const chunkQuery = [...params, ...chunkParams].join('&');
+
+      const r = await Private.getChunk(serviceName, chunkQuery, _ctx, options);
+      if (r.error) {
+        return r;
+      }
+      data = data.concat(r.value);
+      meta ??= r.meta;
+
+      if (r.value.length < chunkSize) {
+        break;
+      }
+    }
+
+    // the meta of the first chunk of a REST call ({ count, limit, skip, sort }), none from a local service
+    return meta ? { status: 200, value: data, meta } : { status: 200, value: data };
   },
 
   /**
@@ -442,6 +605,7 @@ const Public = {
       path: '/notifications',
       body: notification,
       localCall: { fn: 'notification', params: { notification } },
+      repeatable: true, // the handlers are idempotent: a notification that failed is delivered again (see isRetried)
     };
     return await Public.call(config, _ctx);
   },
@@ -465,4 +629,4 @@ const Public = {
   },
 };
 
-module.exports = { ...Public };
+module.exports = { ...Public, Constants };
