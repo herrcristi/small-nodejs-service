@@ -167,13 +167,13 @@ A person can delete their account (with their current password): the account is 
 
 ## Roles and who sees what
 
-| Role           | Where             | Sees and does                                                                                                                                                |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `portal-admin` | the Portal School | Creates schools, invites their first admin, manages the portal admins. **Cannot see inside a school**: no students, groups, classes, locations, or schedules |
-| `admin`        | a school          | Manages everything inside the school and invites its people                                                                                                  |
-| `professor`    | a school          | Reads the school data needed to teach                                                                                                                        |
-| `student`      | a school          | Reads the school data needed to attend                                                                                                                       |
-| any member     | their own account | Their own profile                                                                                                                                            |
+| Role           | Where             | Sees and does                                                                                                                                                            |
+| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `portal-admin` | the Portal School | Creates and deletes schools, invites their first admin, manages the portal admins. **Cannot see inside a school**: no students, groups, classes, locations, or schedules |
+| `admin`        | a school          | Manages everything inside the school and invites its people; disables the school only with its password (a portal admin makes it active again)                           |
+| `professor`    | a school          | Reads the school data needed to teach                                                                                                                                    |
+| `student`      | a school          | Reads the school data needed to attend                                                                                                                                   |
+| any member     | their own account | Their own profile                                                                                                                                                        |
 
 The principle is **the minimum each person needs**: a student sees only the minimum and mostly nothing about other students, and a professor sees their own students and the professors of the school. The routes of each role are in one file, `src/services/config.roles.routes.json`, and what each role sees in another, `src/services/roles.permissions.js`. The [detailed documentation](README.details.md#who-can-see-what) shows the current access matrix.
 

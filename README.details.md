@@ -121,7 +121,7 @@ After login the UI shows the active schools. The school the user picks becomes `
 
 | Role           | Where             | What it can do                                                                                                                                    |
 | -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin`        | a school          | Everything inside the school: manage classes, locations, groups, schedules, admins, professors, and students; invite users; manage the own school |
+| `admin`        | a school          | Everything inside the school: manage classes, locations, groups, schedules, admins, professors, and students; invite users; manage the own school (disable it with its current password; it can not delete it) |
 | `professor`    | a school          | Read the school data: classes, locations, the schedules where it is a professor and their groups, their students, and all the professors          |
 | `student`      | a school          | Read the school data it attends: classes, locations, its groups and schedules, and the professors of its schedules                                |
 | `portal-admin` | the Portal School | Runs the portal: creates schools and manages the other portal admins (next section)                                                               |
@@ -201,7 +201,8 @@ flowchart TD
 | --------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Create a school             | `POST /users-auth/signup`                                      | Portal admin (it invites the first admin of the new school)                                           |
 | List managed schools        | `GET /schools`                                                 | Portal admin                                                                                          |
-| Edit a school               | `PUT` or `PATCH /schools/:id`                                  | Portal admin; a school admin for their own school                                                     |
+| Edit a school               | `PUT` or `PATCH /schools/:id`                                  | Portal admin; a school admin for their own school (to disable it, with its current password: `{ ..., password }`) |
+| Delete a school             | `DELETE /schools/:id`                                          | Portal admin only. Everything of the school is removed (see below)                                    |
 | Invite a portal admin       | `POST /users-auth/invite` with role `portal-admin`             | Portal admin                                                                                          |
 | List portal admins          | `GET /users/portal-admins`                                     | Portal admin                                                                                          |
 | List the admins of a school | `GET /users/school-admins/:schoolId`                           | Portal admin                                                                                          |
@@ -227,7 +228,7 @@ Records that can be switched on and off carry a `status`: `pending`, `active`, `
 
 | Record                           | Statuses                                                                                                               |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| School                           | `pending` until its first admin logs in, then `active`; `disabled` hides it from the tenant selector and blocks access |
+| School                           | `pending` until its first admin logs in, then `active`; `disabled` hides it from the tenant selector and blocks access (for its admins too: only a portal admin makes it active again) |
 | User                             | `pending` until the first login, then `active`; `disabled` blocks login (a deleted account is deleted)                 |
 | Class, location, group, schedule | `pending`, `active`, `disabled` (default `pending` on creation)                                                        |
 | Admin, professor, student record | its referenced user (`user.status`): the user's status while it has the role; `removed` or `deleted` for a trace       |
@@ -248,7 +249,7 @@ The counter is how a consumer can tell **which version of a record it has seen**
 
 ### Deleting a user keeps the traces
 
-A user can delete their own account (the profile page, `DELETE /users-auth` with its current password: `{ password }`; a wrong one answers `401` and deletes nothing). The account is deleted: the user record, its login, its sessions and its links. Each school decides what happens to the records the person leaves.
+A user can delete their own account (the profile page, `DELETE /users-auth` with its current password: `{ password }`; a wrong one answers `409` and deletes nothing). The account is deleted: the user record, its login, its sessions and its links. Each school decides what happens to the records the person leaves.
 
 The person's **traces stay in the schools** (by default): the admin, professor, and student records, with their entries in groups and schedules, and the events that name them, remain; their referenced user is marked `deleted` (`user.status`). History such as who taught a class or attended a schedule is not rewritten. An admin removes a person from their school by removing the role, which does not delete the account; the record stays, its referenced user marked `removed`. A person who never logged in (pending) leaves nothing.
 
@@ -327,7 +328,7 @@ Independent security, adversarial, flow, concurrency, and scalability reviews we
 | Translations and email   | Response fields are translated by the translation utilities. Strings and email templates are in `src/translations/`                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Cookie authentication    | The browser sends the HttpOnly cookie. Never put the token into a JavaScript `Authorization` header                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Transport and abuse      | CORS allow-list with credentials, security headers, and only HTTPS in production: the protocol comes from the trusted proxy (`SMALL_API_TRUST_PROXY`, required), a read over HTTP is redirected to the host of `SMALL_API_URL` (never the `Host` the client sent), a change over HTTP is refused (`400`). A login limit of three attempts per IP per 15 minutes (outside debug mode); a call of another service is not limited and may use HTTP inside the network. The answers do not name the framework (no `X-Powered-By`) |
-| Password policy          | At least eight characters with uppercase, lowercase, a digit, and a special character. Changing the password or the email, or deleting the account, needs the current password                                                                                                                                                                                                                                                                                                                                                                            |
+| Password policy          | At least eight characters with uppercase, lowercase, a digit, and a special character. Changing the password or the email, deleting the account, or disabling the own school needs the current password. A wrong one answers `409` ("The current password is not correct"), not `401`: the session is valid and stays                                                                                                                                                                                                                                                                                                                                                                            |
 | Tests                    | Mocha with Sinon stubs, one suite per service in `src/test/test/`. Database-backed tests are separate (`npm run testdb`)                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Design decisions
@@ -364,6 +365,7 @@ What the design promises and what has been checked to hold, by attacking it and 
 | Invitations       | Only admins invite. There is no public signup                                                                                                                                                                                                                                                                                                                                                                     |
 | The Portal School | It cannot be disabled, set to pending, or deleted through any route, it is not in the managed schools list, and its id never reaches the UI                                                                                                                                                                                                                                                                       |
 | Statuses          | A disabled or deleted user is refused at login and on every request. A disabled school is refused as a tenant and is never re-enabled by a login or a refresh. The status of a deleted account is never changed by a portal admin, and no role is added to it without a new invitation                                                                                                                            |
+| Schools           | Only a portal admin deletes a school, and nothing of it is left (its collections, the users invited only to it); its admin disables it only with its current password, and only a portal admin makes it active again |
 | Session           | The token lives only in an HttpOnly cookie, never in a response body or in UI storage. Cross-site requests are rejected. Production errors carry no stack traces                                                                                                                                                                                                                                                  |
 | Internal calls    | Internal routes need a valid service token; a missing, wrong, session, or old token is refused. On a public route a valid service token replaces the cookie. The token carries the options of the read of the calling service, so only a service can ask the primary                                                                                                                                              |
 | Input             | Bodies are validated against a schema, unknown fields are rejected, list filters accept only declared fields, query operators are refused, and the page size is capped                                                                                                                                                                                                                                            |
@@ -720,8 +722,8 @@ cd src && npm run allremote          # or: each service in its own process, behi
 cd src && npm run dockers            # or: the 4 processes of clusters in containers, and the gateway
 cd src && npm run dockers:allremote  # or: each service in its own container, and the gateway
 cd src && npm run kubernetes         # or: the clusters in Kubernetes (the images and the settings first, see below)
-cd ui && npm run serve               # start the Vue development server (configure ui/.env.example first)
-cd ui && npm run build               # production build of the frontend (NODE_ENV unset or production: a NODE_ENV=dev makes a development build)
+cd ui && npm run serve               # start the Vue development server on this machine, always development (configure ui/.env.example first)
+cd ui && npm run build               # production build of the frontend (always, whatever NODE_ENV the shell has)
 ```
 
 #### The UI in production
@@ -868,7 +870,7 @@ Every user accepts three agreements before using the account, one checkbox each,
 | Languages      | A translated field (`_lang_<language>.status`, `_lang_<language>.user.status`) is searched in the language of the request (`x-lang`, the language of the UI); a filter of another language is refused                                                                                |
 | Input          | The owning service validates the JSON body (none is `{}`, another content type is `415`). Unknown fields are rejected and an empty change is refused; related ids are looked up and the references are filled in                                                                     |
 | `PATCH`        | Uses `set`, `add`, `remove`, or `unset`, depending on the service. The examples below show relation updates                                                                                                                                                                          |
-| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
+| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used or a wrong current password, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
 
 Example list response:
 
@@ -925,7 +927,7 @@ There are two kinds of schools. They are listed separately in the API and in the
 
 **There is no school-specific "invite admin" route.** Every invitation uses the same `POST /users-auth/invite` flow, and the school comes from the selected tenant. A new user receives the signup and password setup email. An existing user receives the invite email: it gets the role at once, without an accept step (decided), and the email tells it which school added it. An invitation (and a signup) has a language (`language`: `en` or `ro`); without it, the language of the person who invites (the language of the UI, sent in `x-lang`). The email is in that language, and a new user gets it as the language of its profile.
 
-A new school starts as `pending` and becomes `active` when its first admin logs in. A school can be disabled, and a disabled school is no longer offered in the tenant selector. The Portal School cannot be deleted or disabled, and portal admins cannot delete schools.
+A new school starts as `pending` and becomes `active` when its first admin logs in. A school can be disabled, and a disabled school is no longer offered in the tenant selector. Its admin disables it from the Settings page, after a warning and with its current password (`PATCH /schools/:id` with `{ "set": { "status": "disabled" }, "password" }`; none answers `400`, a wrong one `409`), and can not undo it: a portal admin makes it active again when the admin asks. Only a portal admin deletes a school (the Schools page, after a warning). The Portal School cannot be deleted or disabled.
 
 ```js
 // managed schools
@@ -966,7 +968,9 @@ curl --cookie cookies.txt -H "x-tenant-id: $TENANT_ID" \
   "$API/users-auth/school/user/user-id"
 ```
 
-School status can be edited so disabled schools are unavailable in tenant selection. The Portal School cannot be deleted or disabled. School deletion is not granted to portal admins.
+School status can be edited so disabled schools are unavailable in tenant selection. The Portal School cannot be deleted or disabled.
+
+**Deleting a school** (`DELETE /schools/:id`, a portal admin only) removes everything of it: the school, its collections in every service (admins, students, professors, classes, locations, groups, schedules, events: each service drops its own, notified of the deleted school after the users), the users invited only to it that never logged in (with their login), and the memberships of the other users, who keep their accounts. The event of the delete is in the log of the Portal School.
 
 The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings.
 

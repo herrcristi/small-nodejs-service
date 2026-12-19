@@ -87,7 +87,8 @@ describe('Users Auth Service', function () {
   }).timeout(10000);
 
   /**
-   * a wrong current password (a session left open on another computer): 401, nothing is deleted
+   * a wrong current password (a session left open on another computer): 409 with the reason (the session is valid:
+   * not 401, which sends the UI to the login page), nothing is deleted
    */
   it('should delete fail with a wrong current password', async () => {
     const testUser = _.cloneDeep(TestConstants.UsersAuth[0]);
@@ -103,8 +104,8 @@ describe('Users Auth Service', function () {
 
     // check: refused, nothing deleted
     chai.expect(stubCheck.callCount).to.equal(1);
-    chai.expect(res.status).to.equal(401);
-    chai.expect(res.error.message).to.equal('Invalid username/password');
+    chai.expect(res.status).to.equal(409);
+    chai.expect(res.error.message).to.equal('The current password is not correct');
     chai.expect(stubAccount.callCount).to.equal(0);
     chai.expect(stubLogin.callCount).to.equal(0);
     chai.expect(stubEndAll.callCount).to.equal(0);
@@ -158,5 +159,35 @@ describe('Users Auth Service', function () {
     const resMissing = await UsersAuthService.delete(deleteReq, _ctx);
     chai.expect(resMissing.status).to.equal(200);
     chai.expect(stubEndAll.callCount).to.equal(1);
+  }).timeout(10000);
+
+  /**
+   * the check of the current password, for another service (the disable of the own school): the user of the request
+   * (in the service token), its password checked as a login
+   */
+  it('should check the password of the user of the request', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersAuth[0]);
+
+    // stub: the login record of the user
+    const stubGet = sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: { ...testUser } });
+
+    // call
+    const res = await UsersAuthService.checkPassword(deleteReq, _ctx);
+
+    // check: the login of the current user
+    chai.expect(res).to.deep.equal({ status: 200, value: true });
+    chai.expect(stubGet.firstCall.args[1]).to.equal(testUser.id);
+
+    // case: a wrong password: 409 (the session is valid)
+    const resWrong = await UsersAuthService.checkPassword({ password: `${deleteReq.password}1` }, _ctx);
+    chai.expect(resWrong.status).to.equal(409);
+
+    // case: no password, no body: 400; no user (a call without the user of a request): 401, nothing is read
+    stubGet.resetHistory();
+    chai.expect((await UsersAuthService.checkPassword({}, _ctx)).status).to.equal(400);
+    chai.expect((await UsersAuthService.checkPassword(undefined, _ctx)).status).to.equal(400);
+    const resNoUser = await UsersAuthService.checkPassword(deleteReq, { ..._ctx, username: undefined });
+    chai.expect(resNoUser.status).to.equal(401);
+    chai.expect(stubGet.callCount).to.equal(0);
   }).timeout(10000);
 });

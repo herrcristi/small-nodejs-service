@@ -11,6 +11,14 @@ const SchoolsRouter = require('./schools.router.js');
 const SchoolsRest = require('../rest/schools.rest.js');
 
 const UsersRest = require('../rest/users.rest.js');
+const AdminsRest = require('../rest/admins.rest.js');
+const StudentsRest = require('../rest/students.rest.js');
+const ProfessorsRest = require('../rest/professors.rest.js');
+const ClassesRest = require('../rest/classes.rest.js');
+const LocationsRest = require('../rest/locations.rest.js');
+const GroupsRest = require('../rest/groups.rest.js');
+const SchedulesRest = require('../rest/schedules.rest.js');
+const EventsRest = require('../rest/events.rest.js');
 
 const Public = {
   /**
@@ -32,13 +40,28 @@ const Public = {
   },
 
   /**
-   * the services that keep referenced schools are notified of their changes: users
-   * (in the process of the schools: their service raises the notifications)
+   * the services notified of the changes of the schools (in the process of the schools: their service raises the
+   * notifications), in this order:
+   * - users: they keep the referenced schools (the memberships), and remove the memberships of a deleted school
+   * - the services with a collection for each school (admins, students, professors, classes, locations, groups,
+   *   schedules, events): they drop the collection of a deleted school; after the users, so nothing is written there
+   *   after it is dropped
    */
   initNotifications: async () => {
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
-    for (const rest of [UsersRest]) {
+    const subscribers = [
+      UsersRest,
+      AdminsRest,
+      StudentsRest,
+      ProfessorsRest,
+      ClassesRest,
+      LocationsRest,
+      GroupsRest,
+      SchedulesRest,
+      EventsRest,
+    ];
+    for (const rest of subscribers) {
       await SchoolsRest.subscribe({ callback: rest.notification, projection: { ...projection } });
     }
   },

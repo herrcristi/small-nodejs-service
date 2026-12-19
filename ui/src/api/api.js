@@ -138,7 +138,9 @@ const Api = {
   getSchools: (params) => instance.get(`/schools?${params}`),
   getSchool: (id) => instance.get(`/schools/${id}`),
   updateSchool: (id, data) => instance.put(`/schools/${id}`, data),
-  deleteSchool: (id) => instance.delete(`/schools/${id}`),
+  deleteSchool: (id) => instance.delete(`/schools/${id}`), // only a portal admin
+  // the admin of a school disables its own school with its current password (only a portal admin makes it active again)
+  disableSchool: (id, password) => instance.patch(`/schools/${id}`, { set: { status: 'disabled' }, password }),
   // the settings of a school (its admins): what happens to the removed members
   getSchoolSettings: (id) => instance.get(`/schools/${id}/settings`),
   updateSchoolSettings: (id, data) => instance.put(`/schools/${id}/settings`, data),

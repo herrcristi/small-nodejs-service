@@ -16,6 +16,7 @@ const NotificationsUtils = require('../../core/utils/base-service.notifications.
 
 const EventsRest = require('../rest/events.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
+const UsersAuthRest = require('../rest/users-auth.rest.js');
 const SchoolsConstants = require('./schools.constants.js');
 const SchoolsDatabase = require('./schools.database.js');
 
@@ -39,6 +40,10 @@ Schema.SchoolChange = Schema.School.keys({
   status: Joi.string().valid(SchoolsConstants.Status.Active, SchoolsConstants.Status.Disabled),
 });
 
+// the current password of an admin that disables its own school (it can not undo it): checked by users-auth, never
+// stored
+Schema.CurrentPassword = Joi.string().min(1).max(64);
+
 const Validators = {
   Get: {
     filter: ['id', 'name', 'description', 'status'], // some have index
@@ -50,15 +55,17 @@ const Validators = {
     type: Joi.string().valid(SchoolsConstants.Type),
   }),
 
-  Put: Schema.SchoolChange.min(1), // a change has at least one field
+  // a change has at least one field (the password of the disable of the own school is not one)
+  Put: Schema.SchoolChange.keys({ password: Schema.CurrentPassword }).or('name', 'description', 'status'),
 
   Patch: Joi.object()
     .keys({
       // for patch allowed operations are add, remove, set, unset
       set: Schema.SchoolChange,
       unset: Joi.array().items(Joi.string().min(1).max(128).valid('description')),
+      password: Schema.CurrentPassword, // the disable of the own school
     })
-    .min(1), // a change has at least one operation
+    .or('set', 'unset'), // a change has at least one operation
 
   // the settings of a school (its admins)
   Settings: Joi.object().keys({
@@ -142,6 +149,10 @@ const Private = {
     }
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
+    // the current password is not part of the school: only checked
+    const { password, ...schoolChange } = objInfo;
+    objInfo = schoolChange;
+
     // prevent changing the portal school status or its name
     if (Private.isPortalSchool(objID) && objInfo.status && objInfo.status !== SchoolsConstants.Status.Active) {
       const msg = 'The portal school cannot be deactivated';
@@ -149,6 +160,12 @@ const Private = {
     }
     if (Private.isPortalSchool(objID) && objInfo.name !== undefined) {
       return Private.errorPortalRename();
+    }
+
+    // the disable of the own school: the current password
+    const rDisable = await Private.checkDisableOwnSchool(objID, objInfo.status, password, _ctx);
+    if (rDisable) {
+      return rDisable;
     }
 
     // { serviceName, collection, references, notifications.projection }
@@ -181,6 +198,28 @@ const Private = {
     return BaseServiceUtils.getProjectedResponse(r, null /*default projection */, _ctx);
   },
   Notification: NotificationsUtils.Constants.Notification,
+
+  /**
+   * the disable of the own school (the school of the request, by its admin) asks for the current password of the user:
+   * it can not undo it (a disabled school refuses its members, its admins too; only a portal admin makes it active
+   * again); a portal admin disables another school without it (from the portal school)
+   * example: PUT /schools/A { status: 'disabled', password } by an admin of A -> null (the password is right)
+   *          the same without the password -> 400; with a wrong one -> 409 (users-auth)
+   *          PUT /schools/A { status: 'disabled' } by a portal admin (the request of the portal school) -> null
+   * returns null when the change can go on, or { status, error }
+   */
+  checkDisableOwnSchool: async (objID, status, password, _ctx) => {
+    const isOwnSchoolDisable = status === SchoolsConstants.Status.Disabled && objID === _ctx.tenantID;
+    if (!isOwnSchoolDisable) {
+      return null;
+    }
+    if (!password) {
+      const msg = 'The current password is required to disable the own school';
+      return { status: 400, error: { message: msg, error: new Error(msg) } };
+    }
+    const rCheck = await UsersAuthRest.checkPassword({ password }, _ctx);
+    return rCheck.error ? rCheck : null;
+  },
 
   /**
    * the portal school keeps its name (its name is not part of a change)
@@ -521,6 +560,10 @@ const Public = {
     }
     patchInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
+    // the current password is not part of the change: only checked
+    const { password, ...schoolPatch } = patchInfo;
+    patchInfo = schoolPatch;
+
     // prevent changing the portal school status
     if (
       Private.isPortalSchool(objID) &&
@@ -532,6 +575,12 @@ const Public = {
     }
     if (Private.isPortalSchool(objID) && patchInfo.set?.name !== undefined) {
       return Private.errorPortalRename();
+    }
+
+    // the disable of the own school: the current password
+    const rDisable = await Private.checkDisableOwnSchool(objID, patchInfo.set?.status, password, _ctx);
+    if (rDisable) {
+      return rDisable;
     }
 
     // { serviceName, collection, references, notifications.projection }

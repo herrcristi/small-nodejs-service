@@ -100,6 +100,22 @@ const Public = {
   },
 
   /**
+   * check the current password of the user of the request (_ctx.username): an internal call (the disable of the own
+   * school); a wrong password answers 409
+   * objInfo: { password }
+   */
+  checkPassword: async (objInfo, _ctx) => {
+    const config = {
+      serviceName: UsersAuthConstants.ServiceNameInternal,
+      method: 'POST',
+      path: '/check-password',
+      body: objInfo,
+      localCall: { fn: 'checkPassword', params: { objInfo } },
+    };
+    return await RestCommsUtils.call(config, _ctx);
+  },
+
+  /**
    * delete the account of the login user
    * objInfo: { password } its current password
    */

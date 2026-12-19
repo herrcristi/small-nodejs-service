@@ -179,7 +179,7 @@ describe('Schools Service', function () {
     let putReq = {};
     let res = SchoolsService.Validators.Put.validate(putReq);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
-    chai.expect(res.error.details[0].message).to.include('"value" must have at least 1 key');
+    chai.expect(res.error.details[0].message).to.include('"value" must contain at least one of');
 
     // other params
     putReq = {
@@ -199,7 +199,7 @@ describe('Schools Service', function () {
     let patchReq = {};
     let res = SchoolsService.Validators.Patch.validate(patchReq);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
-    chai.expect(res.error.details[0].message).to.include('"value" must have at least 1 key');
+    chai.expect(res.error.details[0].message).to.include('"value" must contain at least one of');
 
     // other params
     patchReq = {

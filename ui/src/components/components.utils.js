@@ -161,6 +161,8 @@ const Utils = {
   /**
    * the text of a failed request, for people
    * - a refused request (400): the reason the server gives (detail), after the text of the status
+   * - a conflict (409): only the reason, which says what does not match ('The current password is not correct', 'The
+   *   email is already used'): the text of the status would not fit every conflict
    * - other statuses: a text for the status, in the language of the UI (the server sends only a generic message for
    *   them, so it does not tell if an account exists, and never the cause of a server error)
    * - no answer: the server can not be reached; an error that is not of a request: its message
@@ -181,10 +183,10 @@ const Utils = {
     }
     const statusText = t(`error.status.${status}`);
 
-    // the reason of a refused request
+    // the reason of a refused request (of a conflict: only the reason)
     const detail = response.data?.detail;
     if (typeof detail === 'string' && detail) {
-      return `${statusText}: ${detail}`;
+      return status === 409 ? detail : `${statusText}: ${detail}`;
     }
     return statusText;
   },

@@ -204,6 +204,28 @@ describe('Users Auth Rest', function () {
   }).timeout(10000);
 
   /**
+   * rest check password: an internal call, the password in its body
+   */
+  it('should check the password via rest', async () => {
+    // stub
+    const stub = sinon.stub(RestCommsUtils, 'call').resolves({ status: 200, value: true });
+
+    // call
+    const res = await UsersAuthRest.checkPassword({ password: 'Passw0rd!' }, _ctx);
+
+    // check: the internal route, the password as the body (and the param of the local call)
+    chai.expect(res).to.deep.equal({ status: 200, value: true });
+    const [config] = stub.firstCall.args;
+    chai
+      .expect(config)
+      .to.deep.include({ serviceName: 'users-auth-internal', method: 'POST', path: '/check-password' });
+    chai.expect(config.body).to.deep.equal({ password: 'Passw0rd!' });
+    chai
+      .expect(config.localCall)
+      .to.deep.equal({ fn: 'checkPassword', params: { objInfo: { password: 'Passw0rd!' } } });
+  }).timeout(10000);
+
+  /**
    * rest delete
    */
   it('should delete a call via rest', async () => {

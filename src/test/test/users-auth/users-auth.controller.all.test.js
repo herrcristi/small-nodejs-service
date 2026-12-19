@@ -520,6 +520,42 @@ describe('Users Auth Controller', function () {
   }).timeout(10000);
 
   /**
+   * the check of the current password (an internal route: a call of the schools with the user of its request): the
+   * answer of the service, its failure, an exception
+   */
+  it('should check the password of the user of a call', async () => {
+    // stub: a call of another service
+    const stubRest = sinon.stub(RestCommunicationsUtils, 'restValidation').returns({ status: 200, value: {} });
+    const stubService = sinon.stub(UsersAuthService, 'checkPassword').resolves({ status: 200, value: true });
+    const check = () =>
+      supertest(TestConstants.WebServer)
+        .post(`${UsersAuthConstants.ApiPathInternal}/check-password`)
+        .set('Origin', TestConstants.WebServer)
+        .send({ password: 'Passw0rd!' });
+
+    // call
+    let res = await check();
+
+    // check: the password to the service
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.body).to.equal(true);
+    chai.expect(stubRest.callCount).to.equal(1);
+    chai.expect(stubService.firstCall.args[0]).to.deep.equal({ password: 'Passw0rd!' });
+
+    // case: a wrong password
+    const msg = 'The current password is not correct';
+    stubService.resolves({ status: 409, error: { message: msg, error: new Error(msg) } });
+    res = await check();
+    chai.expect(res.status).to.equal(409);
+    chai.expect(res.body.detail).to.equal(msg);
+
+    // case: an exception
+    stubService.rejects(new Error('Test error message'));
+    res = await check();
+    chai.expect(res.status).to.equal(500);
+  }).timeout(10000);
+
+  /**
    * s2s + token validate with success with cookie
    */
   it('should s2s+token validate with success with cookie', async () => {

@@ -315,7 +315,7 @@
     @confirm="doDelete"
     @cancel="cancelDelete"
     title-key="delete"
-    message-key="delete_confirm"
+    :message-key="deleteMessageKey"
     ok-key="delete"
     cancel-key="cancel"
     :args="{}"
@@ -356,6 +356,9 @@ const props = defineProps({
   selectReturnObject: { type: [Boolean], default: false }, // default is to return ids since not all objects can be retreived on edit
 
   apiFn: { type: Object, default: {} }, // getAll, getAllParams, delete
+
+  // the message of the confirmation of a delete (a stronger warning when it deletes more than the row: a school)
+  deleteMessageKey: { type: String, default: 'delete_confirm' },
 
   // the call of the parent started from this table (ComponentsUtils.useSingleCall: an add, itemID null, or the edit of
   // a row): while it is in progress the add and edit buttons are disabled, and the one that started it shows a spinner

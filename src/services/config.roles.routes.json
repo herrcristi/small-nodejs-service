@@ -42,6 +42,7 @@
       },
       "schools": {
         "GET": ["/api/v1/schools", "/api/v1/schools/:id"],
+        "DELETE": ["/api/v1/schools/:id"],
         "PUT": ["/api/v1/schools/:id"],
         "PATCH": ["/api/v1/schools/:id"]
       }
@@ -59,7 +60,6 @@
     "admin": {
       "schools": {
         "GET": ["/api/v1/schools/:id", "/api/v1/schools/:id/settings"],
-        "DELETE": ["/api/v1/schools/:id"],
         "PUT": ["/api/v1/schools/:id", "/api/v1/schools/:id/settings"],
         "PATCH": ["/api/v1/schools/:id"]
       },

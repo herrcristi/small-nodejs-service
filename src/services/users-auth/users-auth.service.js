@@ -87,8 +87,9 @@ const Validators = {
     type: Joi.string().valid(UsersAuthConstants.Type),
   }),
 
-  // the current password of the user: the delete of its account can not be undone (no body is refused too)
-  Delete: Joi.object()
+  // the current password of the user (the delete of its account, the disable of its own school: they can not be undone
+  // by the user; no body is refused too)
+  CheckPassword: Joi.object()
     .keys({
       password: CurrentPassword.required(),
     })
@@ -186,6 +187,12 @@ const Private = {
   Issuer: UsersAuthConstants.ServiceName,
 
   ReadMethods: ['GET', 'HEAD'], // the requests that do not change data (the others are authorized on the primary)
+
+  // the reason of a wrong current password (the change of the password or the email, the delete of the account, the
+  // disable of the own school): it is answered 409 (the password does not match the current one), not 401 as the
+  // provider checks it (a login), because the session is valid: a 401 sends the UI to the login page; not 400 either,
+  // the request is well formed
+  WrongCurrentPassword: 'The current password is not correct',
 
   // the routes of a user that has not accepted the current agreements (config.roles.routes.json): accept them, read the
   // current user, log out, delete its account
@@ -1052,27 +1059,15 @@ const Public = {
    * or are deleted, by the setting of each school
    */
   delete: async (objInfo, _ctx) => {
-    // validate
-    const v = Validators.Delete.validate(objInfo);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
+    // the current password: a session alone is not enough (a session left open on another computer), a wrong password
+    // deletes nothing (409, the session goes on)
+    const rCheck = await Public.checkPassword(objInfo, _ctx);
+    if (rCheck.error) {
+      return rCheck;
     }
-    objInfo = v.value; // the validated value: no unknown keys
 
     // config: { serviceName }
     const config = await Private.getConfig(_ctx);
-
-    // the current password, checked by the provider as a login: a session alone is not enough (a session left open on
-    // another computer), a wrong password deletes nothing (401)
-    const ProvidersLogin = {
-      firebase: UsersAuthServiceFirebase.login,
-      local: UsersAuthServiceLocal.login,
-    };
-    const login = { username: _ctx.username, password: objInfo.password };
-    const rLogin = await ProvidersLogin[Private.UsersAuthProviderType](config, login, _ctx);
-    if (rLogin.error) {
-      return rLogin;
-    }
 
     // the user first: from now the user can not log in (a user that does not exist is refused), even if the next steps
     // fail
@@ -1105,6 +1100,48 @@ const Public = {
   },
 
   /**
+   * check the current password of the login user (_ctx.username) with the provider, as a login: an action that the user
+   * can not undo asks for it (the delete of its account, the disable of its own school by the schools service: an
+   * internal call, with the user of the request in the service token)
+   * objInfo: { password }
+   * example: { password: 'Passw0rd!' } of jane -> { status: 200, value: true }
+   *          a wrong password -> { status: 409, error: 'The current password is not correct' } (not 401: the session is
+   *          valid, a 401 sends the UI to the login page)
+   * returns { status, value } or { status, error }
+   */
+  checkPassword: async (objInfo, _ctx) => {
+    // validate
+    const v = Validators.CheckPassword.validate(objInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
+    }
+    objInfo = v.value; // the validated value: no unknown keys
+
+    // only for a user (a call of another service carries the user of its request)
+    if (!_ctx.username) {
+      const msg = 'No user to check the password of';
+      return { status: 401, error: { message: msg, error: new Error(msg) } };
+    }
+
+    // the provider checks it as a login
+    const config = await Private.getConfig(_ctx);
+    const ProvidersLogin = {
+      firebase: UsersAuthServiceFirebase.login,
+      local: UsersAuthServiceLocal.login,
+    };
+    const login = { username: _ctx.username, password: objInfo.password };
+    const rLogin = await ProvidersLogin[Private.UsersAuthProviderType](config, login, _ctx);
+    if (rLogin.status === 401) {
+      const msg = Private.WrongCurrentPassword;
+      return { status: 409, error: { message: msg, error: new Error(msg) } };
+    }
+    if (rLogin.error) {
+      return rLogin;
+    }
+    return { status: 200, value: true };
+  },
+
+  /**
    * put (only password)
    * objInfo: { oldPassword, newPassword }
    * only login user can change password (not even portal admin) for security reason (need old password)
@@ -1126,6 +1163,11 @@ const Public = {
       local: UsersAuthServiceLocal.putPassword,
     };
     let r = await Providers[Private.UsersAuthProviderType](config, _ctx.username, objInfo, _ctx);
+    // a wrong current password (oldPassword): 409 with the reason, the session goes on
+    if (r.status === 401) {
+      const msg = Private.WrongCurrentPassword;
+      return { status: 409, error: { message: msg, error: new Error(msg) } };
+    }
     if (r.error) {
       return r;
     }
@@ -1176,6 +1218,11 @@ const Public = {
       local: UsersAuthServiceLocal.putID,
     };
     let r = await Providers[Private.UsersAuthProviderType](config, _ctx.username, objInfo, _ctx);
+    // a wrong current password: 409 with the reason, the session goes on
+    if (r.status === 401) {
+      const msg = Private.WrongCurrentPassword;
+      return { status: 409, error: { message: msg, error: new Error(msg) } };
+    }
     if (r.error) {
       return r;
     }

@@ -14,6 +14,7 @@ const ReferencesUtils = require('../../core/utils/base-service.references.utils.
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
 const EventsRest = require('../rest/events.rest.js');
+const SchoolsRest = require('../rest/schools.rest.js');
 const ClassesRest = require('../rest/classes.rest.js');
 const LocationsRest = require('../rest/locations.rest.js');
 const StudentsRest = require('../rest/students.rest.js');
@@ -564,6 +565,31 @@ const Private = {
 
     return failure || { status: 200, value: [...changedSchedulesIDs] };
   },
+
+  /**
+   * schools notification: a school that was deleted (only a portal admin deletes one) loses its schedules: the collection
+   * of the school is dropped, its traces too; the other changes of a school change nothing here
+   * example: { serviceName: 'schools', removed: [{ id: 'school1' }] } -> the collection schedules_school1 is dropped
+   * a failure is logged and the next schools are still done; the first failure is returned at the end
+   * returns { status, value: true when a collection was dropped } or { status, error }
+   */
+  onSchoolsNotification: async (notification, _ctx) => {
+    let dropped = false;
+    let failure = null; // the first failure (the next schools are still done)
+    for (const school of notification[NotificationsUtils.Constants.Notification.Removed] || []) {
+      console.log(`\n${SchedulesConstants.ServiceName}: drop the schedules of the deleted school ${school.id}`);
+      const r = await SchedulesDatabase.drop({ ..._ctx, tenantID: school.id });
+      if (r.error) {
+        console.log(
+          `\n${SchedulesConstants.ServiceName}: failed to drop the schedules of ${school.id}: ${r.error.message}`
+        );
+        failure ??= r;
+        continue;
+      }
+      dropped ||= r.value;
+    }
+    return failure || { status: 200, value: dropped };
+  },
 };
 
 const Public = {
@@ -919,6 +945,8 @@ const Public = {
     notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     switch (notification.serviceName) {
+      case SchoolsRest.Constants.ServiceName:
+        return await Private.onSchoolsNotification(notification, _ctx);
       case ClassesRest.Constants.ServiceName:
         return await Private.onClassesNotification(notification, _ctx);
       case LocationsRest.Constants.ServiceName:
