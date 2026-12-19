@@ -46,9 +46,21 @@
 
       <!--
           disable the school: all its members, this admin too, can not use it anymore; only a portal admin makes it
-          active again (the admin asks for it). Confirmed with the current password
+          active again (the admin asks for it). Shown on demand, here (no accidental disable, as the delete of the
+          account in the profile), and confirmed with the current password
       -->
       <v-row>
+        <v-col cols="12" md="8">
+          <ShowDelete
+            v-model="showDisable"
+            showKey="school.disable.show"
+            hideKey="school.disable.hide"
+            icon="mdi-cancel"
+            offIcon="mdi-close"
+          />
+        </v-col>
+      </v-row>
+      <v-row v-if="showDisable">
         <v-col cols="12" md="8">
           <v-card variant="outlined" color="error">
             <v-card-title>{{ t('school.disable') }}</v-card-title>
@@ -172,6 +184,7 @@ import Api from '../api/api.js';
 import ActionIcon from './base.action.icon.vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
 import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
+import ShowDelete from './base.show.delete.vue';
 import ComponentsUtils from './components.utils.js';
 import { useAppStore } from '../stores/stores.js';
 import { useRouter } from 'vue-router';
@@ -193,6 +206,7 @@ const confirmDelete = ref(false);
 const saveCall = ComponentsUtils.useSingleCall(); // one save at a time
 const disableCall = ComponentsUtils.useSingleCall(); // the disable of the school, one at a time
 const confirmDisable = ref(false); // its confirmation, with the current password
+const showDisable = ref(false); // the disable of the school is hidden until the admin asks for it (ShowDelete)
 
 const snackbar = ref(false);
 const snackbarText = ref('');

@@ -269,7 +269,7 @@ Each school chooses on its **Settings** page (`GET|PUT /schools/:id/settings`, i
 
 **Emails.** An email of the same kind (an invitation, a setup link, a reset link) is sent to a person at most once a minute: a repeated click or a flood of the public form sends nothing more, and the link sent first stays the valid one. The emails are sent without waiting for the mail server; a failed delivery is logged, and inviting again later sends it again.
 
-**No accidental delete.** In the UI the delete buttons of a list are hidden until its "Show delete" icon is chosen (in the header of the actions column, or next to the "+" of an inner list), and the profile shows "Delete my account" only after "Show delete", below the profile; every delete is then confirmed.
+**No accidental delete.** In the UI the delete buttons of a list are hidden until its "Show delete" icon is chosen (in the header of the actions column, or next to the "+" of an inner list), the profile shows "Delete my account" only after "Show delete", below the profile, and the Settings page shows "Disable the school" only after "Show disable"; every delete (and the disable) is then confirmed.
 
 ## Security model
 
@@ -927,7 +927,7 @@ There are two kinds of schools. They are listed separately in the API and in the
 
 **There is no school-specific "invite admin" route.** Every invitation uses the same `POST /users-auth/invite` flow, and the school comes from the selected tenant. A new user receives the signup and password setup email. An existing user receives the invite email: it gets the role at once, without an accept step (decided), and the email tells it which school added it. An invitation (and a signup) has a language (`language`: `en` or `ro`); without it, the language of the person who invites (the language of the UI, sent in `x-lang`). The email is in that language, and a new user gets it as the language of its profile.
 
-A new school starts as `pending` and becomes `active` when its first admin logs in. A school can be disabled, and a disabled school is no longer offered in the tenant selector. Its admin disables it from the Settings page, after a warning and with its current password (`PATCH /schools/:id` with `{ "set": { "status": "disabled" }, "password" }`; none answers `400`, a wrong one `409`), and can not undo it: a portal admin makes it active again when the admin asks. Only a portal admin deletes a school (the Schools page, after a warning). The Portal School cannot be deleted or disabled.
+A new school starts as `pending` and becomes `active` when its first admin logs in. A school can be disabled, and a disabled school is no longer offered in the tenant selector. Its admin disables it from the Settings page (shown with "Show disable"), after a warning and with its current password (`PATCH /schools/:id` with `{ "set": { "status": "disabled" }, "password" }`; none answers `400`, a wrong one `409`), and can not undo it: a portal admin makes it active again when the admin asks. Only a portal admin deletes a school (the Schools page, after a warning). The Portal School cannot be deleted or disabled.
 
 ```js
 // managed schools

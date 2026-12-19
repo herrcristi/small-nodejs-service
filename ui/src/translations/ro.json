@@ -170,6 +170,8 @@
   "school.disable.confirm": "Școala va fi dezactivată: toți membrii ei, inclusiv dumneavoastră, pierd accesul până când un administrator al portalului o activează din nou. Introduceți parola curentă pentru a o dezactiva.",
   "school.disable.description": "Nimeni nu mai poate folosi școala, nici dumneavoastră: membrii ei nu o mai pot deschide, iar datele ei sunt păstrate. Doar un administrator al portalului o poate activa din nou, la cererea dumneavoastră.",
   "school.disable.error": "Eroare la dezactivarea școlii",
+  "school.disable.hide": "Ascunde dezactivarea",
+  "school.disable.show": "Arată dezactivarea",
   "schools": "Scoală",
   "schools.add": "Adaugă Scoală",
   "schools.admins.invite": "Invită administrator de școală",
