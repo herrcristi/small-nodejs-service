@@ -9,6 +9,7 @@ const UsersAuthConstants = require('../../../services/users-auth/users-auth.cons
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
+const CommonUtils = require('../../../core/utils/common.utils.js');
 
 describe('Users Auth Controller', function () {
   before(async function () {});
@@ -65,7 +66,7 @@ describe('Users Auth Controller', function () {
     const testUser = _.cloneDeep(TestConstants.UsersAuth)[0];
     sinon.stub(UsersAuthService, 'login').returns({ status: 200, value: { ...testUser }, token: 'TOKEN' });
     sinon.stub(UsersAuthService, 'logout').returns({ status: 200, value: true });
-    const previous = { env: process.env.NODE_ENV, sameSite: process.env.SMALL_API_COOKIE_SAMESITE };
+    const previous = { debug: CommonUtils.isDebug(), sameSite: process.env.SMALL_API_COOKIE_SAMESITE };
     const login = () =>
       supertest(TestConstants.WebServer)
         .post(`${UsersAuthConstants.ApiPath}/login`)
@@ -81,13 +82,13 @@ describe('Users Auth Controller', function () {
       chai.expect(cookie).to.not.include('Secure');
 
       // production: Secure
-      process.env.NODE_ENV = 'production';
+      CommonUtils.setDebug(false);
       res = await login();
       cookie = res.headers['set-cookie'][0];
       chai.expect(cookie).to.include('Secure').and.include('SameSite=Lax');
 
       // UI on another site: SameSite=None (always Secure)
-      process.env.NODE_ENV = previous.env;
+      CommonUtils.setDebug(previous.debug);
       process.env.SMALL_API_COOKIE_SAMESITE = 'none';
       res = await login();
       cookie = res.headers['set-cookie'][0];
@@ -101,7 +102,7 @@ describe('Users Auth Controller', function () {
       chai.expect(cookie).to.include('SameSite=None').and.include('Secure').and.include('HttpOnly');
       chai.expect(new Date(cookie.match(/Expires=([^;]+)/)[1]).getTime()).to.be.below(Date.now());
     } finally {
-      process.env.NODE_ENV = previous.env;
+      CommonUtils.setDebug(previous.debug);
       if (previous.sameSite === undefined) {
         delete process.env.SMALL_API_COOKIE_SAMESITE;
       } else {
@@ -519,6 +520,42 @@ describe('Users Auth Controller', function () {
   }).timeout(10000);
 
   /**
+   * the check of the current password (an internal route: a call of the schools with the user of its request): the
+   * answer of the service, its failure, an exception
+   */
+  it('should check the password of the user of a call', async () => {
+    // stub: a call of another service
+    const stubRest = sinon.stub(RestCommunicationsUtils, 'restValidation').returns({ status: 200, value: {} });
+    const stubService = sinon.stub(UsersAuthService, 'checkPassword').resolves({ status: 200, value: true });
+    const check = () =>
+      supertest(TestConstants.WebServer)
+        .post(`${UsersAuthConstants.ApiPathInternal}/check-password`)
+        .set('Origin', TestConstants.WebServer)
+        .send({ password: 'Passw0rd!' });
+
+    // call
+    let res = await check();
+
+    // check: the password to the service
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.body).to.equal(true);
+    chai.expect(stubRest.callCount).to.equal(1);
+    chai.expect(stubService.firstCall.args[0]).to.deep.equal({ password: 'Passw0rd!' });
+
+    // case: a wrong password
+    const msg = 'The current password is not correct';
+    stubService.resolves({ status: 409, error: { message: msg, error: new Error(msg) } });
+    res = await check();
+    chai.expect(res.status).to.equal(409);
+    chai.expect(res.body.detail).to.equal(msg);
+
+    // case: an exception
+    stubService.rejects(new Error('Test error message'));
+    res = await check();
+    chai.expect(res.status).to.equal(500);
+  }).timeout(10000);
+
+  /**
    * s2s + token validate with success with cookie
    */
   it('should s2s+token validate with success with cookie', async () => {
@@ -898,15 +935,18 @@ describe('Users Auth Controller', function () {
       };
     });
 
-    // call
+    // call: with the current password
+    const deleteReq = { password: testUser._test_data.origPassword };
     let res = await supertest(TestConstants.WebServer)
       .delete(`${UsersAuthConstants.ApiPath}`)
-      .set('Origin', TestConstants.WebServer);
+      .set('Origin', TestConstants.WebServer)
+      .send(deleteReq);
     console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
 
-    // check
+    // check: the service has the current password
     chai.expect(res.status).to.equal(200);
     chai.expect(stubService.callCount).to.equal(1);
+    chai.expect(stubService.firstCall.args[0]).to.deep.equal(deleteReq);
     chai.expect(res.body).to.deep.equal({
       ...testUser,
     });
@@ -925,15 +965,16 @@ describe('Users Auth Controller', function () {
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error') } };
     });
 
-    // call
+    // call: no body
     let res = await supertest(TestConstants.WebServer)
       .delete(`${UsersAuthConstants.ApiPath}`)
       .set('Origin', TestConstants.WebServer);
     console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
 
-    // check
+    // check: the service has an empty object (its validation refuses it)
     chai.expect(res.status).to.equal(400);
     chai.expect(stubService.callCount).to.equal(1);
+    chai.expect(stubService.firstCall.args[0]).to.deep.equal({});
     chai.expect(res.body.error).to.include('Test error message');
   }).timeout(10000);
 

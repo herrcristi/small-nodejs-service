@@ -3,6 +3,7 @@ const chai = require('chai');
 const supertest = require('supertest');
 
 const EmailsUtils = require('../../../core/utils/emails.utils.js');
+const DBMgr = require('../../../core/utils/database-manager.utils.js');
 
 const TestConstants = require('../../test-constants.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
@@ -425,8 +426,16 @@ describe('Users Auth Functional', function () {
       .expect((await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body })).status)
       .to.equal(200);
 
-    // call: the member deletes its account
-    const rDelete = await api('delete', AuthPath, { cookie: memberCookie });
+    // case: the delete asks for the current password: none (400) or a wrong one (409) deletes nothing, the session goes on
+    chai.expect((await api('delete', AuthPath, { cookie: memberCookie })).status).to.equal(400);
+    const wrong = { password: 'Wrong#Pass99' };
+    const rWrong = await api('delete', AuthPath, { cookie: memberCookie, body: wrong });
+    chai.expect(rWrong.status).to.equal(409);
+    chai.expect(rWrong.body.detail).to.equal('The current password is not correct');
+    chai.expect((await api('get', `${AuthPath}/me`, { cookie: memberCookie })).status).to.equal(200);
+
+    // call: the member deletes its account, with its current password
+    const rDelete = await api('delete', AuthPath, { cookie: memberCookie, body: { password: Password } });
     chai.expect(rDelete.status).to.equal(200);
 
     // check: the session is ended, the login is refused, the records are traces marked deleted
@@ -474,7 +483,8 @@ describe('Users Auth Functional', function () {
     const memberCookie = await joinSchool(adminCookie, schoolID, studentEmail, 'student');
     const professorBody = { email: studentEmail, school: { role: 'professor' } };
     await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body: professorBody });
-    chai.expect((await api('delete', AuthPath, { cookie: memberCookie })).status).to.equal(200);
+    const rDeleteMember = await api('delete', AuthPath, { cookie: memberCookie, body: { password: Password } });
+    chai.expect(rDeleteMember.status).to.equal(200);
 
     // call: it signs up another school as its first admin (a new user, active), then its first school invites it again
     const signup = { email: studentEmail, school: { name: 'South High School', description: 'South campus' } };
@@ -498,7 +508,8 @@ describe('Users Auth Functional', function () {
 
     // call: another deleted account (its student trace) invited again, that never logs in: its invitation expires
     const otherCookie = await joinSchool(adminCookie, schoolID, otherStudentEmail, 'student');
-    chai.expect((await api('delete', AuthPath, { cookie: otherCookie })).status).to.equal(200);
+    const rDeleteOther = await api('delete', AuthPath, { cookie: otherCookie, body: { password: Password } });
+    chai.expect(rDeleteOther.status).to.equal(200);
     const otherAgain = { email: otherStudentEmail, school: { role: 'student' } };
     await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body: otherAgain });
     await users.updateOne({ email: otherStudentEmail }, { $set: { createdTimestamp: '2026-01-01T10:00:00.000Z' } });
@@ -627,8 +638,10 @@ describe('Users Auth Functional', function () {
       userID: 'cleanup pending',
       username: 'cleanup pending',
     };
+    // the expired school, with its first admin (invited only to it, it never logged in): nothing is left for the users
     chai.expect((await SchoolsService.deleteExpiredPending(cleanupCtx)).value.length).to.equal(1);
-    chai.expect((await UsersService.deleteExpiredPending(cleanupCtx)).value.length).to.equal(1);
+    chai.expect(await (await UsersDatabase.collection(_ctx)).findOne({ email: schoolAdminEmail })).to.equal(null);
+    chai.expect((await UsersService.deleteExpiredPending(cleanupCtx)).value.length).to.equal(0);
 
     // check: the expired school and the expired user are in the events of the portal school, by the cleanup user
     const removedFilter = { messageID: { $in: ['schools.expire', 'users.delete'] } };
@@ -705,5 +718,72 @@ describe('Users Auth Functional', function () {
 
     // check: the next start does nothing (an active portal admin)
     chai.expect(await UsersAuthSetupService.init()).to.equal(false);
+  }).timeout(30000);
+
+  /**
+   * only a portal admin deletes a school, with everything of it: the collections of the school, the users invited only
+   * to it that never logged in (with their login); its members keep their accounts, without the school
+   */
+  it('should let only a portal admin delete a school, with all its data', async () => {
+    // a school, its admin, a student who logged in, a class, a student invited who never logged in
+    const portalCookie = await startPortal();
+    const { schoolID, adminCookie } = await startSchool(portalCookie);
+    const admin = { cookie: adminCookie, tenant: schoolID };
+    const memberCookie = await joinSchool(adminCookie, schoolID, studentEmail, 'student');
+    const rClass = await api('post', ClassesConstants.ApiPath, { ...admin, body: { name: 'Mathematics 1A' } });
+    chai.expect(rClass.status).to.equal(201);
+    const pending = { email: otherStudentEmail, school: { role: 'student' } };
+    chai.expect((await api('post', `${AuthPath}/invite`, { ...admin, body: pending })).status).to.equal(200);
+    const path = `${SchoolsConstants.ApiPath}/${schoolID}`;
+
+    // case: its admin can not delete it
+    chai.expect((await api('delete', path, admin)).status).to.equal(403);
+
+    // call: the portal admin deletes it
+    const rDelete = await api('delete', path, { cookie: portalCookie, tenant: portalID() });
+    chai.expect(rDelete.status).to.equal(200);
+
+    // check: no collection of the school is left (its students, admins, classes, events, ...)
+    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
+    const names = (await db.listCollections({}, { nameOnly: true }).toArray()).map((item) => item.name);
+    chai.expect(names.filter((name) => name.endsWith(`_${schoolID}`))).to.deep.equal([]);
+
+    // check: the user invited only to it is removed with its login; the student keeps its account, without the school
+    chai.expect(await (await UsersDatabase.collection(_ctx)).findOne({ email: otherStudentEmail })).to.equal(null);
+    chai.expect(await (await UsersAuthDatabase.collection(_ctx)).findOne({ id: otherStudentEmail })).to.equal(null);
+    const rMe = await api('get', `${AuthPath}/me`, { cookie: memberCookie });
+    chai.expect(rMe.status).to.equal(200);
+    chai.expect(rMe.body.schools).to.deep.equal([]);
+  }).timeout(30000);
+
+  /**
+   * a school admin disables its own school only with its current password (it can not undo it); a portal admin makes
+   * it active again
+   */
+  it('should let a school admin disable its own school only with its current password', async () => {
+    const portalCookie = await startPortal();
+    const { schoolID, adminCookie } = await startSchool(portalCookie);
+    const admin = { cookie: adminCookie, tenant: schoolID };
+    const path = `${SchoolsConstants.ApiPath}/${schoolID}`;
+    const disable = { set: { status: 'disabled' } };
+
+    // case: no password (400), a wrong one (409): the school stays active, the session goes on
+    chai.expect((await api('patch', path, { ...admin, body: disable })).status).to.equal(400);
+    const rWrong = await api('patch', path, { ...admin, body: { ...disable, password: 'Wrong#Pass99' } });
+    chai.expect(rWrong.status).to.equal(409);
+    chai.expect(rWrong.body.detail).to.equal('The current password is not correct');
+    chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(200);
+
+    // call: with its password
+    const rDisable = await api('patch', path, { ...admin, body: { ...disable, password: Password } });
+    chai.expect(rDisable.status).to.equal(200);
+
+    // check: the school refuses its members, its admin too
+    chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(401);
+
+    // call: the portal admin makes it active again (the admin asks for it)
+    const rActive = await api('put', path, { cookie: portalCookie, tenant: portalID(), body: { status: 'active' } });
+    chai.expect(rActive.status).to.equal(200);
+    chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(200);
   }).timeout(30000);
 });

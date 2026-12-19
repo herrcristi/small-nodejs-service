@@ -6,6 +6,11 @@ const _ = require('lodash');
 
 const ValidationUtils = require('./validation.utils.js');
 
+const Private = {
+  // the debug mode: set by the application at its start (setDebug), off until then
+  Debug: false,
+};
+
 const Public = {
   /**
    * sleep
@@ -30,10 +35,19 @@ const Public = {
   },
 
   /**
-   * is debug
+   * debug mode, only on a development machine: no rate limits, no https, the details of the errors in the answers, the
+   * example secrets accepted; the application sets it at its start (setDebug), it is off otherwise (NODE_ENV does not
+   * turn it on)
    */
   isDebug: () => {
-    return ['dev', 'test', 'development'].includes(process.env.NODE_ENV);
+    return Private.Debug;
+  },
+
+  /**
+   * set the debug mode (the application, from its settings, at its start): true turns it on, any other value off
+   */
+  setDebug: (debug) => {
+    Private.Debug = debug === true;
   },
 
   /**

@@ -15,7 +15,6 @@ const router = express.Router();
 router.route(`${AdminsConstants.ApiPath}`).get(AdminsController.getAll);
 router.route(`${AdminsConstants.ApiPath}/:id`).get(AdminsController.getOne);
 
-router.route(`${AdminsConstants.ApiPath}`).post(AdminsController.post);
 router.route(`${AdminsConstants.ApiPath}/:id`).delete(AdminsController.delete);
 router.route(`${AdminsConstants.ApiPath}/:id`).put(AdminsController.put);
 router.route(`${AdminsConstants.ApiPath}/:id`).patch(AdminsController.patch);

@@ -53,6 +53,8 @@ router.route(`${UsersAuthConstants.ApiPath}`).delete(UsersAuthController.delete)
 router.route(`${UsersAuthConstants.ApiPathInternal}`).post(UsersAuthController.post); // called from signup + invite user
 
 router.route(`${UsersAuthConstants.ApiPathInternal}/validate`).get(UsersAuthController.validate); // called from middleware
+// the current password of the user of the request: called by the schools (the disable of the own school)
+router.route(`${UsersAuthConstants.ApiPathInternal}/check-password`).post(UsersAuthController.checkPassword);
 
 router.route(`${UsersAuthConstants.ApiPathInternal}/notifications`).post(UsersAuthController.notification);
 

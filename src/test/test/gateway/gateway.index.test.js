@@ -5,6 +5,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const TestConstants = require('../../test-constants.js');
+const CommonUtils = require('../../../core/utils/common.utils.js');
 const ConfigServices = require('../../../services/config.services.js');
 const Gateway = require('../../../gateway/gateway.js');
 const GatewayIndex = require('../../../gateway/index.js');
@@ -57,12 +58,19 @@ describe('Gateway Index', function () {
     chai.expect(await GatewayIndex.start('clusterz')).to.equal(undefined);
     chai.expect(await GatewayIndex.start('alllocal')).to.equal(undefined);
 
+    // call: production without the proxies in front of it (the processes know https from the gateway)
+    const previousDebug = process.env.SMALL_API_DEBUG;
+    delete process.env.SMALL_API_DEBUG;
+    chai.expect(await GatewayIndex.start('clusters')).to.equal(undefined);
+    process.env.SMALL_API_DEBUG = previousDebug;
+    CommonUtils.setDebug(true);
+
     // call: no port
     delete process.env.SMALL_API_PORT;
     chai.expect(await GatewayIndex.start('clusters')).to.equal(undefined);
 
     // check
-    chai.expect(stubExit.args).to.deep.equal([[1], [1], [1]]);
+    chai.expect(stubExit.args).to.deep.equal([[1], [1], [1], [1]]);
     chai.expect(stubInit.callCount).to.equal(0);
   }).timeout(10000);
 
@@ -72,7 +80,7 @@ describe('Gateway Index', function () {
   it('should start with the mode of its arguments when it is run', async () => {
     // call: node gateway alllocal, in src
     const src = path.resolve(__dirname, '../../..');
-    const env = { PATH: process.env.PATH, SMALL_API_PORT: '8096' };
+    const env = { PATH: process.env.PATH, SMALL_API_PORT: '8096', SMALL_API_TRUST_PROXY: 'loopback' };
     const child = spawn(process.execPath, ['gateway', 'alllocal'], { cwd: src, env });
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
@@ -89,7 +97,7 @@ describe('Gateway Index', function () {
   it('should stop on SIGTERM when it is run', async () => {
     // call: node gateway clusters, until it listens
     const src = path.resolve(__dirname, '../../..');
-    const env = { PATH: process.env.PATH, SMALL_API_PORT: '8097' };
+    const env = { PATH: process.env.PATH, SMALL_API_PORT: '8097', SMALL_API_TRUST_PROXY: 'loopback' }; // production
     const child = spawn(process.execPath, ['gateway', 'clusters'], { cwd: src, env });
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));

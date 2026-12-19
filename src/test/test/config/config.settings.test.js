@@ -147,6 +147,7 @@ describe('Config Settings', function () {
     // check: the origins of the UI, and the url of the api (the Origin of the calls between services)
     chai.expect(settings).to.deep.equal({
       corsOrigins: ['https://ui.testdomain.test', 'https://admin.testdomain.test', 'https://api.testdomain.test'],
+      apiUrl: 'https://api.testdomain.test',
       trustProxy: '1',
       rateLimits: { max: '500', loginMax: '4', loginAccountMax: '10', resetMax: '2' },
     });

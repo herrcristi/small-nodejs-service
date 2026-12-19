@@ -13,12 +13,28 @@ const Private = {
   JwtKeys: {},
 
   /**
-   * derive the sign and the encrypt keys of a password (HKDF, the issuer as salt)
+   * derive the sign and the encrypt keys of a password (HKDF, the issuer as salt), and the id of the sign key (kid): the
+   * start of its hash, it tells nothing of the key; a jwt names the key that signed it
+   * returns { sign, encrypt, kid: 'a1b2c3d4e5f60718' }
    */
   deriveKeys: (password, issuer) => {
-    const signKey = crypto.hkdfSync('sha512', password, issuer, 'jwt-sign', 64);
-    const encryptKey = crypto.hkdfSync('sha256', password, issuer, 'jwt-encrypt', 32);
-    return { sign: Buffer.from(signKey), encrypt: Buffer.from(encryptKey) };
+    const signKey = Buffer.from(crypto.hkdfSync('sha512', password, issuer, 'jwt-sign', 64));
+    const encryptKey = Buffer.from(crypto.hkdfSync('sha256', password, issuer, 'jwt-encrypt', 32));
+    const kid = crypto.createHash('sha256').update(signKey).digest('hex').slice(0, 16);
+    return { sign: signKey, encrypt: encryptKey, kid };
+  },
+
+  /**
+   * the sign keys that may have signed a jwt, by the key id of its header:
+   * - a known id: its key only
+   * - an id that is not known (a password removed after a rotation): none, the jwt is refused
+   * - no id (a jwt made before the ids): all the keys, the newest first
+   */
+  getSignKeys: (jwtToken, issuer) => {
+    const kid = jwt.decode(jwtToken, { complete: true })?.header?.kid;
+    const keys = [...Private.JwtKeys[issuer]].reverse();
+    const matching = kid === undefined ? keys : keys.filter((item) => item.kid === kid);
+    return matching.map((item) => item.sign);
   },
 };
 
@@ -83,15 +99,16 @@ const Public = {
   },
 
   /**
-   * get the jwt
+   * get the jwt: signed with the newest key, whose id is in its header (kid)
    */
   getJwt: (data, issuer, _ctx, expiresIn = '12h') => {
+    const key = Private.JwtKeys[issuer].at(-1);
     const jwtToken = jwt.sign(
       {
         data,
       },
-      Private.JwtKeys[issuer].at(-1).sign,
-      { algorithm: 'HS512', expiresIn, issuer }
+      key.sign,
+      { algorithm: 'HS512', expiresIn, issuer, keyid: key.kid }
     );
 
     return { status: 200, value: jwtToken };
@@ -102,7 +119,8 @@ const Public = {
    * jwtToken: { data }
    */
   validateJwt: (jwtToken, issuer, _ctx) => {
-    const keys = [...Private.JwtKeys[issuer]].reverse().map((item) => item.sign);
+    // the key of its id (kid), or all of them for a jwt without one
+    const keys = Private.getSignKeys(jwtToken, issuer);
 
     for (const key of keys) {
       try {

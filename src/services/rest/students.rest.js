@@ -38,13 +38,6 @@ const Public = {
   },
 
   /**
-   * post
-   */
-  post: async (objInfo, _ctx) => {
-    return await RestCommsUtils.post(StudentsConstants.ServiceName, objInfo, _ctx);
-  },
-
-  /**
    * delete
    */
   delete: async (objID, _ctx) => {

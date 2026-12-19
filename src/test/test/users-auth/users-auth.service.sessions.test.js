@@ -111,13 +111,15 @@ describe('Users Auth Service sessions', function () {
    * a removed account ends all its sessions and links; the failure is returned
    */
   it('should delete end all the sessions of the user', async () => {
-    // stub: the user is deleted, its login is removed, the sessions are ended
+    // stub: the right password, the user is deleted, its login is removed, the sessions are ended
+    sinon.stub(UsersLocalAuthService, 'login').resolves({ status: 200, value: { id: _ctx.username } });
     sinon.stub(UsersRest, 'delete').resolves({ status: 200, value: { id: 'user1' } });
     sinon.stub(UsersLocalAuthService, 'delete').resolves({ status: 200, value: { id: _ctx.username } });
     const stubEndAll = sinon.stub(UsersAuthSessionsService, 'endAll').resolves({ status: 200, value: 1 });
 
     // call
-    let res = await UsersAuthService.delete({ ..._ctx });
+    const deleteReq = { password: 'Passw0rd!' };
+    let res = await UsersAuthService.delete(deleteReq, { ..._ctx });
 
     // check: all the sessions of the user were ended
     chai.expect(res.status).to.equal(200);
@@ -125,7 +127,7 @@ describe('Users Auth Service sessions', function () {
 
     // the sessions can not be ended: the error
     stubEndAll.resolves(fail);
-    res = await UsersAuthService.delete({ ..._ctx });
+    res = await UsersAuthService.delete(deleteReq, { ..._ctx });
     chai.expect(res.status).to.equal(500);
   }).timeout(10000);
 

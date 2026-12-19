@@ -41,7 +41,7 @@ npx mocha --require test/hooks.js --timeout 15000 --exit test/test/schools/schoo
 
 Notes:
 
-- The tests set their own settings (`src/test/test-setup.utils.js`): the `SMALL_API_*` and `SMALL_UI_*` values exported in your shell are not used, and a test that needs another value sets it and restores it. The unit tests never connect to a database or a mail server of the machine.
+- The tests set their own settings (`src/test/test-setup.utils.js`): the `SMALL_API_*` and `SMALL_UI_*` values exported in your shell are not used, and a test that needs another value sets it and restores it. They run in debug mode (`SMALL_API_DEBUG=1`); a test of production sets `CommonUtils.setDebug(false)` (or stubs `CommonUtils.isDebug`) and sets it back, and a request test of production sends `x-forwarded-proto: https` from a proxy it trusts (`trustProxy: 'loopback'`). The unit tests never connect to a database or a mail server of the machine.
 - `npm test` prints the coverage table at the end. A new file at less than full coverage should have a reason.
 - Add `.only` to a test while debugging, and remove it before committing.
 

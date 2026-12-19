@@ -5,6 +5,7 @@ const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
 const UsersService = require('../../../services/users/users.service.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
+const EventsRest = require('../../../services/rest/events.rest.js');
 
 describe('Users Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Users' };
@@ -33,6 +34,7 @@ describe('Users Service', function () {
       .stub(DbOpsUtils, 'updateManyReferences')
       .resolves({ status: 200, value: 1, ids: ['user1'] });
     const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
+    sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] }); // no pending user of the deleted school
 
     // call
     const northSchool = { id: 'school1', name: 'North High School', status: 'disabled', modifiedCount: 3, extra: 1 };
@@ -73,6 +75,7 @@ describe('Users Service', function () {
     stubUpdateReferences.onFirstCall().resolves(fail);
     stubUpdateReferences.onSecondCall().resolves({ status: 200, value: 1, ids: ['user1'] });
     const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
+    sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] }); // no pending user of the deleted school
 
     // call: school1 and school2 changed, school3 was deleted
     const northSchool = { id: 'school1', name: 'North High School', modifiedCount: 3 };
@@ -85,6 +88,46 @@ describe('Users Service', function () {
     chai.expect(res).to.deep.equal(fail);
     chai.expect(stubUpdateReferences.secondCall.args[2].id).to.equal('school2');
     chai.expect(stubRemove.firstCall.args[2].id).to.equal('school3');
+  }).timeout(10000);
+
+  /**
+   * a deleted school: the users invited only to it that never logged in are removed (with their login: the removed
+   * notification), the others only lose the membership; a failure is logged, the next ones are still done
+   */
+  it('should remove the pending users of a deleted school', async () => {
+    // stub: jane and john were invited only to the deleted school, never logged in
+    const stubGet = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [{ id: 'jane' }, { id: 'john' }] });
+    const stubDelete = sinon.stub(DbOpsUtils, 'delete').callsFake((config, id) => ({ status: 200, value: { id } }));
+    sinon.stub(EventsRest, 'raiseEventForObject');
+    const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
+
+    // call
+    const notification = { serviceName: 'schools', removed: [{ id: 'school2', name: 'South High School' }] };
+    const res = await UsersService.notification(notification, _ctx);
+
+    // check: the pending users of only this school (read on the primary) are removed, then the memberships
+    chai.expect(res).to.deep.equal({ status: 200, value: [] });
+    const [, filter, , options] = stubGet.firstCall.args;
+    chai.expect(filter.filter).to.deep.equal({ status: 'pending', 'schools.id': 'school2', schools: { $size: 1 } });
+    chai.expect(options.readPreference).to.equal(DbOpsUtils.Constants.ReadPrimary);
+    chai.expect(stubDelete.args.map(([, id]) => id)).to.deep.equal(['jane', 'john']);
+    chai.expect(UsersRest.raiseNotification.callCount).to.equal(2); // removed: their logins are removed too
+    chai.expect(stubDelete.calledBefore(stubRemove)).to.equal(true);
+
+    // case: a user can not be removed: the next one is still removed, the memberships too, the failure at the end
+    stubDelete.resetHistory();
+    stubDelete.onFirstCall().resolves(fail);
+    stubDelete.onSecondCall().resolves({ status: 200, value: { id: 'john' } });
+    stubRemove.resetHistory();
+    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(stubDelete.callCount).to.equal(2);
+    chai.expect(stubRemove.callCount).to.equal(1);
+
+    // case: the pending users can not be read: the memberships are still removed, the failure at the end
+    stubGet.resolves(fail);
+    stubRemove.resetHistory();
+    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(stubRemove.callCount).to.equal(1);
   }).timeout(10000);
 
   /**

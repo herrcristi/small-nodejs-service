@@ -205,15 +205,18 @@ describe('Web Server Utils', function () {
       },
     ];
 
-    // call
-    const settings = { corsOrigins: [TestConstants.WebServer, `http://localhost:${port}`] };
+    // call: production behind a proxy it trusts (loopback), which tells https
+    const settings = { corsOrigins: [TestConstants.WebServer, `http://localhost:${port}`], trustProxy: 'loopback' };
     let web = await WebServer.init(port, router, middlewares, authMiddlewares, settings);
     server = web?.server;
 
     // check
     chai.expect(web.app.mountpath).to.equal('/');
 
-    let res = await supertest(`http://localhost:${port}`).get(`${path}`).set('Origin', `http://localhost:${port}`);
+    let res = await supertest(`http://localhost:${port}`)
+      .get(`${path}`)
+      .set('Origin', `http://localhost:${port}`)
+      .set('x-forwarded-proto', 'https');
     console.log(
       `\nTest returned: status=${JSON.stringify(res?.status, null, 2)}, ${JSON.stringify(res?.body, null, 2)}\n`
     );
@@ -224,6 +227,41 @@ describe('Web Server Utils', function () {
     // check: in production only the generic message, never the cause
     chai.expect(res.status).to.equal(500);
     chai.expect(res.body).to.deep.equal({ message: 'An unknown error has occured' });
+  }).timeout(10000);
+
+  /**
+   * the answers do not tell the framework: no X-Powered-By, and a route that does not exist answers 404 in JSON (not
+   * the html page of express); production, over https from a proxy it trusts
+   */
+  it('should answer a route that does not exist in JSON, without the framework', async () => {
+    const port = 8092;
+
+    // stub: production
+    sinon.stub(CommonUtils, 'isDebug').returns(false);
+
+    const router = express.Router();
+    router.route('/test/webserver').get((req, res) => res.status(200).json({ success: true }));
+
+    // call
+    const settings = { corsOrigins: [`http://localhost:${port}`], trustProxy: 'loopback' };
+    const web = await WebServer.init(port, router, null, null, settings);
+    server = web?.server;
+    const get = (path) =>
+      supertest(`http://localhost:${port}`)
+        .get(path)
+        .set('Origin', `http://localhost:${port}`)
+        .set('x-forwarded-proto', 'https');
+
+    // check: a route of the router, then one that does not exist
+    const res = await get('/test/webserver');
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.headers['x-powered-by']).to.equal(undefined);
+
+    const resMissing = await get('/test/missing');
+    chai.expect(resMissing.status).to.equal(404);
+    chai.expect(resMissing.headers['content-type']).to.include('application/json');
+    chai.expect(resMissing.body).to.deep.equal({ message: 'Not found' });
+    chai.expect(resMissing.headers['x-powered-by']).to.equal(undefined);
   }).timeout(10000);
 
   /**

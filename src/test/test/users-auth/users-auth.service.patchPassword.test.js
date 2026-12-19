@@ -229,11 +229,14 @@ describe('Users Auth Service', function () {
     let res = await UsersAuthService.patchPassword(patchReq, _ctx);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
-    // check
+    // check: 409 with the reason (the session is valid: not 401, which sends the UI to the login page)
     chai.expect(stubGet.callCount).to.equal(1);
     chai.expect(res).to.deep.equal({
-      status: 401,
-      error: { message: 'Invalid username/password', error: new Error('Invalid username/password') },
+      status: 409,
+      error: {
+        message: 'The current password is not correct',
+        error: new Error('The current password is not correct'),
+      },
     });
   }).timeout(10000);
 

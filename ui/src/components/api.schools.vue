@@ -56,6 +56,7 @@
       :call="schoolsCall"
       :details="details"
       :expand="expand"
+      deleteMessageKey="school.delete.confirm"
       @addItem="openAdd($event)"
       @editItem="openEdit($event)"
       @detailsItem="openDetails($event)"
@@ -223,6 +224,7 @@ const apiFn = {
       school: { name: data.name, description: data.description },
     }),
   update: Api.updateSchool,
+  delete: Api.deleteSchool, // the school with all its data (a portal admin only)
 };
 
 // the portal admins: create invites the user to the portal school (the user becomes portal admin)

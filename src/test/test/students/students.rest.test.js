@@ -80,24 +80,6 @@ describe('Students Rest', function () {
   }).timeout(10000);
 
   /**
-   * rest post
-   */
-  it('should post a call via rest', async () => {
-    // stub
-    let stub = sinon.stub(RestCommsUtils, 'post').callsFake(() => {
-      console.log(`\nRestCommUtils.post called\n`);
-      return { status: 200, value: 'dummy' };
-    });
-
-    // call
-    let res = await StudentsRest.post({}, _ctx);
-    console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
-
-    // check
-    chai.expect(res?.value).to.equal('dummy');
-  }).timeout(10000);
-
-  /**
    * rest delete
    */
   it('should delete a call via rest', async () => {

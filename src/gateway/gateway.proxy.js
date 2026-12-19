@@ -60,10 +60,12 @@ const Private = {
    * send a request to the process of its route, and its answer back
    */
   forward: (req, res, route) => {
-    // the headers as they were sent, with the address of the client found by the gateway (with the proxies it trusts):
-    // the process trusts the gateway only, so this is the address it sees
+    // the headers as they were sent, with the address and the protocol of the client found by the gateway (with the
+    // proxies it trusts, never as the client sent them): the process trusts the gateway only, so these are the ones it
+    // sees (the protocol decides if a request is served, https.middleware)
     const headers = Private.getHeaders(req.headers);
     headers['x-forwarded-for'] = req.ip;
+    headers['x-forwarded-proto'] = req.protocol;
 
     const options = { host: route.host, port: route.port, method: req.method, path: req.originalUrl, headers };
     const processReq = http.request(options, (processRes) => {

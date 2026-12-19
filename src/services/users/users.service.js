@@ -562,9 +562,49 @@ const Private = {
   },
 
   /**
+   * remove the users invited only to a school that was deleted, that never logged in (pending): as when an invitation
+   * is not used in time (deleteExpiredPending), the user, its login and its links are removed; a user of another school
+   * too, or one that logged in, keeps its account (it loses only the membership)
+   * example: school B deleted; jane pending only in B -> removed; john pending in A and B -> kept (he loses B)
+   * a failure is logged and the next users are still removed; the first failure is returned at the end
+   * returns { status, value: [ removed ids ] } or { status, error }
+   */
+  deletePendingOfSchool: async (config, schoolID, _ctx) => {
+    const filter = {
+      filter: { status: UsersConstants.Status.Pending, 'schools.id': schoolID, schools: { $size: 1 } },
+      projection: { _id: 0, id: 1 },
+    };
+    // read on the primary: a user that logged in just before is still pending on a secondary, it would be removed
+    const rUsers = await DbOpsUtils.getAll(config, filter, _ctx, { readPreference: DbOpsUtils.Constants.ReadPrimary });
+    if (rUsers.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to read the pending users of ${schoolID}: ${rUsers.error.message}`
+      );
+      return rUsers;
+    }
+
+    const removedIDs = [];
+    let failure = null; // the first failure (the next users are still removed)
+    for (const user of rUsers.value) {
+      console.log(`\n${UsersConstants.ServiceName}: ${user.id} was invited only to the deleted school: it is removed`);
+      const r = await Public.delete(user.id, _ctx);
+      if (r.error) {
+        console.log(
+          `\n${UsersConstants.ServiceName}: failed to remove the pending user ${user.id}: ${r.error.message}`
+        );
+        failure ??= r;
+        continue;
+      }
+      removedIDs.push(user.id);
+    }
+    return failure || { status: 200, value: removedIDs };
+  },
+
+  /**
    * schools notification: the schools referenced by the users (schools[])
    * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the school was deleted): the memberships of the school are removed from the users
+   * - removed (the school was deleted): the users invited only to it that never logged in (pending) are removed, as
+   *   when their invitation is not used in time; the memberships of the school are removed from the other users
    * (a membership is added by an invite or a role, not by a notification)
    * nothing is notified (the memberships are not referenced by other services)
    * a failure is logged and the next schools are still done; the first failure is returned at the end
@@ -592,6 +632,12 @@ const Private = {
 
     // the deleted schools
     for (const school of notification[Private.Notification.Removed] || []) {
+      // the users invited only to this school, that never logged in: removed with their login and their links
+      const rPending = await Private.deletePendingOfSchool(config, school.id, _ctx);
+      if (rPending.error) {
+        failure ??= rPending;
+      }
+
       console.log(`\n${UsersConstants.ServiceName}: remove the deleted school ${school.id} from the users`);
 
       const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);

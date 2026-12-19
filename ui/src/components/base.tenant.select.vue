@@ -53,6 +53,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { getRolesPermissions } from '../auth.js';
+import ComponentsUtils from './components.utils.js';
 import { bootstrapAuthFromCookie } from '../api/api.js';
 import { useAppStore, useAuthStore } from '../stores/stores.js';
 import { useRouter, useRoute } from 'vue-router';
@@ -117,9 +118,8 @@ function selectTenant(t) {
     route.query.next = '/';
   }
 
-  // redirect
-  const next = route.query.next ? decodeURIComponent(route.query.next) : '/';
-  router.push(next || '/');
+  // redirect: only a path of the application (the same check as the login)
+  router.push(ComponentsUtils.getSafeNext(route.query.next));
 }
 
 onMounted(() => {

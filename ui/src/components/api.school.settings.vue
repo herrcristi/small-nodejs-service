@@ -45,6 +45,50 @@
       </v-row>
 
       <!--
+          disable the school: all its members, this admin too, can not use it anymore; only a portal admin makes it
+          active again (the admin asks for it). Shown on demand, here (no accidental disable, as the delete of the
+          account in the profile), and confirmed with the current password
+      -->
+      <v-row>
+        <v-col cols="12" md="8">
+          <ShowDelete
+            v-model="showDisable"
+            showKey="school.disable.show"
+            hideKey="school.disable.hide"
+            icon="mdi-cancel"
+            offIcon="mdi-close"
+          />
+        </v-col>
+      </v-row>
+      <v-row v-if="showDisable">
+        <v-col cols="12" md="8">
+          <v-card variant="outlined" color="error">
+            <v-card-title>{{ t('school.disable') }}</v-card-title>
+            <v-card-text class="text-medium-emphasis">{{ t('school.disable.description') }}</v-card-text>
+            <v-card-actions>
+              <v-spacer />
+              <v-btn
+                color="error"
+                variant="flat"
+                :disabled="loading || disableCall.inProgress"
+                :loading="disableCall.loading"
+                @click="confirmDisable = true"
+                >{{ t('school.disable') }}</v-btn
+              >
+            </v-card-actions>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <ConfirmPasswordDialog
+        v-model="confirmDisable"
+        titleKey="school.disable"
+        messageKey="school.disable.confirm"
+        okKey="school.disable"
+        @confirm="handleDisable"
+      />
+
+      <!--
           edit dialog: the choice, explained (closes when the save starts, the pencil shows the call)
       -->
       <v-dialog v-model="editDialog" max-width="700px">
@@ -139,10 +183,14 @@ import { ref, computed, onMounted } from 'vue';
 import Api from '../api/api.js';
 import ActionIcon from './base.action.icon.vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
+import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
+import ShowDelete from './base.show.delete.vue';
 import ComponentsUtils from './components.utils.js';
 import { useAppStore } from '../stores/stores.js';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
+const router = useRouter();
 
 /**
  * props
@@ -156,6 +204,9 @@ const editDialog = ref(false);
 const classmatesDialog = ref(false);
 const confirmDelete = ref(false);
 const saveCall = ComponentsUtils.useSingleCall(); // one save at a time
+const disableCall = ComponentsUtils.useSingleCall(); // the disable of the school, one at a time
+const confirmDisable = ref(false); // its confirmation, with the current password
+const showDisable = ref(false); // the disable of the school is hidden until the admin asks for it (ShowDelete)
 
 const snackbar = ref(false);
 const snackbarText = ref('');
@@ -273,6 +324,26 @@ async function saveSettings() {
     console.error('Error saving the settings', e);
     const errText = ComponentsUtils.getErrorText(e, t);
     showMessage(`${t('settings.update.error')} - ${errText}`, 'error');
+  }
+}
+
+/**
+ * disable the school with the current password (of the confirmation): then the school can not be used anymore, so it
+ * is not the chosen school and the school selection is shown; a wrong password keeps it (the reason is shown)
+ */
+async function handleDisable(password) {
+  await disableCall.run(() => disableSchool(password));
+}
+
+async function disableSchool(password) {
+  try {
+    await Api.disableSchool(appStore.tenantID, password);
+    appStore.saveTenant(null, null);
+    router.push('/tenants');
+  } catch (e) {
+    console.error('Error disabling the school', e);
+    const errText = ComponentsUtils.getErrorText(e, t);
+    showMessage(`${t('school.disable.error')} - ${errText}`, 'error');
   }
 }
 

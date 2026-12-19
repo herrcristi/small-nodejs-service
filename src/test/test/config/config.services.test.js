@@ -451,7 +451,23 @@ describe('Config Services', function () {
    */
   it('should subscribe the services that keep referenced objects', async () => {
     const cases = [
-      { config: SchoolsConfig, rest: SchoolsRest, subscribers: [UsersRest], fields: [] },
+      // the users (the memberships), then the services with a collection for each school (dropped with the school)
+      {
+        config: SchoolsConfig,
+        rest: SchoolsRest,
+        subscribers: [
+          UsersRest,
+          AdminsRest,
+          StudentsRest,
+          ProfessorsRest,
+          ClassesRest,
+          LocationsRest,
+          GroupsRest,
+          SchedulesRest,
+          EventsRest,
+        ],
+        fields: [],
+      },
       {
         config: UsersConfig,
         rest: UsersRest,

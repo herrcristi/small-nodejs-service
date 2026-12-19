@@ -21,6 +21,7 @@ const Public = {
 
     // env
     process.env.NODE_ENV = 'test';
+    process.env.SMALL_API_DEBUG = '1'; // the debug mode: the tests run as a development machine
     process.env.SMALL_API_PORT = TestConstants.Port;
     process.env.SMALL_API_URL = TestConstants.WebServer;
     process.env.SMALL_UI_URL = TestConstants.WebServer1; // the links of the emails

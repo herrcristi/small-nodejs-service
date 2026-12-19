@@ -592,6 +592,31 @@ const Private = {
 
     return failure || { status: 200, value: true };
   },
+
+  /**
+   * schools notification: a school that was deleted (only a portal admin deletes one) loses its professors: the collection
+   * of the school is dropped, its traces too; the other changes of a school change nothing here
+   * example: { serviceName: 'schools', removed: [{ id: 'school1' }] } -> the collection professors_school1 is dropped
+   * a failure is logged and the next schools are still done; the first failure is returned at the end
+   * returns { status, value: true when a collection was dropped } or { status, error }
+   */
+  onSchoolsNotification: async (notification, _ctx) => {
+    let dropped = false;
+    let failure = null; // the first failure (the next schools are still done)
+    for (const school of notification[NotificationsUtils.Constants.Notification.Removed] || []) {
+      console.log(`\n${ProfessorsConstants.ServiceName}: drop the professors of the deleted school ${school.id}`);
+      const r = await ProfessorsDatabase.drop({ ..._ctx, tenantID: school.id });
+      if (r.error) {
+        console.log(
+          `\n${ProfessorsConstants.ServiceName}: failed to drop the professors of ${school.id}: ${r.error.message}`
+        );
+        failure ??= r;
+        continue;
+      }
+      dropped ||= r.value;
+    }
+    return failure || { status: 200, value: dropped };
+  },
 };
 
 const Public = {
@@ -1014,6 +1039,8 @@ const Public = {
     notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     switch (notification.serviceName) {
+      case SchoolsRest.Constants.ServiceName:
+        return await Private.onSchoolsNotification(notification, _ctx);
       case UsersRest.Constants.ServiceName:
         return await Private.onUsersNotification(notification, _ctx);
       case ClassesRest.Constants.ServiceName:

@@ -160,6 +160,35 @@ const Public = {
     console.log(`\nAdd indexes for ${collectionName}`);
     return true;
   },
+
+  /**
+   * drop a collection with its documents and its indexes (the collection of a tenant that was deleted): a collection
+   * that does not exist is not an error; its indexes are added again if it is used later (addIndexes)
+   * example: 'students_school1' -> { status: 200, value: true }; dropped already -> { status: 200, value: false }
+   * returns { status, value: true when it was dropped } or { status: 500, error }
+   */
+  dropCollection: async (db, collectionName, _ctx) => {
+    if (!db) {
+      const msg = `No database to drop ${collectionName}`;
+      return { status: 500, error: { message: msg, error: new Error(msg) } };
+    }
+
+    // its indexes are added again when it is used later
+    if (Private.DBIndexes[db]) {
+      delete Private.DBIndexes[db][collectionName];
+    }
+
+    try {
+      // the driver answers false for a collection that does not exist
+      const dropped = await db.collection(collectionName).drop();
+      console.log(`\nCollection ${collectionName} ${dropped ? 'dropped' : 'did not exist'}`);
+      return { status: 200, value: !!dropped };
+    } catch (e) {
+      const msg = `Failed to drop ${collectionName}`;
+      console.log(`\n${msg}. Error: ${CommonUtils.getLogError(e)}`);
+      return { status: 500, error: { message: msg, error: new Error(msg) } };
+    }
+  },
 };
 
 module.exports = { ...Public };

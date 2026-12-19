@@ -244,12 +244,10 @@ const Public = {
     _ctx.serviceName = UsersAuthConstants.ServiceName;
 
     try {
-      console.log(
-        `${_ctx.serviceName}: Delete called, param ${JSON.stringify(CommonUtils.protectData(req.params), null, 2)}`
-      );
+      console.log(`\n${_ctx.serviceName}: Delete called`);
 
-      // delete
-      const r = await UsersAuthService.delete(_ctx);
+      // delete, with the current password (the body: { password }; none is an empty object, refused by the validation)
+      const r = await UsersAuthService.delete(req.body ?? {}, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);
@@ -257,6 +255,31 @@ const Public = {
 
       // the sessions of the account are ended: clear the session cookie
       Private.clearSessionCookie(res);
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * check the current password of the user of the request (an internal call: the user is in the service token)
+   */
+  checkPassword: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = UsersAuthConstants.ServiceName;
+
+    try {
+      console.log(`\n${_ctx.serviceName}: Check password called`);
+
+      const r = await UsersAuthService.checkPassword(req.body, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
 
       res.status(r.status).json(r.value);
     } catch (e) {
