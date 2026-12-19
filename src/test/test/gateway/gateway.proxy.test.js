@@ -144,14 +144,18 @@ describe('Gateway Proxy', function () {
   }).timeout(10000);
 
   /**
-   * the address of the client: the one the gateway finds (with the proxies it trusts), the one sent by a client that
-   * is not a trusted proxy is replaced
+   * the address and the protocol of the client: the ones the gateway finds (with the proxies it trusts), the ones sent
+   * by a client that is not a trusted proxy are replaced
    */
   it('should send the address of the client it finds', async () => {
-    // case: no proxy is trusted, the address sent by the client is replaced with its own
+    // case: no proxy is trusted, the address and the protocol sent by the client are replaced with its own
     let request = await startGateway();
-    let res = await request.get('/api/v1/classes').set('X-Forwarded-For', '203.0.113.7');
+    let res = await request
+      .get('/api/v1/classes')
+      .set('X-Forwarded-For', '203.0.113.7')
+      .set('X-Forwarded-Proto', 'https');
     chai.expect(res.body.headers['x-forwarded-for']).to.match(/^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/);
+    chai.expect(res.body.headers['x-forwarded-proto']).to.equal('http');
 
     gateway.server.close();
     processes.forEach((server) => server.close());
@@ -159,8 +163,12 @@ describe('Gateway Proxy', function () {
 
     // case: one proxy is trusted (the one in front of the gateway): the client it sent
     request = await startGateway({ trustProxy: '1' });
-    res = await request.get('/api/v1/classes').set('X-Forwarded-For', '198.51.100.1, 203.0.113.7');
+    res = await request
+      .get('/api/v1/classes')
+      .set('X-Forwarded-For', '198.51.100.1, 203.0.113.7')
+      .set('X-Forwarded-Proto', 'https');
     chai.expect(res.body.headers['x-forwarded-for']).to.equal('203.0.113.7');
+    chai.expect(res.body.headers['x-forwarded-proto']).to.equal('https');
   }).timeout(10000);
 
   /**

@@ -425,8 +425,14 @@ describe('Users Auth Functional', function () {
       .expect((await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body })).status)
       .to.equal(200);
 
-    // call: the member deletes its account
-    const rDelete = await api('delete', AuthPath, { cookie: memberCookie });
+    // case: the delete asks for the current password: none (400) or a wrong one (401) deletes nothing, the session goes on
+    chai.expect((await api('delete', AuthPath, { cookie: memberCookie })).status).to.equal(400);
+    const wrong = { password: 'Wrong#Pass99' };
+    chai.expect((await api('delete', AuthPath, { cookie: memberCookie, body: wrong })).status).to.equal(401);
+    chai.expect((await api('get', `${AuthPath}/me`, { cookie: memberCookie })).status).to.equal(200);
+
+    // call: the member deletes its account, with its current password
+    const rDelete = await api('delete', AuthPath, { cookie: memberCookie, body: { password: Password } });
     chai.expect(rDelete.status).to.equal(200);
 
     // check: the session is ended, the login is refused, the records are traces marked deleted
@@ -474,7 +480,8 @@ describe('Users Auth Functional', function () {
     const memberCookie = await joinSchool(adminCookie, schoolID, studentEmail, 'student');
     const professorBody = { email: studentEmail, school: { role: 'professor' } };
     await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body: professorBody });
-    chai.expect((await api('delete', AuthPath, { cookie: memberCookie })).status).to.equal(200);
+    const rDeleteMember = await api('delete', AuthPath, { cookie: memberCookie, body: { password: Password } });
+    chai.expect(rDeleteMember.status).to.equal(200);
 
     // call: it signs up another school as its first admin (a new user, active), then its first school invites it again
     const signup = { email: studentEmail, school: { name: 'South High School', description: 'South campus' } };
@@ -498,7 +505,8 @@ describe('Users Auth Functional', function () {
 
     // call: another deleted account (its student trace) invited again, that never logs in: its invitation expires
     const otherCookie = await joinSchool(adminCookie, schoolID, otherStudentEmail, 'student');
-    chai.expect((await api('delete', AuthPath, { cookie: otherCookie })).status).to.equal(200);
+    const rDeleteOther = await api('delete', AuthPath, { cookie: otherCookie, body: { password: Password } });
+    chai.expect(rDeleteOther.status).to.equal(200);
     const otherAgain = { email: otherStudentEmail, school: { role: 'student' } };
     await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body: otherAgain });
     await users.updateOne({ email: otherStudentEmail }, { $set: { createdTimestamp: '2026-01-01T10:00:00.000Z' } });

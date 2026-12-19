@@ -5,6 +5,7 @@
 const CommonUtils = require('../core/utils/common.utils.js');
 
 const ConfigServices = require('../services/config.services.js');
+const ConfigSettings = require('../services/config.settings.js');
 const Gateway = require('./gateway.js');
 
 const Public = {
@@ -24,6 +25,15 @@ const Public = {
   start: async (mode) => {
     try {
       console.log(`\nInit gateway of the mode ${mode}`);
+
+      // the debug mode (SMALL_API_DEBUG=1), told loudly; in production the proxies in front of it are required (the
+      // processes know https and the address of the client from the gateway, which knows them from these proxies)
+      CommonUtils.setDebug(ConfigSettings.isDebug());
+      if (CommonUtils.isDebug()) {
+        console.log(ConfigSettings.DebugWarning);
+      } else if (!ConfigSettings.hasTrustProxy()) {
+        throw new Error(ConfigSettings.TrustProxyMissing);
+      }
 
       const port = Number(process.env.SMALL_API_PORT);
       if (!port) {

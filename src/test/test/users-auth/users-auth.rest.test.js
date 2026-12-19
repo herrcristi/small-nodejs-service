@@ -213,12 +213,15 @@ describe('Users Auth Rest', function () {
       return { status: 200, value: 'dummy' };
     });
 
-    // call
-    let res = await UsersAuthRest.delete('id1', _ctx);
+    // call: with the current password
+    const deleteReq = { password: 'Passw0rd!' };
+    let res = await UsersAuthRest.delete(deleteReq, _ctx);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
-    // check
+    // check: the password is the body (and the param of the local call)
     chai.expect(stub.callCount).to.equal(1);
+    chai.expect(stub.firstCall.args[0].body).to.deep.equal(deleteReq);
+    chai.expect(stub.firstCall.args[0].localCall.params).to.deep.equal({ objInfo: deleteReq });
     chai.expect(res?.value).to.equal('dummy');
   }).timeout(10000);
 

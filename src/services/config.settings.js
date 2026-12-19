@@ -3,7 +3,35 @@
  * the core (src/core) is a library that other applications can share: it never reads the environment of this
  * application, it receives these settings
  */
+const WebServerUtils = require('../core/web-server/web-server.utils.js');
+
 const Public = {
+  // the start log of the debug mode: it is seen in the logs of the process
+  DebugWarning:
+    '\n*** DEBUG MODE (SMALL_API_DEBUG=1): no rate limits, no https, the errors are answered with their details, the ' +
+    'example secrets are accepted. Only for a development machine ***',
+
+  /**
+   * debug mode, only on a development machine: SMALL_API_DEBUG=1; any other value, or none, is production (NODE_ENV
+   * does not turn it on)
+   */
+  isDebug: () => {
+    return process.env.SMALL_API_DEBUG === '1';
+  },
+
+  /**
+   * if the api trusts the proxies in front of it (SMALL_API_TRUST_PROXY, as the web server reads it): in production one
+   * of them ends the TLS (the api listens on http), and https and the address of the client are known only from them
+   * 'loopback, uniquelocal' -> true; '' or 'true' (every address, never trusted) -> false
+   */
+  hasTrustProxy: () => {
+    return WebServerUtils.getTrustProxy(process.env.SMALL_API_TRUST_PROXY) !== false;
+  },
+
+  // the error of a production start without the proxies it trusts
+  TrustProxyMissing:
+    'Env var SMALL_API_TRUST_PROXY is not set: in production the api is behind a TLS proxy, set the proxies it trusts',
+
   // how long a pending user (an invitation that was not used) or a pending school (a signup without a login) is kept,
   // in seconds: 72 hours by default (as long as the setup link of an invitation)
   PendingExpiresIn: 72 * 60 * 60,
@@ -114,15 +142,16 @@ const Public = {
 
   /**
    * the settings of the web server (core/web-server): the origins allowed by CORS (SMALL_API_CORS_ORIGIN, a list
-   * separated by commas, and the url of the api SMALL_API_URL, the Origin of the calls between services), the proxies
-   * in front of it (SMALL_API_TRUST_PROXY) and the rate limits (SMALL_API_RATE_LIMIT_*); the web server checks them and
-   * uses its defaults for the missing ones
+   * separated by commas, and the url of the api SMALL_API_URL, the Origin of the calls between services), the url of
+   * the api (SMALL_API_URL: the host of the redirects to https), the proxies in front of it (SMALL_API_TRUST_PROXY) and
+   * the rate limits (SMALL_API_RATE_LIMIT_*); the web server checks them and uses its defaults for the missing ones
    */
   getWebServerSettings: () => {
     const corsOrigins = `${process.env.SMALL_API_CORS_ORIGIN || ''}`.split(',');
     corsOrigins.push(`${process.env.SMALL_API_URL || ''}`);
     return {
       corsOrigins,
+      apiUrl: process.env.SMALL_API_URL,
       trustProxy: process.env.SMALL_API_TRUST_PROXY,
       rateLimits: {
         max: process.env.SMALL_API_RATE_LIMIT_MAX,

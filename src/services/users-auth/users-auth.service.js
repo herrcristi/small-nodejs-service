@@ -87,6 +87,13 @@ const Validators = {
     type: Joi.string().valid(UsersAuthConstants.Type),
   }),
 
+  // the current password of the user: the delete of its account can not be undone (no body is refused too)
+  Delete: Joi.object()
+    .keys({
+      password: CurrentPassword.required(),
+    })
+    .required(),
+
   PutPassword: Schema.UserPass,
   PutID: Schema.UserName,
 
@@ -1038,14 +1045,34 @@ const Public = {
   },
 
   /**
-   * delete the account of the user, can be done only by login user (_ctx)
+   * delete the account of the user, can be done only by login user (_ctx), with its current password
    * (admins remove users from their schools using patchUserSchool)
+   * objInfo: { password }
    * the user is deleted, with its login, its sessions and its links; its records in the schools stay as traces (deleted)
    * or are deleted, by the setting of each school
    */
-  delete: async (_ctx) => {
+  delete: async (objInfo, _ctx) => {
+    // validate
+    const v = Validators.Delete.validate(objInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
+    }
+    objInfo = v.value; // the validated value: no unknown keys
+
     // config: { serviceName }
     const config = await Private.getConfig(_ctx);
+
+    // the current password, checked by the provider as a login: a session alone is not enough (a session left open on
+    // another computer), a wrong password deletes nothing (401)
+    const ProvidersLogin = {
+      firebase: UsersAuthServiceFirebase.login,
+      local: UsersAuthServiceLocal.login,
+    };
+    const login = { username: _ctx.username, password: objInfo.password };
+    const rLogin = await ProvidersLogin[Private.UsersAuthProviderType](config, login, _ctx);
+    if (rLogin.error) {
+      return rLogin;
+    }
 
     // the user first: from now the user can not log in (a user that does not exist is refused), even if the next steps
     // fail

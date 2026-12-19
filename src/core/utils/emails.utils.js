@@ -23,10 +23,17 @@ const Public = {
     Private.FromSender = config.from;
     Private.ToSender = config.to; // override to for dev purposes
 
+    // always TLS: on the port 465 from the start (secure), on another port by STARTTLS, which is required (a server
+    // that does not offer it is refused: the password and the emailed links never go in clear text); the certificate
+    // of the server is checked (nodemailer does it by default). In debug mode STARTTLS is used when the server offers
+    // it (a test server of a development machine may not)
+    // { port: '465' } -> { port: 465, secure: true, requireTLS: true }; { port: '587' } -> { secure: false, ... }
+    const port = Number(config.port);
     Private.Transporter = mailer.createTransport({
       host: config.host,
-      port: config.port,
-      secureConnections: true,
+      port,
+      secure: port === 465,
+      requireTLS: !CommonUtils.isDebug(),
       auth: {
         type: 'Regular',
         user: config.user,

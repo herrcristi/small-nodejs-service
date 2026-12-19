@@ -10,6 +10,9 @@
 # other by their names (SMALL_API_PROCESSES_HOST), and reach the database of npm run up through the host
 x-settings: &settings
   NODE_ENV: ${NODE_ENV:-production}
+  # debug mode (1) on a development machine, from the shell: without it the containers run as production (https only,
+  # the proxies in front of the gateway required: SMALL_API_TRUST_PROXY)
+  SMALL_API_DEBUG: ${SMALL_API_DEBUG:-}
   SMALL_API_PORT: ${SMALL_API_PORT}
   SMALL_API_PROCESSES_PORT: ${SMALL_API_PROCESSES_PORT:-}
   SMALL_API_PROCESSES_HOST: '{name}'

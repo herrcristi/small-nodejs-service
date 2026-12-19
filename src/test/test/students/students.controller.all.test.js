@@ -7,6 +7,8 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const StudentsConstants = require('../../../services/students/students.constants.js');
 const StudentsService = require('../../../services/students/students.service.js');
+const ProfessorsConstants = require('../../../services/professors/professors.constants.js');
+const AdminsConstants = require('../../../services/admins/admins.constants.js');
 const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
@@ -300,90 +302,26 @@ describe('Students Controller', function () {
   }).timeout(10000);
 
   /**
-   * post with success
+   * no post of a record: a student, a professor or an admin follows the role of its user in the school, made by an
+   * invite (the users notification), never for a user who is not a member; the route does not exist (404)
    */
-  it('should post with success', async () => {
-    const testStudents = _.cloneDeep(TestConstants.Students);
-    const testStudent = testStudents[0];
+  it('should not post a record of a school', async () => {
+    // stub: the service is never called
+    const stubService = sinon.stub(StudentsService, 'post');
 
-    // stub
-    let stubService = sinon.stub(StudentsService, 'post').callsFake(() => {
-      console.log(`\nStudentsService.post called\n`);
-      return {
-        status: 201,
-        value: { ...testStudent },
-      };
-    });
+    // call: the three records
+    for (const path of [StudentsConstants.ApiPath, ProfessorsConstants.ApiPath, AdminsConstants.ApiPath]) {
+      const res = await supertest(TestConstants.WebServer)
+        .post(path)
+        .set('Origin', TestConstants.WebServer)
+        .set('x-tenant-id', _ctx.tenantID)
+        .send({ id: 'user-of-another-school' });
 
-    // call
-    let res = await supertest(TestConstants.WebServer)
-      .post(`${StudentsConstants.ApiPath}`)
-      .set('x-tenant-id', _ctx.tenantID)
-      .set('Origin', TestConstants.WebServer)
-      .send({ ...testStudent });
-    console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
-
-    // check
-    chai.expect(res.status).to.equal(201);
-    chai.expect(stubService.callCount).to.equal(1);
-    chai.expect(res.body).to.deep.equal({
-      ...testStudent,
-    });
-  }).timeout(10000);
-
-  /**
-   * post fail
-   */
-  it('should post fail', async () => {
-    const testStudents = _.cloneDeep(TestConstants.Students);
-    const testStudent = testStudents[0];
-
-    // stub
-    let stubService = sinon.stub(StudentsService, 'post').callsFake(() => {
-      console.log(`\nStudentsService.post called\n`);
-      return { status: 400, error: { message: 'Test error message', error: new Error('Test error').toString() } };
-    });
-
-    // call
-    let res = await supertest(TestConstants.WebServer)
-      .post(`${StudentsConstants.ApiPath}`)
-      .set('x-tenant-id', _ctx.tenantID)
-      .set('Origin', TestConstants.WebServer)
-      .send({ ...testStudent });
-    console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
-
-    // check
-    chai.expect(res.status).to.equal(400);
-    chai.expect(stubService.callCount).to.equal(1);
-    chai.expect(res.body.error).to.include('Test error message');
-  }).timeout(10000);
-
-  /**
-   * post fail exception
-   */
-  it('should post fail exception', async () => {
-    const testStudents = _.cloneDeep(TestConstants.Students);
-    const testStudent = testStudents[0];
-
-    // stub
-    let stubService = sinon.stub(StudentsService, 'post').callsFake(() => {
-      console.log(`\nStudentsService.post called\n`);
-      throw new Error('Test error message');
-    });
-
-    // call
-    let res = await supertest(TestConstants.WebServer)
-      .post(`${StudentsConstants.ApiPath}`)
-      .set('x-tenant-id', _ctx.tenantID)
-      .set('Origin', TestConstants.WebServer)
-      .send({ ...testStudent });
-    console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
-
-    // check
-    chai.expect(res.status).to.equal(500);
-    chai.expect(stubService.callCount).to.equal(1);
-    chai.expect(res.body.message).to.include('An unknown error has occured');
-    chai.expect(res.body.error).to.include('Test error message');
+      // check: no such route
+      chai.expect(res.status).to.equal(404);
+      chai.expect(res.body.message).to.equal('Not found');
+    }
+    chai.expect(stubService.callCount).to.equal(0);
   }).timeout(10000);
 
   /**

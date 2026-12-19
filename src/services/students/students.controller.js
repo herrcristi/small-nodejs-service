@@ -81,34 +81,6 @@ const Public = {
   },
 
   /**
-   * post
-   */
-  post: async (req, res, next) => {
-    let _ctx = req._ctx;
-    _ctx.serviceName = StudentsConstants.ServiceName;
-
-    try {
-      console.log(
-        `\n${_ctx.serviceName}: Post called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
-      );
-
-      // post
-      const r = await StudentsService.post(req.body, _ctx);
-      if (r.error) {
-        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
-        return res.status(r.status).json(message);
-      }
-
-      res.status(r.status).json(r.value);
-    } catch (e) {
-      const message = await RestMessagesUtils.exception(e, _ctx);
-      return res.status(500).json(message);
-    } finally {
-      res.end();
-    }
-  },
-
-  /**
    * delete
    */
   delete: async (req, res, next) => {

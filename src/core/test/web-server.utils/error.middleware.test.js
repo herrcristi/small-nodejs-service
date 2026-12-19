@@ -45,15 +45,13 @@ describe('Error Middleware', function () {
     // call with a broken body
     const res = await start().post('/test/body').set('Content-Type', 'application/json').send('{"name":');
 
-    // check: the generic message and the reason as text (not an object)
+    // check: the generic message and the reason of the api (not the message of the parser)
     chai.expect(res.status).to.equal(400);
-    chai.expect(res.body.message).to.equal('Request is not valid');
-    chai.expect(res.body.detail).to.be.a('string').and.not.be.empty;
-    chai.expect(res.body.error).to.equal(undefined);
+    chai.expect(res.body).to.deep.equal({ message: 'Request is not valid', detail: 'Request body is not valid JSON' });
   });
 
   /**
-   * a body that is too large: its status, without details in production
+   * a body that is too large: its status and its reason, without details in production
    */
   it('should answer 413 for a body that is too large', async () => {
     // stub: production
@@ -63,9 +61,24 @@ describe('Error Middleware', function () {
     const name = 'a'.repeat(2000);
     const res = await start().post('/test/body').set('Content-Type', 'application/json').send({ name });
 
-    // check: the status of the error, a generic message only
+    // check: the status of the error, its reason only
     chai.expect(res.status).to.equal(413);
-    chai.expect(Object.keys(res.body)).to.deep.equal(['message']);
+    chai.expect(res.body).to.deep.equal({ message: 'Request is not valid', detail: 'Request body is too large' });
+  });
+
+  /**
+   * another error of the body parser (a charset it does not read): its status and a reason of the api
+   */
+  it('should answer another error of the body with its status and a reason of the api', async () => {
+    // stub: production
+    sinon.stub(CommonUtils, 'isDebug').returns(false);
+
+    // call with a charset that is not supported
+    const res = await start().post('/test/body').set('Content-Type', 'application/json; charset=klingon').send('{}');
+
+    // check: the status of the error, the reason of the api (not the one of the parser)
+    chai.expect(res.status).to.equal(415);
+    chai.expect(res.body).to.deep.equal({ message: 'Request is not valid', detail: 'Request body can not be read' });
   });
 
   /**

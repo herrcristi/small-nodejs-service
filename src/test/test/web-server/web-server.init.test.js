@@ -6,6 +6,7 @@ const supertest = require('supertest');
 const express = require('express');
 
 const CommonUtils = require('../../../core/utils/common.utils.js');
+const ConfigServices = require('../../../services/config.services.js');
 const WebServer = require('../../../web-server/web-server.js');
 
 describe('Web Server', function () {
@@ -40,9 +41,13 @@ describe('Web Server', function () {
       res.end();
     });
 
+    // stub: the routes of the application (given at the init, before the answer of a route that does not exist), a
+    // route open to all (no auth middleware)
+    sinon.stub(ConfigServices, 'getRoutes').returns([router]);
+    sinon.stub(ConfigServices, 'getUsersAuthMiddlewares').returns(null);
+
     // call
     let web = await WebServer.init(port);
-    web.app.use(router);
     server = web?.server;
 
     // check
@@ -72,9 +77,13 @@ describe('Web Server', function () {
       res.end();
     });
 
+    // stub: the routes of the application (given at the init, before the answer of a route that does not exist), a
+    // route open to all (no auth middleware)
+    sinon.stub(ConfigServices, 'getRoutes').returns([router]);
+    sinon.stub(ConfigServices, 'getUsersAuthMiddlewares').returns(null);
+
     // call
     let web = await WebServer.init(port);
-    web.app.use(router);
     server = web?.server;
 
     // check

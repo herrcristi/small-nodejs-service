@@ -100,14 +100,16 @@ const Public = {
   },
 
   /**
-   * delete
+   * delete the account of the login user
+   * objInfo: { password } its current password
    */
-  delete: async (_ctx) => {
+  delete: async (objInfo, _ctx) => {
     const config = {
       serviceName: UsersAuthConstants.ServiceName,
       method: 'DELETE',
       path: '',
-      localCall: { fn: 'delete', params: {} },
+      body: objInfo,
+      localCall: { fn: 'delete', params: { objInfo } },
     };
     return await RestCommsUtils.call(config, _ctx);
   },

@@ -98,21 +98,18 @@
       },
       "admins": {
         "GET": ["/api/v1/admins", "/api/v1/admins/:id"],
-        "POST": ["/api/v1/admins"],
         "DELETE": ["/api/v1/admins/:id"],
         "PUT": ["/api/v1/admins/:id"],
         "PATCH": ["/api/v1/admins/:id"]
       },
       "professors": {
         "GET": ["/api/v1/professors", "/api/v1/professors/:id"],
-        "POST": ["/api/v1/professors"],
         "DELETE": ["/api/v1/professors/:id"],
         "PUT": ["/api/v1/professors/:id"],
         "PATCH": ["/api/v1/professors/:id"]
       },
       "students": {
         "GET": ["/api/v1/students", "/api/v1/students/:id"],
-        "POST": ["/api/v1/students"],
         "DELETE": ["/api/v1/students/:id"],
         "PUT": ["/api/v1/students/:id"],
         "PATCH": ["/api/v1/students/:id"]

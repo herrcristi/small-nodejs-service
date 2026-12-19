@@ -244,12 +244,10 @@ const Public = {
     _ctx.serviceName = UsersAuthConstants.ServiceName;
 
     try {
-      console.log(
-        `${_ctx.serviceName}: Delete called, param ${JSON.stringify(CommonUtils.protectData(req.params), null, 2)}`
-      );
+      console.log(`\n${_ctx.serviceName}: Delete called`);
 
-      // delete
-      const r = await UsersAuthService.delete(_ctx);
+      // delete, with the current password (the body: { password }; none is an empty object, refused by the validation)
+      const r = await UsersAuthService.delete(req.body ?? {}, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

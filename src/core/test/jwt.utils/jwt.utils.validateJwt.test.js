@@ -7,6 +7,15 @@ const sinon = require('sinon');
 const CommonUtils = require('../../utils/common.utils.js');
 const JwtUtils = require('../../utils/jwt.utils.js');
 
+/**
+ * the sign key of the previous password (SMALL_API_PREVAUTHPASS) of an issuer, derived as the utils derive it
+ */
+const getPreviousSignKey = (issuer) => {
+  const crypto = require('crypto');
+  const sign = Buffer.from(crypto.hkdfSync('sha512', process.env.SMALL_API_PREVAUTHPASS, issuer, 'jwt-sign', 64));
+  return { sign };
+};
+
 describe('Jwt Utils', function () {
   const issuer = 'validateJwt';
 
@@ -115,5 +124,40 @@ describe('Jwt Utils', function () {
     await JwtUtils.init(rotation, [process.env.SMALL_API_PREVAUTHPASS, process.env.SMALL_API_AUTHPASS]);
     chai.expect(JwtUtils.validateJwt(oldToken, rotation, {}).value).to.deep.equal({ test: 'old' });
     chai.expect(JwtUtils.decrypt(oldEncrypted, rotation, {}).value).to.deep.equal({ test: 'old' });
+  }).timeout(10000);
+
+  /**
+   * the key id (kid): a jwt names the key that signed it, only that key checks it; a jwt of a removed password (an id
+   * that is not known) is refused; a jwt without an id (made before the ids) is checked with all the keys
+   */
+  it('should check a jwt with the key of its id', async () => {
+    const rotation = 'validateJwt-kid';
+    await JwtUtils.init(rotation, [process.env.SMALL_API_PREVAUTHPASS, process.env.SMALL_API_AUTHPASS]);
+
+    // a jwt of the newest key: its id in the header, checked once (with that key only)
+    const token = JwtUtils.getJwt({ test: 'kid' }, rotation, {}).value;
+    const kid = jwt.decode(token, { complete: true }).header.kid;
+    chai.expect(kid).to.match(/^[0-9a-f]{16}$/);
+    const spyVerify = sinon.spy(jwt, 'verify');
+    chai.expect(JwtUtils.validateJwt(token, rotation, {}).value).to.deep.equal({ test: 'kid' });
+    chai.expect(spyVerify.callCount).to.equal(1);
+
+    // the previous key has another id (a jwt made before the rotation names it)
+    await JwtUtils.init(rotation, [process.env.SMALL_API_PREVAUTHPASS]);
+    const oldToken = JwtUtils.getJwt({ test: 'old' }, rotation, {}).value;
+    chai.expect(jwt.decode(oldToken, { complete: true }).header.kid).to.not.equal(kid);
+
+    // case: the password of the newest key is removed: its jwt (an id that is not known) is refused, not tried
+    spyVerify.resetHistory();
+    chai.expect(JwtUtils.validateJwt(token, rotation, {}).status).to.equal(401);
+    chai.expect(spyVerify.callCount).to.equal(0);
+
+    // case: a jwt without an id, of the previous key: checked with all the keys (the newest first)
+    await JwtUtils.init(rotation, [process.env.SMALL_API_PREVAUTHPASS, process.env.SMALL_API_AUTHPASS]);
+    const { sign } = getPreviousSignKey(rotation);
+    const noKid = jwt.sign({ data: { test: 'nokid' } }, sign, { algorithm: 'HS512', issuer: rotation });
+    spyVerify.resetHistory();
+    chai.expect(JwtUtils.validateJwt(noKid, rotation, {}).value).to.deep.equal({ test: 'nokid' });
+    chai.expect(spyVerify.callCount).to.equal(2);
   }).timeout(10000);
 });

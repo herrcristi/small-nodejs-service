@@ -8,6 +8,7 @@ const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 
 const CommonUtils = require('../utils/common.utils.js');
+const RestMessagesUtils = require('../utils/rest-messages.utils.js');
 const RequestMiddleware = require('./request.middleware.js');
 const ErrorMiddleware = require('./error.middleware.js');
 const CorsMiddleware = require('./cors.middleware.js');
@@ -32,6 +33,15 @@ const Private = {
       req[ran] = true;
       return middleware(req, res, next);
     };
+  },
+
+  /**
+   * a route that does not exist (no router answered): 404, the same JSON answer as the services give (not the html page
+   * of express, which tells the framework)
+   */
+  notFound: async (req, res) => {
+    const message = await RestMessagesUtils.notFound(`No route ${req.method} ${req.path}`, req._ctx);
+    return res.status(404).json(message);
   },
 };
 
@@ -73,6 +83,9 @@ const Public = {
     // setup express app and middlewares
     let app = express();
 
+    // the answers do not tell the framework (X-Powered-By: Express)
+    app.disable('x-powered-by');
+
     // the proxies in front of the service: req.ip is then the client (from x-forwarded-for), used by the rate limits
     // and the events; without it req.ip is the address of the proxy and a client can not choose its own address
     const trustProxy = Public.getTrustProxy(settings.trustProxy);
@@ -97,6 +110,7 @@ const Public = {
     // Security headers and HTTPS enforcement
     const isProduction = !CommonUtils.isDebug();
     if (isProduction) {
+      HttpsMiddleware.init(settings.apiUrl); // the host of the redirects to https
       app.use(HttpsMiddleware.middleware);
     }
 
@@ -144,6 +158,7 @@ const Public = {
 
       app.use(route);
     });
+    app.use(Private.notFound);
     app.use(ErrorMiddleware.middleware);
 
     // listen: it returns when the port is open (a port already used fails the start)

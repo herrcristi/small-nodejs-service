@@ -3,6 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!--
+        the content security policy of the production build: scripts, styles, fonts and images only from the UI (the
+        styles of Vuetify are inline, the small fonts and images of the styles are data:), the calls only to the UI and
+        the API (VUE_APP_SMALL_API_URL), no plugin, no other base or form target. A <meta> can not forbid the frames: the
+        host of the UI sends the headers (frame-ancestors 'none', nosniff, HSTS: README.details.md, "The UI in production")
+    -->
+    <% if (NODE_ENV === 'production') { %>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' <%= typeof VUE_APP_SMALL_API_URL === 'string' ? VUE_APP_SMALL_API_URL : '' %>; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <% } %>
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>School Management System</title>
 </head>
 <body>

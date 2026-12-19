@@ -350,8 +350,8 @@ const Api = {
   updateUserPassword: (data) => instance.put(`/users-auth/password`, data),
   updateUsername: (data) => instance.put(`/users-auth/id`, data),
 
-  // the current user deletes its account (it is logged out)
-  deleteAccount: () => instance.delete(`/users-auth`),
+  // the current user deletes its account with its current password: { password } (it is logged out)
+  deleteAccount: (data) => instance.delete(`/users-auth`, { data }),
 
   invite: (data) => instance.post(`/users-auth/invite`, data),
 

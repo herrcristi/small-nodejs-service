@@ -143,6 +143,22 @@ const Utils = {
   },
 
   /**
+   * the page to open after the login or the school selection (the next of the address, as the router gives it): only a
+   * path of the application; anything else opens the home page (another site, a text that is not a path)
+   * '/students?limit=20' -> '/students?limit=20'; '%2Fstudents' -> '/students'
+   * '//evil.test', '/\\evil.test', 'https://evil.test', '%E0' (not decoded) -> '/'
+   */
+  getSafeNext: (next) => {
+    try {
+      const path = decodeURIComponent(`${next ?? ''}`);
+      // a path that starts with one '/', not '//' or '/\' (the browsers read both as another site)
+      return /^\/(?![/\\])/.test(path) ? path : '/';
+    } catch {
+      return '/';
+    }
+  },
+
+  /**
    * the text of a failed request, for people
    * - a refused request (400): the reason the server gives (detail), after the text of the status
    * - other statuses: a text for the status, in the language of the UI (the server sends only a generic message for

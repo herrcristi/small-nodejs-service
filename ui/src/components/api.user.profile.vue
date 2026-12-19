@@ -155,7 +155,10 @@
         </v-col>
       </v-row>
 
-      <ConfirmDialog
+      <!-- 
+          the delete of the account is confirmed with the current password (a session alone is not enough)
+      -->
+      <ConfirmPasswordDialog
         v-model="confirmDeleteAccount"
         titleKey="account.delete"
         messageKey="account.delete.confirm"
@@ -240,7 +243,7 @@ import { Languages, setLanguage } from '../i18n.js';
 import ActionIcon from './base.action.icon.vue';
 import PasswordChange from './api.user.change.password.vue';
 import EmailChange from './api.user.change.email.vue';
-import ConfirmDialog from './base.confirm.dialog.vue';
+import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
 import ShowDelete from './base.show.delete.vue';
 import Api from '../api/api.js';
 import ComponentsUtils from './components.utils.js';
@@ -289,7 +292,7 @@ const saveCall = ComponentsUtils.useSingleCall(); // the profile (handleSave)
 const passwordCall = ComponentsUtils.useSingleCall(); // the password change (PasswordChange)
 const emailCall = ComponentsUtils.useSingleCall(); // the email change (EmailChange)
 const deleteCall = ComponentsUtils.useSingleCall(); // the delete of the account
-const confirmDeleteAccount = ref(false);
+const confirmDeleteAccount = ref(false); // the delete of the account, confirmed with the current password
 const showDelete = ref(false); // the delete of the account is hidden until the user asks for it (ShowDelete)
 const editForm = ref(null);
 const datePicker = ref(null);
@@ -529,15 +532,16 @@ function openEmailDialog() {
 }
 
 /**
- * delete the account: one call at a time; then the session is gone, so the local data is cleared and the login is shown
+ * delete the account with the current password (of the confirmation): one call at a time; then the session is gone, so
+ * the local data is cleared and the login is shown
  */
-async function handleDeleteAccount() {
-  await deleteCall.run(deleteAccount);
+async function handleDeleteAccount(password) {
+  await deleteCall.run(() => deleteAccount(password));
 }
 
-async function deleteAccount() {
+async function deleteAccount(password) {
   try {
-    await Api.deleteAccount();
+    await Api.deleteAccount({ password });
 
     auth.clear();
     useAppStore().clear();

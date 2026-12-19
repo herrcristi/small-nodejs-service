@@ -160,7 +160,7 @@ Every document has `createdTimestamp`, `lastModifiedTimestamp`, and `modifiedCou
 
 ### Users can be deleted, their traces stay
 
-A person can delete their account: the account is deleted. The records they leave in schools (admin, professor, student) and the events that name them **stay, marked deleted**, so a school's history is not rewritten. Removing someone from a school is a different action: an admin removes the role, the account is untouched, and the record stays marked removed. Each school chooses whether it keeps these traces or deletes them:
+A person can delete their account (with their current password): the account is deleted. The records they leave in schools (admin, professor, student) and the events that name them **stay, marked deleted**, so a school's history is not rewritten. Removing someone from a school is a different action: an admin removes the role, the account is untouched, and the record stays marked removed. Each school chooses whether it keeps these traces or deletes them:
 
 - **A university keeps them.** Year after year a student joins new groups and new schedules, with new professors, and is graded in classes that end. When a student leaves (or a professor), the groups, the schedules, and the grades of past years must still show who was there: the traces keep that history true.
 - **A sports gym deletes them.** Someone joins a training group and a schedule; when they leave, nothing about them is needed anymore, so the record is deleted, with its entries in the groups and the schedules.
@@ -270,7 +270,7 @@ cd ../src && npm start                               # the API, after setting th
 cd ../ui && npm run serve                            # the UI development server
 ```
 
-The API reads its settings from the process environment: database, secrets, mail server, the Portal School's id, and optionally the first portal admin's email. The full list, the UI configuration, and how to log in are in [Local development](README.details.md#local-development) and [Authentication](README.details.md#authentication).
+The API reads its settings from the process environment: database, secrets, mail server, the Portal School's id, and optionally the first portal admin's email. On a development machine also set `SMALL_API_DEBUG=1`: without it the API runs as production, only over HTTPS behind a proxy it trusts (`SMALL_API_TRUST_PROXY`). The full list, the UI configuration, and how to log in are in [Local development](README.details.md#local-development) and [Authentication](README.details.md#authentication).
 
 `npm start` runs all the services in one process. The same code also runs them in several processes behind one port for the UI: `npm run clusters` (4 processes) or `npm run allremote` (one for each service) on this machine, `npm run dockers` or `npm run dockers:allremote` in containers (each service, cluster and the gateway has its own container file, and no process runs as root), and `npm run kubernetes` or `npm run kubernetes:allremote` in Kubernetes. See [The services in several processes](README.details.md#the-services-in-several-processes).
 

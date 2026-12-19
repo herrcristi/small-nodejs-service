@@ -112,6 +112,12 @@ const Public = {
     process.env.NODE_ENV = process.env.NODE_ENV || 'production';
     console.log(`\nCurrent env: ${process.env.NODE_ENV}`);
 
+    // the debug mode (SMALL_API_DEBUG=1): only on a development machine, told loudly
+    CommonUtils.setDebug(ConfigSettings.isDebug());
+    if (CommonUtils.isDebug()) {
+      console.log(ConfigSettings.DebugWarning);
+    }
+
     const expectedValues = [
       'SMALL_API_URL',
       'SMALL_UI_URL',
@@ -146,6 +152,13 @@ const Public = {
       )
     ) {
       console.log('Env var SMALL_API_PORTAL_SCHOOL_ID must be a UUID');
+      process.exit(1);
+      return false;
+    }
+
+    // the proxies in front of the api (one ends the TLS): required in production
+    if (!CommonUtils.isDebug() && !ConfigSettings.hasTrustProxy()) {
+      console.log(ConfigSettings.TrustProxyMissing);
       process.exit(1);
       return false;
     }

@@ -111,15 +111,6 @@ const router = useRouter();
 /**
  * only allow relative URLs starting with /
  */
-function isValidRedirectUrl(url) {
-  try {
-    const decoded = decodeURIComponent(url);
-    return decoded.startsWith('/') && !decoded.includes('://');
-  } catch {
-    return false;
-  }
-}
-
 /**
  * handle submit: one login at a time (a page: its button is disabled until the answer, with a spinner when it takes
  * long), so a second click (or Enter) does not start a second session
@@ -151,23 +142,18 @@ async function submit() {
       throw new Error('Authentication failed');
     }
 
-    // only allow relative URLs starting with /
-    const nextUrl = isValidRedirectUrl(props.next) ? props.next : '/';
+    // only a path of the application (the same check as the school selection)
+    const nextPath = ComponentsUtils.getSafeNext(props.next);
 
     // if tenant already selected, redirect to next
     if (r.tenantID) {
       // if tenant changed, reset next to /
-      let target = nextUrl;
-      if (props.tenantID && props.tenantID !== r.tenantID) {
-        target = '/';
-      }
-      // redirect to next
-      const nextPath = decodeURIComponent(target);
-      router.push(nextPath);
+      const target = props.tenantID && props.tenantID !== r.tenantID ? '/' : nextPath;
+      router.push(target);
     } else {
       // redirect to tenant selection page and pass next
       const tenantIDParam = props.tenantID ? encodeURIComponent(props.tenantID) : '';
-      const nextParam = encodeURIComponent(nextUrl);
+      const nextParam = encodeURIComponent(nextPath);
       router.push(`/tenants?tenantID=${tenantIDParam}&next=${nextParam}`);
     }
   } catch (e) {

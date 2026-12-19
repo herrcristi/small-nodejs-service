@@ -31,7 +31,9 @@ describe('Jwt Utils', function () {
       console.log(`\njwt.sign called for ${JSON.stringify({ payload, options }, null, 2)}\n`);
 
       chai.expect(payload).to.deep.equal({ data: { test: 'test' } });
-      chai.expect(options).to.deep.equal({ algorithm: 'HS512', expiresIn: '12h', issuer });
+      // the id of the newest key (kid) in the header
+      chai.expect(options).to.deep.include({ algorithm: 'HS512', expiresIn: '12h', issuer });
+      chai.expect(options.keyid).to.match(/^[0-9a-f]{16}$/);
       return 'token';
     });
 

@@ -2,7 +2,8 @@
   <!--
         the agreements to accept before using the account (an account created before them, or a changed document): the
         layout shows this page instead of the page that was opened, until they are accepted; a user that does not accept
-        them can log out, or delete its account (shown on demand and confirmed, like in the profile)
+        them can log out, or delete its account (shown on demand and confirmed with its current password, like in the
+        profile)
   -->
   <v-row justify="center">
     <v-col cols="12" md="10" lg="8" xl="6">
@@ -38,7 +39,7 @@
         </v-card-actions>
       </v-card>
 
-      <ConfirmDialog
+      <ConfirmPasswordDialog
         v-model="confirmDelete"
         titleKey="account.delete"
         messageKey="account.delete.confirm"
@@ -55,7 +56,7 @@ import { useRouter } from 'vue-router';
 import Api from '../api/api.js';
 import ComponentsUtils from './components.utils.js';
 import AgreementsChecks from './base.agreements.checks.vue';
-import ConfirmDialog from './base.confirm.dialog.vue';
+import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
 import ShowDelete from './base.show.delete.vue';
 import { useAppStore, useAuthStore } from '../stores/stores.js';
 import { useI18n } from 'vue-i18n';
@@ -96,16 +97,17 @@ async function accept() {
 }
 
 /**
- * delete the account: then the session is gone, so the local data is cleared and the login is shown
+ * delete the account with the current password (of the confirmation): then the session is gone, so the local data is
+ * cleared and the login is shown
  */
-async function handleDelete() {
-  await deleteCall.run(deleteAccount);
+async function handleDelete(password) {
+  await deleteCall.run(() => deleteAccount(password));
 }
 
-async function deleteAccount() {
+async function deleteAccount(password) {
   error.value = '';
   try {
-    await Api.deleteAccount();
+    await Api.deleteAccount({ password });
 
     authStore.clear();
     useAppStore().clear();

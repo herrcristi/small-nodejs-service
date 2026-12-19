@@ -4,6 +4,7 @@ const express = require('express');
 const supertest = require('supertest');
 const rateLimit = require('express-rate-limit');
 
+const CommonUtils = require('../../utils/common.utils.js');
 const RateLimiterMiddleware = require('../../web-server/rate-limiter.middleware.js');
 const RestCommsUtils = require('../../utils/rest-communications.utils.js');
 const RequestMiddleware = require('../../web-server/request.middleware.js');
@@ -14,20 +15,21 @@ const WebServerUtils = require('../../web-server/web-server.utils.js');
  * the limits are given by the application (init), as strings like the environment
  */
 describe('Rate limiter middleware', function () {
-  let savedNodeEnv;
+  let savedDebug;
   const limits = { loginMax: '2', loginAccountMax: '3', resetMax: '2' };
 
   before(async function () {});
 
   beforeEach(function () {
-    savedNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    // production: the limits apply
+    savedDebug = CommonUtils.isDebug();
+    CommonUtils.setDebug(false);
     RateLimiterMiddleware.init(limits);
   });
 
   afterEach(function () {
     sinon.restore();
-    process.env.NODE_ENV = savedNodeEnv;
+    CommonUtils.setDebug(savedDebug);
     RateLimiterMiddleware.init({}); // the defaults (the tests of the service run in debug mode: no limit)
   });
 
@@ -129,7 +131,7 @@ describe('Rate limiter middleware', function () {
    * in debug mode nothing is limited
    */
   it('should not limit in debug mode', async () => {
-    process.env.NODE_ENV = 'dev';
+    CommonUtils.setDebug(true);
     const app = getApp();
 
     // more failures than the limit: still answered 401, not 429
