@@ -45,6 +45,20 @@ const Public = {
     return Number.isInteger(seconds) && seconds > 0 ? seconds : Public.PendingExpiresIn;
   },
 
+  // how long an event (the log of the actions: the global log and the log of each school) is kept, in seconds: 5 years
+  // of 365 days by default (the privacy policy says only: a limited time, long enough for security and accountability)
+  EventsExpiresIn: 5 * 365 * 24 * 60 * 60,
+
+  /**
+   * how long an event is kept, in seconds: SMALL_API_EVENTS_EXPIRES_IN (a positive whole number of seconds),
+   * EventsExpiresIn otherwise
+   * example: '31536000' -> one year; not set, '0' or 'five years' -> 5 years
+   */
+  getEventsExpiresIn: () => {
+    const seconds = Number(process.env.SMALL_API_EVENTS_EXPIRES_IN);
+    return Number.isInteger(seconds) && seconds > 0 ? seconds : Public.EventsExpiresIn;
+  },
+
   // the names of SMALL_API_DATABASE_LIMITS and the limits of the database manager they set
   DatabaseLimitNames: {
     connections: 'maxPoolSize', // the connections of a process to each member of the replica set

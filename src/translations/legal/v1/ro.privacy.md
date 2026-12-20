@@ -49,7 +49,7 @@ Dacă un furnizor prelucrează date în afara Spațiului Economic European, ne a
 - O invitație nefolosită: este eliminată automat când expiră (implicit după 72 de ore).
 - Sesiunile: se încheie după cel mult 12 ore sau după 30 de minute de inactivitate, iar înregistrările lor sunt eliminate automat. Un link de resetare a parolei este valabil 1 oră, iar un link de configurare a contului 72 de ore.
 - Înregistrările unei școli despre dumneavoastră: cât timp le păstrează școala. Când părăsiți o școală sau vă ștergeți contul, școala decide, prin setările sale, dacă înregistrările dumneavoastră sunt păstrate ca urmă sau șterse.
-- Jurnalul acțiunilor și jurnalele serverului: pe perioada limitată necesară pentru securitate și responsabilitate.
+- Jurnalul acțiunilor: pe o perioadă limitată, suficient de lungă pentru securitate și responsabilitate; apoi este eliminat automat. Jurnalele serverului: pe perioada limitată necesară pentru securitate și responsabilitate.
 
 ## 7. Drepturile dumneavoastră
 

@@ -49,7 +49,7 @@ If a provider processes data outside the European Economic Area, we make sure th
 - An invitation that is not used: it is removed automatically when it expires (72 hours by default).
 - Sessions: they end after at most 12 hours, or after 30 minutes without activity, and their records are removed automatically. A password reset link is valid for 1 hour, an account setup link for 72 hours.
 - The records of a school about you: as long as the school keeps them. When you leave a school or delete your account, the school decides, by its settings, if your records are kept as a trace or deleted.
-- The log of actions and the server logs: for the limited period needed for security and accountability.
+- The log of actions: for a limited time, long enough for security and accountability; then it is removed automatically. The server logs: for the limited period needed for security and accountability.
 
 ## 7. Your rights
 

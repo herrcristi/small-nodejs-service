@@ -62,6 +62,27 @@ describe('Config Settings', function () {
   }).timeout(10000);
 
   /**
+   * the expiry of the events, in seconds: the configured value, 5 years by default (also for a value that is not a
+   * positive whole number)
+   */
+  it('should get the expiry of the events', async () => {
+    // case: not configured
+    delete process.env.SMALL_API_EVENTS_EXPIRES_IN;
+    chai.expect(ConfigSettings.getEventsExpiresIn()).to.equal(5 * 365 * 24 * 60 * 60);
+
+    // case: configured (one year)
+    process.env.SMALL_API_EVENTS_EXPIRES_IN = '31536000';
+    chai.expect(ConfigSettings.getEventsExpiresIn()).to.equal(31536000);
+
+    // case: not a positive whole number
+    for (const value of ['0', '-60', '1.5', 'five years']) {
+      process.env.SMALL_API_EVENTS_EXPIRES_IN = value;
+      chai.expect(ConfigSettings.getEventsExpiresIn(), value).to.equal(ConfigSettings.EventsExpiresIn);
+    }
+    delete process.env.SMALL_API_EVENTS_EXPIRES_IN;
+  }).timeout(10000);
+
+  /**
    * the host of a process of the services: localhost by default, the configured one with the name of the process in
    * place of {name}
    */

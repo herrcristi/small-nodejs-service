@@ -15,6 +15,10 @@ const Public = {
   // type
   Type: 'event',
 
+  // how often the events older than their expiry are removed, in seconds: every day, or as often as the expiry when it
+  // is shorter (SMALL_API_EVENTS_EXPIRES_IN)
+  ExpiredCleanupInterval: 24 * 60 * 60,
+
   /**
    * severity
    */
@@ -30,6 +34,7 @@ const Public = {
    */
   NoLoginUsers: {
     PendingCleanup: 'cleanup pending', // the regular removal of the invitations and the signups not used in time
+    ExpiredCleanup: 'cleanup expired', // the regular removal of the expired events (the user of its calls, no event)
     Setup: 'setup', // the start: the portal school and the invitation of the first portal admin
     Anonymous: 'anonymous', // a public form, nobody logged in (reset password)
   },
