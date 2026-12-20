@@ -14,6 +14,7 @@ const ReferencesUtils = require('../../core/utils/base-service.references.utils.
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
 const SchoolsRest = require('../rest/schools.rest.js');
+const ConfigSettings = require('../config.settings.js');
 
 const EventsRest = require('../rest/events.rest.js');
 const EventsConstants = require('./events.constants.js');
@@ -145,6 +146,44 @@ const Private = {
   },
 
   /**
+   * the timer of the cleanup of the expired events
+   */
+  ExpiredCleanupTimer: null,
+
+  /**
+   * start the regular removal of the events older than their expiry (every pod runs it: an event removed by another
+   * pod is not found, which is fine); the timer does not keep the process alive
+   */
+  startExpiredCleanup: () => {
+    // an init again (the tests) starts it again
+    clearInterval(Private.ExpiredCleanupTimer);
+
+    // every day, or as often as the expiry when it is shorter (SMALL_API_EVENTS_EXPIRES_IN): an event is removed at
+    // most one interval after it expired
+    const expiresIn = ConfigSettings.getEventsExpiresIn();
+    const interval = Math.min(EventsConstants.ExpiredCleanupInterval, expiresIn) * 1000;
+    console.log(
+      `\n${EventsConstants.ServiceName}: the events expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
+    );
+    Private.ExpiredCleanupTimer = setInterval(async () => {
+      // no logged-in user: the cleanup names itself (no tenant: it reads the schools, then does each log)
+      const cleanupUser = EventsConstants.NoLoginUsers.ExpiredCleanup;
+      const _ctx = { reqID: 'EventsExpiredCleanup', lang: 'en', userID: cleanupUser, username: cleanupUser };
+      try {
+        const r = await Public.deleteExpired(_ctx);
+        if (r.error) {
+          console.log(`\n${EventsConstants.ServiceName}: the cleanup of the expired events failed: ${r.error.message}`);
+        }
+      } catch (e) {
+        console.log(
+          `\n${EventsConstants.ServiceName}: the cleanup of the expired events failed: ${CommonUtils.getLogError(e)}`
+        );
+      }
+    }, interval);
+    Private.ExpiredCleanupTimer.unref();
+  },
+
+  /**
    * schools notification: a school that was deleted (only a portal admin deletes one) loses its events: the collection
    * of the school is dropped, its traces too; the other changes of a school change nothing here
    * example: { serviceName: 'schools', removed: [{ id: 'school1' }] } -> the collection events_school1 is dropped
@@ -170,9 +209,11 @@ const Private = {
 
 const Public = {
   /**
-   * init
+   * init: starts the regular removal of the expired events
    */
-  init: async () => {},
+  init: async () => {
+    Private.startExpiredCleanup();
+  },
 
   /**
    * get all for a request
@@ -322,6 +363,47 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, null /*default projection */, _ctx);
+  },
+
+  /**
+   * remove the events older than their expiry (ConfigSettings.getEventsExpiresIn, 5 years by default: the privacy
+   * policy says a limited time), in the global log and in the log of each school (the list of the schools, the portal
+   * school too); no event or notification is raised for it
+   * example: on 2026-12-20, with 5 years, an event of 2021-12-01 is removed, an event of 2022-01-10 is kept
+   * a failure is logged and the next logs are still done; the first failure is returned at the end (a call that is too
+   * long stops at the time limit of the database: what it removed stays removed, the next cleanup goes on)
+   * returns { status, value: the count of removed events } or { status, error }
+   */
+  deleteExpired: async (_ctx) => {
+    // the logs: the global one (no tenant), then the one of each school
+    // example: schools school1, school2 -> [undefined, 'school1', 'school2']
+    const rSchools = await SchoolsRest.getAll('projection=id', _ctx);
+    if (rSchools.error) {
+      return rSchools;
+    }
+    const tenantIDs = [undefined, ...rSchools.value.map((school) => school.id)];
+
+    const expiresIn = ConfigSettings.getEventsExpiresIn() * 1000;
+    const expiredBefore = new Date(Date.now() - expiresIn).toISOString();
+    const filter = { filter: { createdTimestamp: { $lt: expiredBefore } } };
+
+    let removed = 0;
+    let failure = null; // the first failure (the next logs are still done)
+    for (const tenantID of tenantIDs) {
+      const tenantCtx = { ..._ctx, tenantID };
+      const config = await Private.getConfig(tenantCtx);
+      const r = await DbOpsUtils.deleteAll(config, filter, tenantCtx);
+      if (r.error) {
+        const log = tenantID || 'global';
+        console.log(
+          `\n${EventsConstants.ServiceName}: failed to remove the expired events of ${log}: ${r.error.message}`
+        );
+        failure ??= r;
+        continue;
+      }
+      removed += r.value;
+    }
+    return failure || { status: 200, value: removed };
   },
 
   /**

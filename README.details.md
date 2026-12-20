@@ -707,6 +707,7 @@ The backend reads its settings from the **process environment**. [src/.env.examp
 | `SMALL_API_PORTAL_SCHOOL_ID`   | a UUID. The Portal School is created with this id at startup if it is missing                                                                                                                                                                                                                                                                                                          |
 | `SMALL_API_PORTAL_ADMIN_EMAIL` | optional. The email of the first portal admin. If the Portal School has no active portal admin, it is invited at startup and receives the password setup email. See [The Portal School](#the-portal-school)                                                                                                                                                                            |
 | `SMALL_API_PENDING_EXPIRES_IN` | optional. The seconds a pending user (an invitation not used) or a pending school (a signup without a login) is kept before it is removed, 259200 (72 hours) by default. See [Statuses](#statuses-change-tracking-and-deletion)                                                                                                                                                        |
+| `SMALL_API_EVENTS_EXPIRES_IN`  | optional. The seconds an event (the log of actions: the global log and the log of each school) is kept before it is removed, 157680000 (5 years of 365 days) by default. See [Events](#events)                                                                                                                                                                                         |
 
 **Emails are stored in lower case.** One mailbox is one account, so every email is normalized (trimmed, lower case) when it is validated and when it is looked up.
 
@@ -1151,6 +1152,8 @@ Every user has a language in its profile (`language`, `PUT /users/:id`), returne
 ### Events
 
 Events are raised by services after mutations. School admins can query the events of their school but nobody can create them directly; event creation and notification endpoints are internal.
+
+**Old events are removed.** An event is kept `SMALL_API_EVENTS_EXPIRES_IN` seconds after it was created (5 years by default; the privacy policy says a limited time, long enough for security and accountability, without a period, so a different setting needs no new version of it), in the global log and in the log of each school (the schools are read from the schools service). The events service removes the older ones every day, or as often as the expiry when it is shorter, in every process that runs it (an event removed by another process is not found, which is fine); the start logs the expiry and the interval in use. A MongoDB TTL index is not used: it needs a date, and `createdTimestamp` is a text (ISO). The log of a deleted school is removed at once, with the school.
 
 ```js
 await Api.getEvents('limit=20&skip=0');

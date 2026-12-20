@@ -12,3 +12,4 @@ require('./events.service.global.test.js');
 require('./events.service.post.test.js');
 require('./events.service.notification.test.js');
 require('./events.service.translate.test.js');
+require('./events.service.deleteExpired.test.js');

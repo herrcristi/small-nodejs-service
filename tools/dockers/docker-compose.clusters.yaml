@@ -37,6 +37,7 @@ x-settings: &settings
   SMALL_API_PORTAL_SCHOOL_ID: ${SMALL_API_PORTAL_SCHOOL_ID}
   SMALL_API_PORTAL_ADMIN_EMAIL: ${SMALL_API_PORTAL_ADMIN_EMAIL:-}
   SMALL_API_PENDING_EXPIRES_IN: ${SMALL_API_PENDING_EXPIRES_IN:-}
+  SMALL_API_EVENTS_EXPIRES_IN: ${SMALL_API_EVENTS_EXPIRES_IN:-}
 
 # every container: it runs as the user node (uid 1000), never as root, with a file system it can not change, without
 # the capabilities of the system and without a way to get them
