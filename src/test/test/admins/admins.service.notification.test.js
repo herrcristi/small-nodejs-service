@@ -335,4 +335,33 @@ describe('Admins Service', function () {
     chai.expect(resInvalid.status).to.equal(400);
     chai.expect(resInvalid.error.message).to.equal('Failed to validate schema. Error: "serviceName" is required');
   }).timeout(10000);
+  /**
+   * a school that fails does not stop the others: the user lost the admin role in two schools, the first one fails
+   * (its setting can not be read), the second one is still done; the first failure is returned at the end
+   */
+  it('should do the next schools after a failure of the users notification', async () => {
+    // stub: the setting of school1 fails, school2 keeps traces
+    sinon
+      .stub(SchoolsRest, 'getSettings')
+      .callsFake((schoolID) => (schoolID === 'school1' ? fail : { status: 200, value: { removedMembers: 'keep' } }));
+    stubAdminsRecords({ user1: { id: 'user1', user: { id: 'user1', status: 'active' } } });
+    const stubPut = sinon.stub(DbOpsUtils, 'put').callsFake((config, id, changes) => ({
+      status: 200,
+      value: { id, user: { id, status: changes['user.status'] } },
+    }));
+
+    // call: the admin role removed in school1 and in school2
+    const schools = [
+      { id: 'school1', roles: ['admin'] },
+      { id: 'school2', roles: ['admin'] },
+    ];
+    const notification = { serviceName: 'users', roleRemoved: [{ ...janeSmith, schools }] };
+    const res = await AdminsService.notification(notification, _ctx);
+
+    // check: the failure of school1 is returned, school2 was still done (its trace)
+    chai.expect(res).to.deep.equal(fail);
+    chai.expect(SchoolsRest.getSettings.args.map((args) => args[0])).to.deep.equal(['school1', 'school2']);
+    chai.expect(stubPut.callCount).to.equal(1);
+    chai.expect(stubPut.firstCall.args[2]['user.status']).to.equal('removed');
+  }).timeout(10000);
 });

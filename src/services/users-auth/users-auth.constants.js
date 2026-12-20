@@ -33,9 +33,12 @@ const Public = {
     SameSiteDefault: 'lax',
   },
 
-  // reset token reason
+  // the reason of an emailed link (its purpose)
   ResetTokenType: {
-    Signup: 'signup', // a new user is created and is invited to a school
+    // the link of an invitation: the invited user sets up its account (its first password and its profile, the page
+    // /setup-account); for every invitation of a user without a password, not only the signup of a school. The value
+    // stays 'signup', so the links already sent still work
+    SetupAccount: 'signup',
     ResetPassword: 'reset-password', // user exists and resets password
   },
 

@@ -15,6 +15,14 @@ const Public = {
   // type
   Type: 'user',
 
+  // the types of the users notifications of their own, next to added, modified and removed:
+  // roleRemoved: some roles of a user were removed, the user still exists; the notified user has only the schools and
+  //   the roles that it lost, e.g. { id: 'U1', status: 'active', schools: [{ id: 'A', roles: ['student'] }] }
+  // removed is only for a user that does not exist anymore (its account was deleted, or its invitation expired)
+  Notification: {
+    RoleRemoved: 'roleRemoved',
+  },
+
   // status
   // pending: invited, never logged in (removed when the invitation is not used in time, see PendingExpiresDays)
   // the users referenced by the schools (students, professors, admins) as traces have also:

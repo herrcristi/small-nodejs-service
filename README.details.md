@@ -199,13 +199,13 @@ flowchart TD
 
 | Action                      | Route                                                          | Who can do it                                                                                         |
 | --------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Create a school             | `POST /users-auth/signup`                                      | Portal admin (it invites the first admin of the new school)                                           |
+| Create a school             | `POST /users-auth/signup`                                      | Portal admin: the signup of a school creates the school and invites its first admin (it signs no user up) |
 | List managed schools        | `GET /schools`                                                 | Portal admin                                                                                          |
 | Edit a school               | `PUT` or `PATCH /schools/:id`                                  | Portal admin; a school admin for their own school (to disable it, with its current password: `{ ..., password }`) |
 | Delete a school             | `DELETE /schools/:id`                                          | Portal admin only. Everything of the school is removed (see below)                                    |
 | Invite a portal admin       | `POST /users-auth/invite` with role `portal-admin`             | Portal admin                                                                                          |
 | List portal admins          | `GET /users/portal-admins`                                     | Portal admin                                                                                          |
-| List the admins of a school | `GET /users/school-admins/:schoolId`                           | Portal admin                                                                                          |
+| List the admins of a school | `GET /users/school-admins/:schoolId`                           | Portal admin: the users that have the `admin` role in that school now. Inside the school, its admins list `GET /admins`: the admin records of the school, with the traces of the removed ones |
 | Remove a portal admin       | `PATCH /users-auth/school/user/:uid` (remove the role)         | Portal admin, also for their own role                                                                 |
 | Invite an admin of a school | `POST /users-auth/invite` with `school.id` and role `admin`    | Portal admin; a school admin invites into their own school without `school.id`                        |
 | Remove an admin of a school | `DELETE /users/school-admins/:schoolId/:id` (removes the role) | Portal admin. All the admins of a school can be removed; a new one can be invited                     |
@@ -561,7 +561,7 @@ references: [
 ],
 ```
 
-**2. Who is told?** The owner raises a notification after each successful `post`, `put`, `patch`, and `delete`. The config of the owner subscribes the dependent services (`initNotifications`), and the subscription projection selects what is sent. The subscriptions are kept where the owner runs (its process raises the notifications), so they are in its config.
+**2. Who is told?** The owner raises a notification after each successful `post`, `put`, `patch`, and `delete`. The config of the owner subscribes the dependent services (`initNotifications`), and the subscription projection selects what is sent. The subscriptions are kept where the owner runs (its process raises the notifications), so they are in its config. A notification lists the objects by type: `added`, `modified`, `removed` (the object does not exist anymore), or a type of the owner: the users notify `roleRemoved` when some roles of a user are removed (the user has only the schools and the roles it lost; the admins, students and professors of those schools become traces or are deleted, by the setting of the school), and `removed` only for a user that does not exist anymore.
 
 ```js
 // src/services/classes/classes.config.js
@@ -994,9 +994,9 @@ These records are linked to users. The UI's add action uses the invite endpoint;
 
 | Record    | UI call                                                       | Collection curl                         | Invite role |
 | --------- | ------------------------------------------------------------- | --------------------------------------- | ----------- |
-| Admin     | `Api.getAdmins(query)` / `Api.createAdmin({ email })`         | `GET "$API/admins?limit=20&skip=0"`     | `admin`     |
-| Student   | `Api.getStudents(query)` / `Api.createStudent({ email })`     | `GET "$API/students?limit=20&skip=0"`   | `student`   |
-| Professor | `Api.getProfessors(query)` / `Api.createProfessor({ email })` | `GET "$API/professors?limit=20&skip=0"` | `professor` |
+| Admin     | `Api.getAdmins(query)` / `Api.inviteAdmin({ email })`         | `GET "$API/admins?limit=20&skip=0"`     | `admin`     |
+| Student   | `Api.getStudents(query)` / `Api.inviteStudent({ email })`     | `GET "$API/students?limit=20&skip=0"`   | `student`   |
+| Professor | `Api.getProfessors(query)` / `Api.inviteProfessor({ email })` | `GET "$API/professors?limit=20&skip=0"` | `professor` |
 
 Example student invite and collection request:
 

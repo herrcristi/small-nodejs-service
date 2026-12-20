@@ -1134,11 +1134,12 @@ const Public = {
     let rnp = BaseServiceUtils.getProjectedResponse(r, config.notifications.projection /* for sync+async */, _ctx);
     let rn = await UsersRest.raiseNotification(Private.Notification.Modified, [rnp.value], _ctx);
 
-    // take the difference and notify removed schools roles
+    // take the difference and notify the removed roles (roleRemoved: the user still exists, removed is only for a user
+    // that does not exist anymore)
     let rdiff = { status: 200, value: Private.getSchoolsDiff(rget.value, r.value, patchInfo.remove?.schools) };
     if (Object.keys(rdiff.value.schools).length) {
       let rp = BaseServiceUtils.getProjectedResponse(rdiff, config.notifications.projection /* for sync+async */, _ctx);
-      let rndiff = await UsersRest.raiseNotification(Private.Notification.Removed, [rp.value], _ctx);
+      let rndiff = await UsersRest.raiseNotification(UsersConstants.Notification.RoleRemoved, [rp.value], _ctx);
     }
 
     // success

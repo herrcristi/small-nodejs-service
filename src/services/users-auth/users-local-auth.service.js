@@ -1,5 +1,5 @@
 /**
- * Users service
+ * Users auth: the local provider (the passwords are kept in the database of the local logins)
  */
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 const DatabaseManagerUtils = require('../../core/utils/database-manager.utils.js');
@@ -434,7 +434,8 @@ const Public = {
     // sets the password (reset-password); the token is in the fragment (after #), which the browser never sends to a
     // server, so it is not in the logs or the history of a server; the page opens in the language of the email
     if (args.resetType != null) {
-      const page = args.resetType === UsersAuthConstants.ResetTokenType.Signup ? 'setup-account' : 'reset-password';
+      const page =
+        args.resetType === UsersAuthConstants.ResetTokenType.SetupAccount ? 'setup-account' : 'reset-password';
       const token = encodeURIComponent(args.token);
       const lang = encodeURIComponent(args.language);
       emailArgs.resetUrl = `${uiUrl}/${page}#token=${token}&lang=${lang}`;

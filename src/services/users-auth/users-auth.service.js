@@ -1,5 +1,5 @@
 /**
- * Users service
+ * Users auth service: the logins, the sessions, the validation of the requests, the passwords and the emailed links
  */
 const path = require('path');
 const fs = require('fs');
@@ -231,7 +231,7 @@ const Private = {
    * a new session of the user and its token (the cookie): the record of the session keeps the hash of a secret, the
    * token carries the secret (encrypted)
    * tokenInfo: { username, userID, token? (of the provider) }
-   * returns { status, value: token } or { status, error }
+   * returns { status, value: token, expiresAt } or { status, error }; expiresAt: when the session ends
    */
   newSession: async (config, tokenInfo, _ctx) => {
     // the record of the session
@@ -255,7 +255,7 @@ const Private = {
 
     // encrypt token again
     const rE = JwtUtils.encrypt(rT.value, Private.Issuer, _ctx);
-    return { status: 200, value: rE.value };
+    return { status: 200, value: rE.value, expiresAt: rS.value.expiresAt };
   },
 
   /**
@@ -465,10 +465,9 @@ const Private = {
   /**
    * the users notification: the logins of the removed users are removed (a user removed because its invitation was
    * not used in time; a deleted account was already removed by delete)
-   * a removed notification is also sent when only some roles of a user are removed (the user still exists, its login
-   * is kept): only the users that do not exist anymore lose their login, the ones the users service deleted (their
-   * notification has the status deleted: the answer of the delete, not read again, since a secondary may still have
-   * the user)
+   * removed is only for a user that does not exist anymore: the users service deleted it, its notification has the
+   * status deleted (the answer of the delete, not read again), which is checked too; a removed role is roleRemoved
+   * (the user still exists): its login is kept, so it is not read here
    * returns { status, value } or { status, error }
    */
   onUsersNotification: async (notification, _ctx) => {
@@ -863,6 +862,7 @@ const Public = {
         schools: RolesPermissions.addHideFields(memberships), // with the fields that it does not see in them
         // the agreements to accept before using the account (an account created before them, or a changed document)
         agreementsPending: Private.getPendingAgreements(user),
+        expires: rT.expiresAt, // when the session ends (the same answer as /users-auth/me)
       },
     };
   },
@@ -1319,7 +1319,7 @@ const Public = {
 
   /**
    * patch called by admin to add/remove user to school (_ctx.tenantID)
-   * patchInfo: { roles }
+   * patchInfo: { add: { roles }, remove: { roles } }, e.g. { add: { roles: ['professor'] }, remove: { roles: ['student'] } }
    */
   patchUserSchool: async (userID, patchInfo, _ctx) => {
     // validate
@@ -1519,7 +1519,7 @@ const Public = {
    * objInfo: { token }
    */
   validateSetupToken: async (objInfo, _ctx) => {
-    return await Private.validateLink(objInfo, UsersAuthConstants.ResetTokenType.Signup, _ctx);
+    return await Private.validateLink(objInfo, UsersAuthConstants.ResetTokenType.SetupAccount, _ctx);
   },
 
   /**
@@ -1562,7 +1562,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // the first password, with the link
-    const purpose = UsersAuthConstants.ResetTokenType.Signup;
+    const purpose = UsersAuthConstants.ResetTokenType.SetupAccount;
     const r = await Private.putLinkPassword(setupToken, purpose, objInfo.password, _ctx);
     if (r.error) {
       return r;

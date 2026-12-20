@@ -1,5 +1,5 @@
 /**
- * Users controller
+ * Users auth controller: login, logout, the current user, the passwords and the emailed links, the account
  */
 
 const CommonUtils = require('../../core/utils/common.utils.js');
@@ -157,10 +157,12 @@ const Public = {
       // as at login; a school that can not be activated stays pending (logged) and is tried again at the next refresh
       await UsersAuthService.activatePendingSchools(r.value, _ctx);
 
-      // return current user data (will be used to restore auth store on bootstrap and when the schools are listed)
+      // return current user data (will be used to restore auth store on bootstrap and when the schools are listed): the
+      // same fields as the answer of the login (processLoginResponse takes both)
       res.status(200).json({
         userID: r.value.userID,
         username: r.value.username,
+        status: r.value.status,
         name: r.value.name,
         language: r.value.language, // the language of the UI chosen by the user
         schools: RolesPermissions.addHideFields(r.value.schools), // with the fields that it does not see in them

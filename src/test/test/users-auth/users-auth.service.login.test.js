@@ -18,11 +18,13 @@ const UsersAuthSessionsService = require('../../../services/users-auth/users-aut
 describe('Users Auth Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Users' };
 
+  let session = null; // the record of the new session (its expiresAt is the end of the session in the answer)
+
   before(async function () {});
 
   beforeEach(async function () {
     // a new session record at every login (the sessions service has its own tests)
-    const session = { id: 'session-id1', secret: 'secret1', expiresAt: new Date(Date.now() + 60 * 1000) };
+    session = { id: 'session-id1', secret: 'secret1', expiresAt: new Date(Date.now() + 60 * 1000) };
     sinon.stub(UsersAuthSessionsService, 'create').resolves({ status: 201, value: session });
   });
 
@@ -155,6 +157,7 @@ describe('Users Auth Service', function () {
           { ...testInfoUser.schools[1], hideFields: {} },
         ],
         agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
+        expires: session.expiresAt, // when the session ends (the same answer as /users-auth/me)
       },
       token: 'token',
     });
@@ -280,6 +283,7 @@ describe('Users Auth Service', function () {
           { ...testInfoUser.schools[1], hideFields: {} },
         ],
         agreementsPending: [], // the agreements to accept (none: the current ones are accepted)
+        expires: session.expiresAt, // when the session ends (the same answer as /users-auth/me)
       },
       token: 'token',
     });

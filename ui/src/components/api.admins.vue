@@ -143,8 +143,8 @@ const fieldsSet = ref(new Set([]));
 
 const apiFn = {
   getAll: Api.getAdmins,
-  create: Api.createAdmin,
-  update: Api.updateAdmin,
+  create: Api.inviteAdmin,
+  update: Api.updateAdminUser,
   delete: Api.deleteAdmin,
 };
 

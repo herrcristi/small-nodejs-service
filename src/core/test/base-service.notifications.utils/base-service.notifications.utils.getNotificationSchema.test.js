@@ -113,30 +113,25 @@ describe('Base Service', function () {
   }).timeout(10000);
 
   /**
-   * getNotificationSchema not valid
+   * a type of the service that notifies (the users: roleRemoved) is allowed, as a list of objects with an id; a key that
+   * is not a type name, or a type that is not a list of objects, is refused
    */
   it('should call getNotificationSchema with not valid data - no extra', async () => {
-    const notification = {
-      serviceName: 'service',
-      extra: [
-        {
-          id: 'id4',
-          name: 'name4',
-          target: [
-            {
-              id: 'targetID4',
-            },
-          ],
-        },
-      ],
-    };
+    const schema = NotificationsUtils.getNotificationSchema();
 
-    // call
-    let schema = NotificationsUtils.getNotificationSchema();
-    let res = schema.validate(notification);
+    // a type of the service: allowed
+    let res = schema.validate({ serviceName: 'users', roleRemoved: [{ id: 'U1', schools: [{ id: 'A' }] }] });
+    chai.expect(res.error).to.equal(undefined);
+
+    // not a type name: refused
+    res = schema.validate({ serviceName: 'service', Extra: [{ id: 'id4' }] });
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
+    chai.expect(res.error.details[0].message).to.include('"Extra" is not allowed');
 
-    // check
-    chai.expect(res.error.details[0].message).to.include('"extra" is not allowed');
+    // not a list of objects with an id: refused
+    res = schema.validate({ serviceName: 'service', extra: 5 });
+    chai.expect(res.error.details[0].message).to.include('"extra" must be an array');
+    res = schema.validate({ serviceName: 'service', extra: [{ name: 'no id' }] });
+    chai.expect(res.error.details[0].message).to.include('"extra[0].id" is required');
   }).timeout(10000);
 });

@@ -1,5 +1,6 @@
 /**
- * Users service
+ * Users auth signup service: the signup of a school (it creates the school and invites its first admin) and the
+ * invitations
  */
 
 const Joi = require('joi');
@@ -373,7 +374,7 @@ const Public = {
     if (needsSetup) {
       // the auth record was written (or found) by this invite: the link is made from the answer, it is not read again
       const account = { username: rUser.value.username, userID: rUser.value.userID };
-      await UsersAuth.resetPassword(userInfo, _ctx, UsersAuthConstants.ResetTokenType.Signup, account);
+      await UsersAuth.resetPassword(userInfo, _ctx, UsersAuthConstants.ResetTokenType.SetupAccount, account);
     } else if (rUser.status !== 204) {
       await UsersAuth.sendInvite(userInfo, _ctx);
     }

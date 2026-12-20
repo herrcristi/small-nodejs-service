@@ -414,7 +414,7 @@ const Private = {
   /**
    * users notification, split by school (the schools where the user has, or had, the student role):
    * - added, modified: the students are saved (created when missing, otherwise their status and their referenced user)
-   * - removed (the student role was removed, or the account was deleted): the students are kept as traces or
+   * - roleRemoved (the student role was removed), removed (the account was deleted, or the invitation expired): the students are kept as traces or
    *   deleted, by the setting of the school
    * a failure is logged and the next schools are still done; the first failure is returned at the end
    * returns { status, value } or { status, error }
@@ -442,8 +442,12 @@ const Private = {
         }
       }
 
-      // the users without the student role (or without an account)
-      const removedUsers = usersNotification[Private.Notification.Removed] || [];
+      // the users without the student role: the role was removed (roleRemoved), or the user does not exist anymore
+      // (removed); both are kept as traces or deleted, by the setting of the school
+      const removedUsers = [
+        ...(usersNotification[UsersRest.Constants.Notification.RoleRemoved] || []),
+        ...(usersNotification[Private.Notification.Removed] || []),
+      ];
       if (removedUsers.length) {
         const rRemove = await Private.onUsersRemoved(removedUsers, schoolCtx);
         if (rRemove.error) {

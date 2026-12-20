@@ -1,5 +1,5 @@
 /**
- * Database
+ * Users auth: the database of the local logins (the hashes of the passwords)
  */
 const DBMgr = require('../../core/utils/database-manager.utils.js');
 

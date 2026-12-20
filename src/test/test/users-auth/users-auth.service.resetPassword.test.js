@@ -210,7 +210,7 @@ describe('Users Auth Service', function () {
     });
 
     // call
-    let res = await UsersAuthService.resetPassword(postReq, _ctx, UsersAuthConstants.ResetTokenType.Signup);
+    let res = await UsersAuthService.resetPassword(postReq, _ctx, UsersAuthConstants.ResetTokenType.SetupAccount);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // the email is sent without waiting for it
