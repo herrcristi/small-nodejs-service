@@ -9,6 +9,14 @@ const UsersConstants = require('../users/users.constants.js');
 
 const Private = {
   /**
+   * the types of the users notifications: the ones of every service and the ones of the users (roleRemoved)
+   */
+  NotificationTypes: [
+    ...Object.values(NotificationsUtils.Constants.Notification),
+    ...Object.values(UsersConstants.Notification),
+  ],
+
+  /**
    * subscribers for notifications { callback, projection }
    */
   Subscribers: [],
@@ -207,7 +215,7 @@ const Public = {
       serviceName: notification.serviceName,
     };
 
-    const actions = Object.values(NotificationsUtils.Constants.Notification); // ['added', 'modified', 'removed'];
+    const actions = Private.NotificationTypes; // ['added', 'modified', 'removed', 'roleRemoved']
     for (const action of actions) {
       const users = notification[action];
 
@@ -246,7 +254,7 @@ const Public = {
   convertToTenantNotifications: (notification, _ctx) => {
     let tenantNotifications = [];
 
-    const actions = Object.values(NotificationsUtils.Constants.Notification); // ['added', 'modified', 'removed'];
+    const actions = Private.NotificationTypes; // ['added', 'modified', 'removed', 'roleRemoved']
     for (const action of actions) {
       const users = notification[action];
       // user: { id, name, type, status, schools: [{id, roles}] }

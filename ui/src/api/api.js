@@ -160,25 +160,29 @@ const Api = {
   // Admins API
   getAdmins: (params) => instance.get(`/admins?${params}`),
   getAdmin: (id) => instance.get(`/admins/${id}`),
-  createAdmin: (data) =>
+  // an invitation into the selected school with this role (a new user, or a role added to an existing one)
+  inviteAdmin: (data) =>
     Api.invite({
       email: data.email /*new user email*/,
       language: data.language, // the language of the invitation (none: the one of the UI)
       school: { role: 'admin' },
     }),
-  updateAdmin: (id, data) => Api.updateUser(id, data),
+  // the name of the admin is the one of its user: it changes the user (the record follows it)
+  updateAdminUser: (id, data) => Api.updateUser(id, data),
   deleteAdmin: (id) => instance.delete(`/admins/${id}`),
 
   // Students API
   getStudents: (params) => instance.get(`/students?${params}`),
   getStudent: (id) => instance.get(`/students/${id}`),
-  createStudent: (data) =>
+  // an invitation into the selected school with this role (a new user, or a role added to an existing one)
+  inviteStudent: (data) =>
     Api.invite({
       email: data.email /*new user email*/,
       language: data.language, // the language of the invitation (none: the one of the UI)
       school: { role: 'student' },
     }),
-  updateStudent: (id, data) => Api.updateUser(id, data),
+  // the name of the student is the one of its user: it changes the user (the record follows it)
+  updateStudentUser: (id, data) => Api.updateUser(id, data),
   deleteStudent: (id) => instance.delete(`/students/${id}`),
   updateStudentClasses: (id, newIds, removeIds) =>
     instance.patch(`/students/${id}`, {
@@ -197,13 +201,15 @@ const Api = {
   // Professors API
   getProfessors: (params) => instance.get(`/professors?${params}`),
   getProfessor: (id) => instance.get(`/professors/${id}`),
-  createProfessor: (data) =>
+  // an invitation into the selected school with this role (a new user, or a role added to an existing one)
+  inviteProfessor: (data) =>
     Api.invite({
       email: data.email /*new user email*/,
       language: data.language, // the language of the invitation (none: the one of the UI)
       school: { role: 'professor' },
     }),
-  updateProfessor: (id, data) => Api.updateUser(id, data),
+  // the name of the professor is the one of its user: it changes the user (the record follows it)
+  updateProfessorUser: (id, data) => Api.updateUser(id, data),
   deleteProfessor: (id) => instance.delete(`/professors/${id}`),
   updateProfessorClasses: (id, newIds, removeIds) =>
     instance.patch(`/professors/${id}`, {

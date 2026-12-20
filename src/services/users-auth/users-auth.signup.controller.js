@@ -1,5 +1,5 @@
 /**
- * Users controller
+ * Users auth signup controller: the signup of a school and the invitations
  */
 
 const CommonUtils = require('../../core/utils/common.utils.js');

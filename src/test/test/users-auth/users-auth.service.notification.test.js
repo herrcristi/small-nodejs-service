@@ -97,8 +97,8 @@ describe('Users Auth Service', function () {
     chai.expect(res).to.deep.equal({ status: 200, value: false });
     chai.expect(stubCurrent.callCount).to.equal(0);
 
-    // case: only a role of the user was removed (the user still exists, its status is not deleted): its login is kept
-    const roleRemoved = { serviceName: 'users', removed: [{ ...janeSmith, status: 'active' }] };
+    // case: only a role of the user was removed (roleRemoved: the user still exists): its login is kept
+    const roleRemoved = { serviceName: 'users', roleRemoved: [{ ...janeSmith, status: 'active' }] };
     chai.expect(await UsersAuthService.notification(roleRemoved, _ctx)).to.deep.equal({ status: 200, value: false });
     chai.expect(stubCurrent.callCount).to.equal(0);
   }).timeout(10000);

@@ -733,4 +733,34 @@ describe('Users Rest', function () {
       params: { req: { query: 'status=active&limit=1' } },
     });
   }).timeout(10000);
+  /**
+   * the users notification by role and by school: every type, also roleRemoved (the roles a user lost)
+   */
+  it('should filter and split a users notification of every type by role and by school', async () => {
+    const notification = {
+      serviceName: 'users',
+      modified: [{ id: 'U1', schools: [{ id: 'A', roles: ['student', 'admin'] }] }],
+      roleRemoved: [
+        {
+          id: 'U2',
+          schools: [
+            { id: 'A', roles: ['professor'] },
+            { id: 'B', roles: ['student'] },
+          ],
+        },
+      ],
+    };
+
+    // call: the students
+    const students = UsersRest.filterNotificationByRole(notification, 'student', _ctx);
+    const byTenant = UsersRest.convertToTenantNotifications(students, _ctx);
+
+    // check: U1 modified in A, U2 lost the student role in B (not the professor role in A)
+    chai.expect(students.modified).to.deep.equal([{ id: 'U1', schools: [{ id: 'A', roles: ['student'] }] }]);
+    chai.expect(students.roleRemoved).to.deep.equal([{ id: 'U2', schools: [{ id: 'B', roles: ['student'] }] }]);
+    chai.expect(byTenant.map((item) => [item.tenantID, Object.keys(item.notification)[1]])).to.deep.equal([
+      ['A', 'modified'],
+      ['B', 'roleRemoved'],
+    ]);
+  }).timeout(10000);
 });

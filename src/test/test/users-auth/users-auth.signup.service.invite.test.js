@@ -895,7 +895,7 @@ describe('Users Auth Service', function () {
 
       // check: the setup link (a signup link with a new token), made from the user found by the invite (not read again)
       chai.expect(res.status).to.equal(204);
-      chai.expect(stubReset.firstCall.args[2]).to.equal(UsersAuthConstants.ResetTokenType.Signup);
+      chai.expect(stubReset.firstCall.args[2]).to.equal(UsersAuthConstants.ResetTokenType.SetupAccount);
       chai.expect(stubReset.firstCall.args[3]).to.deep.equal({ username: email, userID: 'user1' });
       chai.expect(stubInvite.callCount).to.equal(0);
     }).timeout(10000);

@@ -25,12 +25,16 @@ const Schema = {
   /**
    * notification schema
    */
-  Notification: Joi.object().keys({
-    serviceName: Joi.string().min(1).max(64).required(),
-    added: SchemaNotificationsObjects,
-    modified: SchemaNotificationsObjects,
-    removed: SchemaNotificationsObjects,
-  }),
+  // the objects of each type: added, modified, removed, or a type of the service that notifies (the users notify
+  // roleRemoved), e.g. { serviceName: 'users', roleRemoved: [{ id: 'U1', schools: [{ id: 'A', roles: ['student'] }] }] }
+  Notification: Joi.object()
+    .keys({
+      serviceName: Joi.string().min(1).max(64).required(),
+      added: SchemaNotificationsObjects,
+      modified: SchemaNotificationsObjects,
+      removed: SchemaNotificationsObjects,
+    })
+    .pattern(/^[a-z][a-zA-Z]{0,63}$/, SchemaNotificationsObjects),
 };
 
 const Public = {

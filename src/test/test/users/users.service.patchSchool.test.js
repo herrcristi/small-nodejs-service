@@ -161,7 +161,7 @@ describe('Users Service', function () {
       console.log(`\nNotificationType: ${JSON.stringify(notificationType, null, 2)}`);
       console.log(`\nNotifications: ${JSON.stringify(objs, null, 2)}`);
 
-      chai.expect(notificationType).to.equal(NotificationsUtils.Constants.Notification.Removed);
+      chai.expect(notificationType).to.equal(UsersConstants.Notification.RoleRemoved); // the user still exists
       chai.expect(objs).to.deep.equal([
         {
           id: testUser.id,
@@ -377,7 +377,7 @@ describe('Users Service', function () {
 
     // check: the professor role in A is removed (the user before did not have it)
     chai.expect(res.status).to.equal(200);
-    chai.expect(stubNotification.secondCall.args[0]).to.equal('removed');
+    chai.expect(stubNotification.secondCall.args[0]).to.equal('roleRemoved');
     chai.expect(stubNotification.secondCall.args[1][0].schools).to.deep.equal([{ id: 'A', roles: ['professor'] }]);
 
     // call: the user before has both roles, the patch removes the professor role: notified once

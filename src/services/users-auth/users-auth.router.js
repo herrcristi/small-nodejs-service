@@ -36,7 +36,8 @@ router.route(`${UsersAuthConstants.ApiPath}/setup-token/validate`).get(UsersAuth
 router.route(`${UsersAuthConstants.ApiPath}/setup-token/account`).put(UsersAuthController.putSetupAccount);
 
 router.route(`${UsersAuthConstants.ApiPath}/invite`).post(UsersAuthSignupController.invite);
-router.route(`${UsersAuthConstants.ApiPath}/signup`).post(UsersAuthSignupController.signup); // by portal admin
+// the signup of a school, by a portal admin: it creates the school and invites its first admin (it signs no user up)
+router.route(`${UsersAuthConstants.ApiPath}/signup`).post(UsersAuthSignupController.signup);
 
 router.route(`${UsersAuthConstants.ApiPath}/password`).put(UsersAuthController.putPassword);
 router.route(`${UsersAuthConstants.ApiPath}/id`).put(UsersAuthController.putID);

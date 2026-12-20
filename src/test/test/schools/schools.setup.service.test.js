@@ -37,7 +37,7 @@ describe('Schools Setup Service', function () {
       id: TestConstants.PortalSchoolID,
       name: 'Portal School',
       status: SchoolsConstants.Status.Active,
-      description: 'Portal organization',
+      description: 'Portal School',
     });
   });
 
