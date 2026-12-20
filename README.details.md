@@ -307,7 +307,7 @@ Independent security, adversarial, flow, concurrency, and scalability reviews we
 - An admin of school A using the tenant of school B, a portal admin using a normal school as tenant, and missing, garbage, lower-case, or duplicated `x-tenant-id` values were all refused.
 - A school admin cannot invite into the Portal School or grant or remove `portal-admin`. The Portal School cannot be disabled, set to pending, or deleted through any route, and it is not in the managed schools list.
 - The route matrix matches the registered routers exactly, and route-order shadowing (for example `/users/portal-admins` against `/users/:id`) is handled.
-- The internal routes return `401` without a valid service token.
+- The internal routes answer `404` when the services run in one process (`SMALL_API_INTERNAL_ROUTES` is not `true`: they do not exist from outside), and `401` without a valid service token when the services run in separate processes.
 - Path tricks (case changes, double or trailing slashes, encoded characters, HEAD and OPTIONS) never allowed a forbidden action.
 - Operators and unknown fields in queries and bodies are rejected on public routes.
 - A student or a professor cannot change or delete its own student or professor record (`403`).
@@ -339,7 +339,7 @@ Independent security, adversarial, flow, concurrency, and scalability reviews we
 | **Users are global; roles live on the school membership**             | One person can be a professor in one school and a student in another                                                                                                                                                  | The user record carries a list of memberships that must be kept current                                    |
 | **References are embedded in the document** (the fields a list shows) | List requests are one read of one collection. The referenced objects can be filtered and sorted in the database, for example by `user.name`                                                                           | Writes do more work, and referenced objects must be kept current                                           |
 | **Two data modes, chosen per reference**                              | Read-heavy data is embedded; data that changes as often as it is read is joined                                                                                                                                       | Two code paths to understand; see [Data modes](#data-modes-joins-or-notifications)                         |
-| **Synchronous notifications**                                         | Simple, ordered by the call, no extra infrastructure: a direct call in one process, a REST call to the process of the subscriber otherwise. `broadcast` and `consume` are in place for durable, asynchronous delivery | A failed delivery is tried again a few times, then logged, so referenced objects are eventually consistent |
+| **Synchronous notifications**                                         | Simple, ordered by the call, no extra infrastructure: a direct call in one process, a REST call to the process of the subscriber otherwise. `broadcast` and `consume` are the placeholders of a durable, asynchronous delivery (not implemented yet: they do nothing) | A failed delivery is tried again a few times, then logged, so referenced objects are eventually consistent |
 | **Services run in one process or many**                               | The same code uses direct local calls in one process and REST between processes: one process (`npm start`), 4 (`npm run clusters`) or one for each service (`npm run allremote`). Start simple, split later           | The REST wrappers are the only allowed way to cross a service boundary                                     |
 | **Per-school collections**                                            | Isolation by construction, and a school's data is easy to find and remove                                                                                                                                             | About 8 collections and 35 indexes per school; it cannot be sharded by tenant as is                        |
 | **Statuses instead of deleting**                                      | Yearly archiving, history, and reversible changes                                                                                                                                                                     | Lists must filter by status                                                                                |
@@ -823,7 +823,7 @@ curl --include --cookie-jar cookies.txt \
   "$API/users-auth/login"
 ```
 
-The response contains `userID`, `username`, `status`, `name`, `language`, `schools`, and `agreementsPending` (the agreements to accept first, see [Agreements](#agreements-license-terms-and-privacy)). Pick the id of an active school from `schools` and send it on every tenant request:
+The response contains `userID`, `username`, `status`, `name`, `language`, `schools`, `agreementsPending` (the agreements to accept first, see [Agreements](#agreements-license-terms-and-privacy)), and `expires` (when the session ends). `GET /users-auth/me` answers the same fields. Pick the id of an active school from `schools` and send it on every tenant request:
 
 ```sh
 TENANT_ID='school-id-from-login'
@@ -1127,7 +1127,7 @@ curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$AP
 
 ### Users Auth
 
-In addition to login, logout, and `GET /users-auth/me`, the service provides `POST /users-auth/invite`, `POST /users-auth/reset-password`, `PUT /users-auth/password`, `PUT /users-auth/id`, `PATCH /users-auth/school/user/:uid`, and `DELETE /users-auth` (the current user deletes its account, with its current password `{ password }`; see [Deleting a user keeps the traces](#deleting-a-user-keeps-the-traces)). Signup is restricted to portal admins; invite is available to school admins (for their selected school) and to portal admins (for the Portal School). Internal auth routes are not public APIs.
+In addition to login, logout, and `GET /users-auth/me`, the service provides `POST /users-auth/invite`, `POST /users-auth/reset-password`, `PUT /users-auth/password`, `PUT /users-auth/id`, `PATCH /users-auth/school/user/:uid`, and `DELETE /users-auth` (the current user deletes its account, with its current password `{ password }`; see [Deleting a user keeps the traces](#deleting-a-user-keeps-the-traces)). Signup is restricted to portal admins; invite is available to school admins (for their selected school) and to portal admins (for the Portal School, and for the admin of another school, named with `school.id`). Internal auth routes are not public APIs.
 
 ```js
 await Api.invite({ email: 'student@example.test', school: { role: 'student' } });
