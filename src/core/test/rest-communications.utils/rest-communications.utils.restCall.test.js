@@ -252,6 +252,43 @@ describe('Rest Communications Utils', function () {
   }).timeout(10000);
 
   /**
+   * rest call conflict (409) and refusal with a code: the reason and the code of the service are kept, never the
+   * address of the service (the caller sends them to the user)
+   */
+  it('should rest call keep the reason of a conflict and the code of a refusal', async () => {
+    let serviceName = 'Service';
+    let restConfig = {
+      issuer: 'test-issuer',
+      s2sPass: process.env.SMALL_API_S2SPASS,
+      rest: {
+        [serviceName]: {
+          protocol: 'http',
+          host: 'localhost',
+          port: process.env.SMALL_API_PORT, // see test/test-setup.utils.js
+          path: '/api/v1/service',
+        },
+      },
+    };
+
+    // stub
+    sinon.stub(JwtUtils, 'encrypt').returns({ status: 200, value: 's2stoken' });
+    mockAxios.onPost().reply(409, { message: 'Request is in conflict', detail: 'The current password is not correct' });
+    mockAxios.onGet().reply(403, { message: 'Request is not having enough permissions', code: 'school-unavailable' });
+
+    // call
+    await RestCommsUtils.init(restConfig);
+    const resConflict = await RestCommsUtils.restCall({ serviceName, method: 'post', path: '/check' }, _ctx);
+    const resRefused = await RestCommsUtils.restCall({ serviceName, method: 'get', path: '/id1' }, _ctx);
+
+    // check: the reason of the conflict; the code of the refusal (its message keeps the call, for the log only)
+    chai.expect(resConflict.status).to.equal(409);
+    chai.expect(resConflict.error.message).to.equal('The current password is not correct');
+    chai.expect(resConflict.error).to.not.have.property('code');
+    chai.expect(resRefused.status).to.equal(403);
+    chai.expect(resRefused.error.code).to.equal('school-unavailable');
+  }).timeout(10000);
+
+  /**
    * rest call fail with exception
    */
   it('should rest call fail with exception', async () => {

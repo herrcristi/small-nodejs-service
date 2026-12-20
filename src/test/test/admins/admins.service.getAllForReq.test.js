@@ -67,6 +67,7 @@ describe('Admins Service', function () {
         data: [...testAdmins],
         meta: {
           count: testAdmins.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

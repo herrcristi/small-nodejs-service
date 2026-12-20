@@ -67,6 +67,7 @@ describe('Events Service', function () {
         data: [...testEvents],
         meta: {
           count: testEvents.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,
@@ -118,6 +119,7 @@ describe('Events Service', function () {
         data: [...testEvents],
         meta: {
           count: testEvents.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

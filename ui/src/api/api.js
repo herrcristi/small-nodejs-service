@@ -34,6 +34,9 @@ instance.interceptors.request.use((config) => {
   return config;
 });
 
+// the code of a refusal (403) because the school of the request can not be used (UsersAuthConstants)
+const SchoolUnavailableCode = 'school-unavailable';
+
 /**
  * a request refused (403) during a session: the agreements may have to be accepted (a document changed after the login),
  * so the current user is read again and its pending agreements are kept (the layout then asks for them); one read at a
@@ -66,7 +69,16 @@ instance.interceptors.response.use(
   async (err) => {
     try {
       const url = err.config?.url || '';
-      if (err.response?.status === 403 && useAuthStore()?.raw && !url.startsWith('/users-auth/me')) {
+
+      // the school of the request can not be used (a portal admin disabled it, or the user is not a member anymore):
+      // the session goes on, the school is forgotten and the school selection is shown (only the active schools)
+      const isSchoolUnavailable = err.response?.status === 403 && err.response?.data?.code === SchoolUnavailableCode;
+      if (isSchoolUnavailable) {
+        useAppStore()?.saveTenant(null, null);
+        if (globalThis.location.pathname !== '/tenants') {
+          globalThis.location.href = '/tenants';
+        }
+      } else if (err.response?.status === 403 && useAuthStore()?.raw && !url.startsWith('/users-auth/me')) {
         refreshAgreements();
       }
 

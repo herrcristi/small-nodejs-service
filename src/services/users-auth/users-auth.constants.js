@@ -18,6 +18,10 @@ const Public = {
   // type
   Type: 'user-auth',
 
+  // the code of a refusal (403) because the school of the request can not be used: it is disabled, or the user is not
+  // a member of it anymore; the session goes on, the UI forgets the school and shows the school selection
+  SchoolUnavailableCode: 'school-unavailable',
+
   // the session cookie (the token of the session)
   AuthToken: 'SmallApp-token',
 

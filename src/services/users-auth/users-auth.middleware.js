@@ -66,6 +66,10 @@ const Public = {
       const r = await UsersAuthRest.validate(objValidation, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error.error, _ctx);
+        // the code of the refusal, for the UI (e.g. 'school-unavailable': it shows the school selection)
+        if (r.error.code) {
+          message.code = r.error.code;
+        }
         res.status(r.status).json(message);
         return res.end();
       }

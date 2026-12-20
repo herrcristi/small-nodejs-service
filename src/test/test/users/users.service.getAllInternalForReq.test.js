@@ -69,6 +69,7 @@ describe('Users Service', function () {
         data: [...testUsers],
         meta: {
           count: testUsers.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

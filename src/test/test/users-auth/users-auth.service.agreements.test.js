@@ -78,7 +78,7 @@ describe('Users Auth Service', function () {
 
     // case: the agreements of another user: refused (the route of the current user only, as the other routes of a user)
     const resOther = await validate('POST', '/api/v1/users/:id/agreements', '/api/v1/users/user2/agreements');
-    chai.expect(resOther.status).to.equal(401);
+    chai.expect(resOther.status).to.equal(403);
     chai.expect(resOther.error.message).to.equal('Failed to validate school');
 
     // case: one document changed after it was accepted: only that one is pending, the session is still limited

@@ -9,6 +9,9 @@ const CommonUtils = require('./common.utils.js');
 const Constants = {
   // the most objects of one list request (also for "all": limit -1)
   MaxLimit: 10000,
+  // a list counts its objects up to this many, also for a page further than them (counting a whole large collection
+  // on every list request is slow): more are shown as "1000+" (meta.moreThanCount)
+  CountLimit: 1000,
   // the operators allowed inside a filter field (`a=x,y` gives $in, `a!=x` $ne, `a>1` $gt, ...); any other one is
   // refused, like $where
   FilterOperators: ['$in', '$nin', '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$exists', '$not', '$regex', '$options'],
@@ -141,6 +144,10 @@ const Public = {
       filter.skip = skip;
       filter.sort = filter.sort || config?.sort;
 
+      // the count: up to CountLimit, and one more to know that there are more, whatever the page asked, e.g.
+      //   limit=50&skip=0 -> counts up to 1001; limit=50&skip=2000 -> up to 1001 too
+      filter.countLimit = Constants.CountLimit + 1;
+
       // the sort: fields, ascending (1) or descending (-1) only
       if (!Utils.hasValidFields(filter.sort, [1, -1])) {
         return Utils.invalid('"sort" must have only field names', _ctx);
@@ -185,17 +192,21 @@ const Public = {
   },
 
   /**
-   * validate and build filter from request
-   * return filter: { filter, projection, limit, skip, sort }
+   * the meta of a list: always 200 (a page of a list is not a partial answer: the meta says where it is), e.g.
+   *   1001 counted with countLimit 1001 -> { count: 1000, moreThanCount: true } (the UI shows "1000+")
+   *   37 counted -> { count: 37, moreThanCount: false }
+   * filter: { limit, skip, sort, countLimit? } (buildFilterFromReq)
    */
   getMetaInfo: (filter, count, _ctx) => {
-    const currentLimit = filter.skip + filter.limit;
+    // the count stopped at its limit: there are more objects than it says
+    const moreThanCount = !!filter.countLimit && count >= filter.countLimit;
 
     // success
     return {
-      status: filter.limit && currentLimit < count ? 206 /*partial data*/ : 200,
+      status: 200,
       meta: {
-        count,
+        count: moreThanCount ? filter.countLimit - 1 : count,
+        moreThanCount,
         limit: filter.limit,
         skip: filter.skip,
         sort: filter.sort,

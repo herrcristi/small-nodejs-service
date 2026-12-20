@@ -89,7 +89,7 @@
       />
 
       <!--
-          edit dialog: the choice, explained (closes when the save starts, the pencil shows the call)
+          edit dialog: the choice, explained (it stays open until the save passes, the pencil shows the call)
       -->
       <v-dialog v-model="editDialog" max-width="700px">
         <v-card>
@@ -120,7 +120,12 @@
           <v-card-actions>
             <v-spacer />
             <v-btn text @click="editDialog = false">{{ t('cancel') }}</v-btn>
-            <v-btn color="primary" :disabled="!changed || saveCall.inProgress" @click="onSaveClicked">
+            <v-btn
+              color="primary"
+              :disabled="!changed || saveCall.inProgress"
+              :loading="saveCall.loading"
+              @click="onSaveClicked"
+            >
               {{ t('save') }}
             </v-btn>
           </v-card-actions>
@@ -152,7 +157,12 @@
           <v-card-actions>
             <v-spacer />
             <v-btn text @click="classmatesDialog = false">{{ t('cancel') }}</v-btn>
-            <v-btn color="primary" :disabled="!changed || saveCall.inProgress" @click="handleSave">
+            <v-btn
+              color="primary"
+              :disabled="!changed || saveCall.inProgress"
+              :loading="saveCall.loading"
+              @click="handleSave"
+            >
               {{ t('save') }}
             </v-btn>
           </v-card-actions>
@@ -310,15 +320,15 @@ async function handleSave() {
 }
 
 async function saveSettings() {
-  // the dialog closes: the pencil shows the call until the answer
-  editDialog.value = false;
-  classmatesDialog.value = false;
-
   try {
     // all the settings (a put replaces them)
     const payload = { removedMembers: edit.value.removedMembers, classmates: edit.value.classmates };
     const response = await Api.updateSchoolSettings(appStore.tenantID, payload);
     saved.value = getSettings(response.data);
+
+    // passed: the dialog closes (a failed save keeps it open, with the choice)
+    editDialog.value = false;
+    classmatesDialog.value = false;
     showMessage(t('settings.update.success'), 'success');
   } catch (e) {
     console.error('Error saving the settings', e);

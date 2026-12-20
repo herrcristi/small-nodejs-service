@@ -333,7 +333,9 @@
       <v-card-actions>
         <v-spacer />
         <v-btn text @click="closeAdd">{{ t('cancel') }}</v-btn>
-        <v-btn color="primary" :disabled="saveCall.inProgress" @click="handleSave">{{ t('save') }}</v-btn>
+        <v-btn color="primary" :disabled="saveCall.inProgress" :loading="saveCall.loading" @click="handleSave">{{
+          t('save')
+        }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -436,8 +438,9 @@ async function closeAdd() {
 }
 
 /**
- * save: one save at a time (a second click sends nothing); the dialog closes when the call starts, and the + is
- * disabled until the answer, with a spinner when it takes long; the snackbar tells the result
+ * save: one save at a time (a second click sends nothing); the dialog stays open until the answer, and the +
+ * and its save button are disabled, with a spinner when it takes long: a failed save keeps the selection, the snackbar
+ * tells why
  */
 async function handleSave() {
   await saveCall.run(saveAdd);
@@ -459,13 +462,13 @@ async function saveAdd() {
     return;
   }
 
-  // the dialog closes (its selection is cleared): the + shows the call until the answer
-  addDialog.value = false;
-  selectedItems.value = [];
-
   try {
     // update, props.items should be update in the caller
     await props.apiFn.updateField(newItems, removeIDs);
+
+    // passed: the dialog closes (its selection is cleared)
+    addDialog.value = false;
+    selectedItems.value = [];
 
     snackbarText.value = t('update.success') || 'Updated';
     snackbarColor.value = 'success';

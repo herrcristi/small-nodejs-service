@@ -161,8 +161,9 @@ describe('Users Auth Service', function () {
       { token: 'token', method: 'get', route: '/api/v1/schools' },
       _ctx
     );
-    chai.expect(wrongTenantResult.status).to.equal(401);
+    chai.expect(wrongTenantResult.status).to.equal(403); // a refusal of the school, not of the session
     chai.expect(wrongTenantResult.error.message).to.equal('Failed to validate school');
+    chai.expect(wrongTenantResult.error.code).to.equal('school-unavailable');
 
     // a membership of the portal school without roles (left by an earlier version): not a membership, refused
     _ctx.tenantID = portalSchoolID;
@@ -171,7 +172,7 @@ describe('Users Auth Service', function () {
       { token: 'token', method: 'get', route: '/api/v1/schools' },
       _ctx
     );
-    chai.expect(nonAdminResult.status).to.equal(401);
+    chai.expect(nonAdminResult.status).to.equal(403);
     chai.expect(nonAdminResult.error.message).to.equal('Failed to validate school');
   }).timeout(10000);
 
@@ -236,7 +237,7 @@ describe('Users Auth Service', function () {
     // case: the record of another user: the roles in the school decide (no school: refused)
     _ctx.reqUrl = '/api/v1/users/other-user';
     const resOther = await UsersAuthService.validate(route, _ctx);
-    chai.expect(resOther.status).to.equal(401);
+    chai.expect(resOther.status).to.equal(403);
 
     // case: its own record with a school of the user: the school is used, unless it is disabled
     const school = { ...testInfoUser.schools[0], status: 'active' };
@@ -547,7 +548,7 @@ describe('Users Auth Service', function () {
     const resChange = await UsersAuthService.validate(postInfo, _ctx);
 
     // check: refused; the session and the user on the primary, not read again
-    chai.expect(resChange.status).to.equal(401);
+    chai.expect(resChange.status).to.equal(403);
     chai.expect(UsersAuthSessionsService.check.firstCall.args[2]).to.deep.equal(primary);
     chai.expect(stubUsersGet.args.map((args) => args[3])).to.deep.equal([primary]);
   }).timeout(10000);
@@ -1249,10 +1250,11 @@ describe('Users Auth Service', function () {
     chai.expect(stubToken.callCount).to.equal(1);
 
     chai.expect(res).to.deep.equal({
-      status: 401,
+      status: 403,
       error: {
         message: 'Failed to validate school',
         error: new Error('Failed to validate school'),
+        code: 'school-unavailable',
       },
     });
   }).timeout(10000);
@@ -1311,10 +1313,11 @@ describe('Users Auth Service', function () {
     chai.expect(stubToken.callCount).to.equal(1);
 
     chai.expect(res).to.deep.equal({
-      status: 401,
+      status: 403,
       error: {
         message: 'School is disabled',
         error: new Error('School is disabled'),
+        code: 'school-unavailable',
       },
     });
   }).timeout(10000);

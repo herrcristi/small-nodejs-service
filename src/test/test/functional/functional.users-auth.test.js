@@ -231,7 +231,8 @@ describe('Users Auth Functional', function () {
     // check: refused without the session, or with a school that is not its own
     chai.expect((await api('get', SchoolsConstants.ApiPath, { tenant: portalID() })).status).to.equal(401);
     const otherSchool = TestConstants.Schools[0].id;
-    chai.expect((await api('get', ClassesConstants.ApiPath, { cookie, tenant: otherSchool })).status).to.equal(401);
+    // a school that is not its own: a refusal of the school (403, the session goes on), not of the session
+    chai.expect((await api('get', ClassesConstants.ApiPath, { cookie, tenant: otherSchool })).status).to.equal(403);
 
     // case: a wrong password
     const rWrong = await login(portalAdminEmail, 'Wrong#Pass99');
@@ -352,7 +353,7 @@ describe('Users Auth Functional', function () {
     // case: the agreements of another user (its admin): refused (not its own route)
     const admin = await users.findOne({ email: schoolAdminEmail });
     const rOther = await api('post', `${UsersConstants.ApiPath}/${admin.id}/agreements`, { cookie, body: read });
-    chai.expect(rOther.status).to.equal(401);
+    chai.expect(rOther.status).to.equal(403);
 
     // call: accepts the versions it read
     const rAccept = await api('post', acceptPath, { cookie, body: read });
@@ -385,7 +386,7 @@ describe('Users Auth Functional', function () {
     let trace = await recordOf(StudentsConstants.ApiPath, adminCookie, schoolID, studentEmail);
     chai.expect(trace.user.status).to.equal('removed');
     const rClasses = await api('get', ClassesConstants.ApiPath, { cookie: studentCookie, tenant: schoolID });
-    chai.expect(rClasses.status).to.equal(401);
+    chai.expect(rClasses.status).to.equal(403); // not a member anymore: the school selection, not the login
     const rLogin = await login(studentEmail);
     chai.expect(rLogin.r.body.schools).to.deep.equal([]);
 
@@ -702,7 +703,7 @@ describe('Users Auth Functional', function () {
 
     // check: removed, it is not a portal admin anymore
     chai.expect(rRemove.status).to.equal(200);
-    chai.expect((await api('get', SchoolsConstants.ApiPath, { cookie, tenant: portalID() })).status).to.equal(401);
+    chai.expect((await api('get', SchoolsConstants.ApiPath, { cookie, tenant: portalID() })).status).to.equal(403);
 
     // call: the next start (no active portal admin)
     process.env.SMALL_API_PORTAL_ADMIN_EMAIL = portalAdminEmail;
@@ -778,8 +779,11 @@ describe('Users Auth Functional', function () {
     const rDisable = await api('patch', path, { ...admin, body: { ...disable, password: Password } });
     chai.expect(rDisable.status).to.equal(200);
 
-    // check: the school refuses its members, its admin too
-    chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(401);
+    // check: the school refuses its members, its admin too: 403 with its code (the UI shows the school selection, the
+    // session goes on)
+    const rRefused = await api('get', ClassesConstants.ApiPath, admin);
+    chai.expect(rRefused.status).to.equal(403);
+    chai.expect(rRefused.body.code).to.equal('school-unavailable');
 
     // call: the portal admin makes it active again (the admin asks for it)
     const rActive = await api('put', path, { cookie: portalCookie, tenant: portalID(), body: { status: 'active' } });

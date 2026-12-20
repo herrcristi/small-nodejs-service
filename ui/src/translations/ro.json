@@ -205,6 +205,7 @@
   "students.edit": "Editează Student",
   "students.fetch.error": "Eroare la preluarea studenților",
   "sunday": "Duminică",
+  "table.pageText.more": "{start}-{stop} din {count}+",
   "target": "Țintă",
   "tenants": "Selectează școala",
   "tenants.description": "Alege școala",

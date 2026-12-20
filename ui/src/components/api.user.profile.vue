@@ -182,8 +182,10 @@
                     v-model="edit.birthday"
                     :label="t('birthday')"
                     readonly
+                    clearable
                     append-icon="mdi-calendar"
                     @click:append="birthdaymenu = true"
+                    @click:clear="clearBirthday"
                   />
                 </template>
                 <v-date-picker v-model="datePicker" show-adjacent-months @update:modelValue="onDatePicked" />
@@ -199,7 +201,12 @@
           <v-card-actions>
             <v-spacer />
             <v-btn text @click="editDialog = false">{{ t('cancel') }}</v-btn>
-            <v-btn color="primary" :disabled="!formValid || saveCall.inProgress" @click="handleSave">
+            <v-btn
+              color="primary"
+              :disabled="!formValid || saveCall.inProgress"
+              :loading="saveCall.loading"
+              @click="handleSave"
+            >
               {{ t('save') }}
             </v-btn>
           </v-card-actions>
@@ -391,8 +398,8 @@ function openEdit() {
 }
 
 /**
- * handle save: one save at a time (a second click sends nothing); the dialog closes when the call starts, and the edit
- * button shows the call until the answer; the snackbar tells the result
+ * handle save: one save at a time (a second click sends nothing); the dialog stays open until the answer
+ * (a spinner on its save button when it takes long): a failed save keeps what was typed, the snackbar tells why
  */
 async function handleSave() {
   await saveCall.run(onSave);
@@ -415,25 +422,22 @@ async function saveEdit() {
       // console.log('Saving profile, datePicker:', datePicker.value);
       // console.log('datePicker as ISO:', datePicker.value ? getUTCISOString(datePicker.value) : null);
 
-      // the fields left empty are not sent (the server refuses an empty value: a birthday that was never picked)
-      const payload = { name: edit.value.name.trim() };
-      if (datePicker.value) {
-        payload.birthday = getUTCISOString(datePicker.value);
-      }
-      if (edit.value.phoneNumber) {
-        payload.phoneNumber = edit.value.phoneNumber;
-      }
-      if (edit.value.address) {
-        payload.address = edit.value.address;
-      }
+      // a field left empty is sent empty: it clears the old value (a birthday, a phone or an address can be removed)
+      const payload = {
+        name: edit.value.name.trim(),
+        birthday: datePicker.value ? getUTCISOString(datePicker.value) : '',
+        phoneNumber: edit.value.phoneNumber || '',
+        address: edit.value.address || '',
+      };
       if (edit.value.language) {
         payload.language = edit.value.language;
       }
 
-      // the dialog closes: the edit button shows the call until the answer
-      editDialog.value = false;
-
+      // the dialog stays open until the answer
       await Api.updateUser(profile.value.id, payload);
+
+      // passed: the dialog closes
+      editDialog.value = false;
 
       // update store locally
       let auth = useAuthStore();
@@ -458,6 +462,14 @@ async function saveEdit() {
     snackbarColor.value = 'error';
     snackbar.value = true;
   }
+}
+
+/**
+ * clear the birthday (the save sends it empty: the old one is removed)
+ */
+function clearBirthday() {
+  datePicker.value = null;
+  edit.value.birthday = '';
 }
 
 function onDatePicked(value) {

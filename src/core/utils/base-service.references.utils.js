@@ -77,9 +77,13 @@ const Utils = {
   },
 
   /**
-   * populate
+   * populate: the references found get the info of their objects; in a list the ones not found are left out (a group
+   * with a valid and an unknown student keeps the valid one), a single reference not found is added to missingIDs (a
+   * schedule can not be without its class: the caller refuses the write), e.g.
+   *   students: [{ id: 'S1' }, { id: 'NO-SUCH' }] -> students: [{ id: 'S1', name: ... }]
+   *   class: { id: 'NO-SUCH' } -> missingIDs ['NO-SUCH']
    */
-  populate: (targetsMap, obj, fieldsPath, index /*use index to avoid slice*/) => {
+  populate: (targetsMap, obj, fieldsPath, index /*use index to avoid slice*/, missingIDs) => {
     const fieldName = fieldsPath[index];
     const field = obj[fieldName];
     if (!field) {
@@ -97,6 +101,8 @@ const Utils = {
           if (details) {
             Object.assign(o, details);
             newVals.push(o); // keep only found ones
+          } else if (!isArray) {
+            missingIDs.push(o.id);
           }
         }
       }
@@ -106,12 +112,22 @@ const Utils = {
       // intermediate fields
       if (Array.isArray(field)) {
         for (const i in field) {
-          Utils.populate(targetsMap, field[i], fieldsPath, index + 1);
+          Utils.populate(targetsMap, field[i], fieldsPath, index + 1, missingIDs);
         }
       } else if (typeof field === 'object') {
-        Utils.populate(targetsMap, field, fieldsPath, index + 1);
+        Utils.populate(targetsMap, field, fieldsPath, index + 1, missingIDs);
       }
     }
+  },
+
+  /**
+   * a single reference not found (409: it was deleted in the meantime, or it never existed), e.g.
+   *   'schedules[].location', ['L1'] -> 'The referenced location was not found, it may have been deleted: L1'
+   */
+  errorMissing: (fieldName, missingIDs) => {
+    const name = fieldName.split('.').pop();
+    const msg = `The referenced ${name} was not found, it may have been deleted: ${missingIDs.join(', ')}`;
+    return { status: 409, error: { message: msg, error: new Error(msg) } };
   },
 };
 
@@ -179,9 +195,16 @@ const Public = {
     }
 
     // update info, with the translations of the referenced object (configRef.translations: _lang_en.user.status)
+    const missingIDs = [];
     for (let i in objs) {
-      Utils.populate(targetsMap, objs[i], fieldsPath, 0);
+      Utils.populate(targetsMap, objs[i], fieldsPath, 0, missingIDs);
       TranslationsUtils.addReferenceTranslations(objs[i], configRef, objs[i][configRef.fieldName], _ctx);
+    }
+
+    // a single reference not found: the write is refused (a schedule without its class, or a location of its
+    // schedules that is gone, would be stored with null), a list keeps the ones found
+    if (missingIDs.length) {
+      return Utils.errorMissing(configRef.fieldName, missingIDs);
     }
 
     console.log(`\nTargets expanded for field '${configRef.fieldName}'`);

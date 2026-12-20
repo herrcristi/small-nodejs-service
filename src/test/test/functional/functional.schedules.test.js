@@ -59,6 +59,7 @@ describe('Schedules Functional', function () {
       data: [...testSchedules],
       meta: {
         count: testSchedules.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {

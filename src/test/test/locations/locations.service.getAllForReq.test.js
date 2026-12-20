@@ -68,6 +68,7 @@ describe('Locations Service', function () {
         data: [...testLocations],
         meta: {
           count: testLocations.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

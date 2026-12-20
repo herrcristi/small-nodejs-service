@@ -53,6 +53,7 @@ describe('Schools Functional', function () {
       data: [...testSchools],
       meta: {
         count: testSchools.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {
@@ -80,6 +81,7 @@ describe('Schools Functional', function () {
       data: [...testSchools],
       meta: {
         count: testSchools.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {
@@ -107,6 +109,7 @@ describe('Schools Functional', function () {
       data: [testSchools[0]],
       meta: {
         count: 1,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {
@@ -134,6 +137,7 @@ describe('Schools Functional', function () {
       data: [],
       meta: {
         count: 0,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {

@@ -68,6 +68,7 @@ describe('Schedules Service', function () {
         data: [...testSchedules],
         meta: {
           count: testSchedules.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

@@ -6,6 +6,7 @@
     :headers="headers"
     :items="items"
     :items-length="totalItems"
+    :page-text="pageText"
     :loading="loading"
     :search="filter"
     :no-data-text="nodatatext"
@@ -370,6 +371,7 @@ const props = defineProps({
  */
 const items = ref([]);
 const totalItems = ref(0);
+const moreThanCount = ref(false); // the list has more objects than it counted (meta.moreThanCount): "1-50 of 1000+"
 const filter = ref(''); // the search of the table (a change loads the list)
 const filterInput = ref(''); // the text of the filter field
 const loading = ref(true);
@@ -377,6 +379,20 @@ const nodatatext = ref('');
 
 // the list calls: only the answer of the latest one is shown
 const listCalls = ComponentUtils.useLatestCall();
+
+/**
+ * the text of the footer: "1-50 of 1000+" when there are more objects than counted (the count stops at 1000, or at
+ * the end of the page asked), otherwise the one of Vuetify ("1-50 of 37")
+ */
+const pageText = computed(() => {
+  if (!moreThanCount.value) {
+    return '$vuetify.dataFooter.pageText';
+  }
+  const { page, itemsPerPage } = lastRequestParams.value;
+  const start = itemsPerPage > 0 ? (page - 1) * itemsPerPage + 1 : 1;
+  const stop = start + items.value.length - 1;
+  return t('table.pageText.more', { start, stop, count: totalItems.value - 1 });
+});
 
 // the filter is searched after a pause in typing (one request, not one per key)
 const FilterDelay = 300; // ms
@@ -495,7 +511,15 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
     }
 
     // response
-    totalItems.value = response.data?.meta?.count || 0;
+    // the count stops at 1000 (meta.moreThanCount: there are more); past it the page itself tells the rest: a page that
+    // is not full is the last one (its total is known), a full one may have more after it (one more, so the next page
+    // can be asked), e.g. skip 2000, 50 rows -> 2051 ("2001-2050 of 2050+"); skip 2000, 37 rows -> 2037
+    const meta = response.data?.meta || {};
+    const rows = response.data?.data || [];
+    const end = start + rows.length;
+    const isFullPage = rows.length === itemsPerPage;
+    moreThanCount.value = !!meta.moreThanCount && (isFullPage || end <= meta.count);
+    totalItems.value = moreThanCount.value ? Math.max(meta.count, end) + 1 : Math.max(meta.count || 0, end);
     items.value = response.data?.data || [];
     nodatatext.value = '';
   } catch (e) {
@@ -509,6 +533,7 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
     const errText = ComponentUtils.getErrorText(e, t);
     nodatatext.value = errText;
     totalItems.value = 0;
+    moreThanCount.value = false;
     items.value = [];
 
     snackbarText.value = (t('fetch.error') || 'Error fetching') + ' - ' + errText;

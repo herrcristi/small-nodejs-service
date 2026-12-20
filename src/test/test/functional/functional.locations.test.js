@@ -57,6 +57,7 @@ describe('Locations Functional', function () {
       data: [...testLocations],
       meta: {
         count: testLocations.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {

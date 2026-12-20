@@ -465,4 +465,57 @@ describe('Base Service', function () {
       ],
     });
   }).timeout(10000);
+  /**
+   * a single reference not found refuses the write (409): a schedule can not be stored without its class
+   */
+  it('should call populate and refuse a single reference not found', async () => {
+    const objs = [{ id: 'id1', name: 'name1', target: 'NO-SUCH' }];
+    sinon.stub(config.references[0].service, 'getAllByIDs').returns({ status: 200, value: [] });
+
+    // call
+    let res = await ReferencesUtils.populate(config.references[0], objs, _ctx);
+    console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
+
+    // check
+    chai.expect(res.status).to.equal(409);
+    chai.expect(res.error.message).to.equal('The referenced target was not found, it may have been deleted: NO-SUCH');
+  }).timeout(10000);
+
+  /**
+   * a single reference inside a list (schedules[].location) not found: refused too, with the last name of its field
+   */
+  it('should call populate and refuse a single reference of a list not found', async () => {
+    const configRef = {
+      fieldName: 'schedules[].location',
+      service: { getAllByIDs: () => ({ status: 200, value: [{ id: 'L1', name: 'Room 1' }] }) },
+    };
+    const objs = [{ id: 'id1', schedules: [{ location: 'L1' }, { location: 'NO-SUCH-1' }, { location: 'NO-SUCH-2' }] }];
+
+    // call
+    let res = await ReferencesUtils.populate(configRef, objs, _ctx);
+
+    // check
+    chai.expect(res.status).to.equal(409);
+    chai
+      .expect(res.error.message)
+      .to.equal('The referenced location was not found, it may have been deleted: NO-SUCH-1, NO-SUCH-2');
+  }).timeout(10000);
+
+  /**
+   * a list keeps the references found and leaves out the unknown ones (a group with a valid and an unknown student)
+   */
+  it('should call populate and keep the found ones of a list', async () => {
+    const configRef = {
+      fieldName: 'students[]',
+      service: { getAllByIDs: () => ({ status: 200, value: [{ id: 'S1', name: 'Student 1' }] }) },
+    };
+    const objs = [{ id: 'G1', students: [{ id: 'S1' }, { id: 'NO-SUCH' }] }];
+
+    // call
+    let res = await ReferencesUtils.populate(configRef, objs, _ctx);
+
+    // check
+    chai.expect(res.status).to.equal(200);
+    chai.expect(objs[0].students).to.deep.equal([{ id: 'S1', name: 'Student 1' }]);
+  }).timeout(10000);
 });

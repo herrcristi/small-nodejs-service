@@ -48,6 +48,25 @@ describe('DB-Ops Utils', function () {
       status: 200,
       value: 5,
     });
+    chai.expect(collection.countDocuments.args[0][1]).to.not.have.property('limit');
+  }).timeout(10000);
+
+  /**
+   * getAllCount with a limit: the count stops there (a list does not count a whole large collection)
+   */
+  it('should getAllCount with a count limit', async () => {
+    let filter = { filter: { status: 'active' }, countLimit: 1001 };
+
+    let collection = {};
+    collection.countDocuments = sinon.stub().returns(1001);
+
+    // call
+    let res = await DbOpsUtils.getAllCount({ ...config, collection }, filter, _ctx);
+
+    // check: the limit is given to the count, without one there is none (previous test)
+    chai.expect(collection.countDocuments.args[0][0]).to.deep.equal({ status: 'active' });
+    chai.expect(collection.countDocuments.args[0][1].limit).to.equal(1001);
+    chai.expect(res.value).to.equal(1001);
   }).timeout(10000);
 
   /**

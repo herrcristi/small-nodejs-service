@@ -57,6 +57,7 @@ describe('Groups Functional', function () {
       data: [...testGroups],
       meta: {
         count: testGroups.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {

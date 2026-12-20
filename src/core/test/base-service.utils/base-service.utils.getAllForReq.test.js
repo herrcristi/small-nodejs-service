@@ -88,6 +88,7 @@ describe('Base Service', function () {
         ],
         meta: {
           count: 1,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,
@@ -128,7 +129,7 @@ describe('Base Service', function () {
 
     // check
     chai.expect(res).to.deep.equal({
-      status: 206,
+      status: 200, // a page of a longer list: 200 too, the meta says where it is
       value: {
         data: [
           {
@@ -137,6 +138,7 @@ describe('Base Service', function () {
         ],
         meta: {
           count: 2,
+          moreThanCount: false,
           limit: 1,
           skip: 0,
           sort: { id: 1 },

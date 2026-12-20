@@ -68,6 +68,7 @@ describe('Students Service', function () {
         data: [...testStudents],
         meta: {
           count: testStudents.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,
