@@ -652,6 +652,15 @@ const Private = {
   },
 
   /**
+   * the school of the request can not be used (disabled, or not a member anymore), e.g.
+   *   'School is disabled' -> { status: 403, error: { message, error, code: 'school-unavailable' } }
+   */
+  errorSchoolUnavailable: (msg) => {
+    const code = UsersAuthConstants.SchoolUnavailableCode;
+    return { status: 403, error: { message: msg, error: new Error(msg), code } };
+  },
+
+  /**
    * validate route
    * _ctx: { userID, username, tenantID }
    * returns { status, value, tenantName, tenantVerified } or { status, error }
@@ -685,18 +694,17 @@ const Private = {
       }
     }
 
-    // validate per tenant (a membership with a role)
+    // validate per tenant (a membership with a role): not a member, or a disabled school, is a refusal of the school
+    // (403 with its code), not of the session (401 would send the UI to the login while the user is logged in)
     const memberships = Private.getMemberships(user);
     const validSchool = memberships.find((item) => item.id === _ctx.tenantID);
     if (!validSchool) {
-      const msg = 'Failed to validate school';
-      return { status: 401, error: { message: msg, error: new Error(msg) } };
+      return Private.errorSchoolUnavailable('Failed to validate school');
     }
 
     // validate school is not disabled
     if (validSchool.status === SchoolsRest.Constants.Status.Disabled) {
-      const msg = 'School is disabled';
-      return { status: 401, error: { message: msg, error: new Error(msg) } };
+      return Private.errorSchoolUnavailable('School is disabled');
     }
 
     // validate also route

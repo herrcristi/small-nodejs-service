@@ -22,11 +22,15 @@ import SchoolSettings from '../components/api.school.settings.vue';
 
 import { useAppStore } from '../stores/stores.js';
 
-// Flag to track if bootstrap is complete
-let isBootstrapComplete = false;
+// the bootstrap (the session and the school restored from the cookie, main.js): the guard waits for it, so the first
+// navigation (a deep link, a refresh) is checked with the permissions of the user, like the next ones
+let resolveBootstrap = null;
+const bootstrapDone = new Promise((resolve) => {
+  resolveBootstrap = resolve;
+});
 
 export function setBootstrapComplete() {
-  isBootstrapComplete = true;
+  resolveBootstrap();
 }
 
 const Router = createRouter({
@@ -196,15 +200,14 @@ const Router = createRouter({
 
 // navigation guard - redirect to /login if route requires auth and user is not authenticated
 // cookie is sent automatically by browser; 401 responses are caught by interceptors
-Router.beforeEach((to, from, next) => {
+// e.g. /schools opened directly by a school admin -> '/' (it is not a portal admin), after the bootstrap
+Router.beforeEach(async (to) => {
   if (!to.meta || to.meta.requiresAuth === false) {
-    return next();
+    return true;
   }
 
-  // skip auth checks until bootstrap is complete
-  if (!isBootstrapComplete) {
-    return next();
-  }
+  // the first navigation starts before the bootstrap ends (app.use(Router)): it waits for it, never skips the checks
+  await bootstrapDone;
 
   const appStore = useAppStore();
   const tenantID = appStore?.tenantID;
@@ -213,20 +216,20 @@ Router.beforeEach((to, from, next) => {
   // check tenant
   if (tenantID) {
     if (to.meta.requiresPortalAdmin && !appStore?.rolesPermissions?.schools?.read) {
-      return next('/');
+      return '/';
     }
     if (to.meta.requiresSchoolAdmin && !appStore?.rolesPermissions?.settings?.read) {
-      return next('/');
+      return '/';
     }
-    return next();
+    return true;
   }
 
   // redirect to tenant select if authenticated but no tenant selected (a page without a school is opened)
   if (to.path === '/tenants' || to.meta.noTenant) {
-    return next();
+    return true;
   }
 
-  return next({ path: '/tenants', query: { next: nextPath } });
+  return { path: '/tenants', query: { next: nextPath } };
 });
 
 export default Router;

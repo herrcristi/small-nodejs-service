@@ -290,8 +290,9 @@ const Public = {
       return rInvite;
     }
 
-    // success
-    return rInvite;
+    // success: the answer has the school created, e.g. { ..., school: { id, name: 'School A', status: 'pending' } }
+    const school = { id: schoolID, name: schoolName, status: rSchool.value.status };
+    return { ...rInvite, value: { ...rInvite.value, school } };
   },
 
   /**

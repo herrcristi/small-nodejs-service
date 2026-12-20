@@ -45,7 +45,12 @@
       <v-card-actions>
         <v-spacer />
         <v-btn text @click="inviteDialog = false">{{ t('cancel') }}</v-btn>
-        <v-btn color="primary" :disabled="!inviteFormValid || saveCall.inProgress" @click="handleInvite">
+        <v-btn
+          color="primary"
+          :disabled="!inviteFormValid || saveCall.inProgress"
+          :loading="saveCall.loading"
+          @click="handleInvite"
+        >
           {{ t('save') }}
         </v-btn>
       </v-card-actions>
@@ -201,8 +206,8 @@ function openInvite() {
 }
 
 /**
- * invite: one call at a time (a second click sends nothing); the dialog closes when the call starts, and the + shows
- * it until the answer; the snackbar tells the result
+ * invite: one call at a time (a second click sends nothing); the dialog stays open until the answer (a spinner
+ * on its button when it takes long): a failed invite keeps what was typed, the snackbar tells why
  */
 async function handleInvite() {
   await saveCall.run(invite);
@@ -219,13 +224,11 @@ async function invite() {
   const apiFn = { create: (payload) => Api.inviteSchoolAdmin(props.itemID, payload.email, payload.language) };
   const snackbarO = { ref: snackbar, text: snackbarText, color: snackbarColor };
 
-  // the dialog closes: the + shows the call
-  inviteDialog.value = false;
-
   // the answer of an invite is the same for every case: the text says only that it was sent
   const payload = { email: inviteEmail.value.trim(), language: inviteLanguage.value };
   const ok = await ComponentsUtils.Edit.add(apiFn, payload, snackbarO, t, { successKey: 'invite.success' });
   if (ok) {
+    inviteDialog.value = false;
     await load();
   }
 }

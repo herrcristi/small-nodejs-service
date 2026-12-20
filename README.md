@@ -212,7 +212,7 @@ flowchart LR
   t -->|"yes"| a{"Current terms accepted?"}
   a -->|"no"| e4["403, except to accept them"]
   a -->|"yes"| m{"Member of this school?"}
-  m -->|"no"| e2["401 or 403"]
+  m -->|"no"| e2["403: the school selection"]
   m -->|"yes"| p{"Role allows this route?"}
   p -->|"no"| e3["403"]
   p -->|"yes"| s["Service handles it, for this school only"]

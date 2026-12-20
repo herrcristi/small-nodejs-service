@@ -31,7 +31,13 @@
       <v-card-actions>
         <v-spacer />
         <v-btn text @click="emit('update:modelValue', false)">{{ t('cancel') }}</v-btn>
-        <v-btn color="primary" :disabled="!formValid || saveCall.inProgress" @click="handleSave">{{ t('save') }}</v-btn>
+        <v-btn
+          color="primary"
+          :disabled="!formValid || saveCall.inProgress"
+          :loading="saveCall.loading"
+          @click="handleSave"
+          >{{ t('save') }}</v-btn
+        >
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -100,8 +106,8 @@ watch(
 );
 
 /**
- * handle save: one call at a time (a second click sends nothing); the dialog closes when the call starts, and the
- * button that opened it shows the call until the answer; the snackbar tells the result
+ * handle save: one call at a time (a second click sends nothing); the dialog stays open until the
+ * answer (a spinner on its button when it takes long): a failed call keeps what was typed, the snackbar tells why
  */
 async function handleSave() {
   await saveCall.run(save, props.user?.id);
@@ -121,9 +127,7 @@ async function save() {
   const id = props.user?.id;
   const name = `${itemData.name || ''}`.trim();
 
-  // the dialog closes: the button that opened it shows the call
-  emit('update:modelValue', false);
-
+  // the dialog stays open until the answer
   try {
     if (name !== props.user?.name) {
       await Api.updateUser(id, { name });
@@ -131,6 +135,9 @@ async function save() {
     if (!isSelf.value && itemData.status !== props.user?.status) {
       await Api.updateUserStatus(id, { status: itemData.status });
     }
+
+    // passed: the dialog closes
+    emit('update:modelValue', false);
 
     snackbarText.value = t('update.success');
     snackbarColor.value = 'success';

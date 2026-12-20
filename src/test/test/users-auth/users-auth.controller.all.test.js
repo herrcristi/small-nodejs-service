@@ -630,6 +630,30 @@ describe('Users Auth Controller', function () {
   }).timeout(10000);
 
   /**
+   * s2s + token validate refused because of the school: 403 with its code, for the service that asked (it sends it to
+   * the UI, which shows the school selection)
+   */
+  it('should s2s+token validate refuse the school with its code', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersToken)[0];
+
+    // stub
+    sinon.stub(RestCommunicationsUtils, 'restValidation').returns({ status: 200, value: {} });
+    const error = { message: 'School is disabled', error: new Error('School is disabled'), code: 'school-unavailable' };
+    sinon.stub(UsersAuthService, 'validate').returns({ status: 403, error });
+
+    // call
+    let res = await supertest(TestConstants.WebServer)
+      .get(`${UsersAuthConstants.ApiPathInternal}/validate`)
+      .set('authorization', `Bearer ${UsersAuthConstants.AuthToken}=${testUser.token}`)
+      .set('Origin', TestConstants.WebServer);
+    console.log(`\nTest returned: ${JSON.stringify(res?.body, null, 2)}\n`);
+
+    // check
+    chai.expect(res.status).to.equal(403);
+    chai.expect(res.body.code).to.equal('school-unavailable');
+  }).timeout(10000);
+
+  /**
    * s2s middleware validate fail
    */
   it('should s2s middleware validate fail', async () => {

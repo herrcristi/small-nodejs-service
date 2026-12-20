@@ -145,6 +145,8 @@ For scalability, severity is about the capacity and availability question being 
 9. Events: every change raises an event that names who did it, also when nobody is logged in (the start, the timers, a public form), and that has a message in every language. An event refused by its own validation is lost without an error: look for refusals in the logs of a full run.
 10. Agreements: a new account accepts them when it is set up; an account without them, or with an older version, logs in but reaches only the routes to accept them (and itself, the logout, the delete of its account); a document changed between reading and accepting is refused; nobody accepts for someone else (the profile and the admin routes do not take them); the documents are shown as text in every language, with the configured operator.
 
+**Traps seen in this project (fixed).** References that are silently dropped (a write with a class that is not found stored a schedule without it: a single reference that is not found must refuse the write); status codes that do not match what happened (a school that can not be used answered `401` and sent the UI to the login page, a page of a list answered `206`).
+
 **How to discover.** Trace the real code for each flow and write the trace as a numbered list of calls with the data at each step. Then break each step in turn (make the call fail, make the process stop) and check the state. Ask, for every action in the UI, what actually changed in the database.
 
 ## Concurrency review

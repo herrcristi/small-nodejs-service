@@ -26,7 +26,12 @@
       <v-card-actions>
         <v-spacer />
         <v-btn text @click="closeDialog">{{ t('cancel') }}</v-btn>
-        <v-btn color="primary" :disabled="!emailFormValid || saveCall.inProgress" @click="handleSubmit">
+        <v-btn
+          color="primary"
+          :disabled="!emailFormValid || saveCall.inProgress"
+          :loading="saveCall.loading"
+          @click="handleSubmit"
+        >
           {{ t('save') }}
         </v-btn>
       </v-card-actions>
@@ -106,8 +111,8 @@ function closeDialog() {
 }
 
 /**
- * handle submit: one call at a time (a second click sends nothing); the dialog closes when the call starts, and the
- * button that opened it shows the call until the answer; the snackbar tells the result
+ * handle submit: one call at a time (a second click sends nothing); the dialog stays open until the
+ * answer (a spinner on its button when it takes long): a failed call keeps what was typed, the snackbar tells why
  */
 async function handleSubmit() {
   await saveCall.run(submitEmail);
@@ -124,15 +129,17 @@ async function submitEmail() {
     }
   }
 
-  // the dialog closes and is cleared (the password is not kept): the button that opened it shows the call
+  // the dialog stays open until the answer: a wrong current password can be typed again
   const username = emailNew.value;
   const password = emailPassword.value;
-  emailDialog.value = false;
-  emailNew.value = '';
-  emailPassword.value = '';
 
   try {
     await Api.updateUsername({ username, password });
+
+    // passed: the dialog closes and is cleared (the password is not kept)
+    emailDialog.value = false;
+    emailNew.value = '';
+    emailPassword.value = '';
 
     // update store and local profile
     const auth = useAuthStore();

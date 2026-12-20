@@ -252,7 +252,8 @@ const Public = {
   /**
    * count the objects of a filter
    * config: { serviceName, collection, maxTimeMS }
-   * filter: { filter }
+   * filter: { filter, countLimit? } countLimit: count at most this many (a list does not count a whole large
+   *   collection), e.g. { filter: { status: 'active' }, countLimit: 1001 } -> 1001 when there are 5000
    * options: { readPreference? } the options of the read, built by the caller (see getAll), otherwise null
    * return: { status, value } or { status, error: { message, error } }
    */
@@ -261,7 +262,11 @@ const Public = {
     const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
 
     try {
-      const count = await config.collection.countDocuments(filter.filter, { ...options, maxTimeMS: config.maxTimeMS });
+      const countOptions = { ...options, maxTimeMS: config.maxTimeMS };
+      if (filter.countLimit) {
+        countOptions.limit = filter.countLimit;
+      }
+      const count = await config.collection.countDocuments(filter.filter, countOptions);
 
       console.log(
         `\nDB Calling: ${

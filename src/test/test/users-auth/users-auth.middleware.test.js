@@ -116,4 +116,29 @@ describe('Users Auth Middleware', function () {
     chai.expect(req._ctx.tenantID).to.equal(undefined);
     chai.expect(req._ctx.roles).to.deep.equal([]); // no roles without a school
   });
+  /**
+   * the school of the request can not be used (disabled, or not a member anymore): 403 with its code, so the UI shows
+   * the school selection (not the login: the session goes on); another refusal has no code
+   */
+  it('should answer the code of a refusal of the school', async () => {
+    const error = { message: 'School is disabled', error: new Error('School is disabled'), code: 'school-unavailable' };
+    sinon
+      .stub(UsersAuthRest, 'validate')
+      .onFirstCall()
+      .resolves({ status: 403, error })
+      .onSecondCall()
+      .resolves({ status: 403, error: { message: 'Route is not accesible', error: new Error('Route') } });
+    const res = { status: sinon.stub().returnsThis(), json: sinon.stub().returnsThis(), end: sinon.stub() };
+    const next = sinon.stub();
+
+    // call: the school refused, then a route refused
+    await UsersAuthMiddleware.middleware(getReq('/api/v1/students', 'school-a'), res, next);
+    await UsersAuthMiddleware.middleware(getReq('/api/v1/students', 'school-a'), res, next);
+
+    // check
+    chai.expect(next.callCount).to.equal(0);
+    chai.expect(res.status.args.map((args) => args[0])).to.deep.equal([403, 403]);
+    chai.expect(res.json.firstCall.args[0].code).to.equal('school-unavailable');
+    chai.expect(res.json.secondCall.args[0]).to.not.have.property('code');
+  });
 });

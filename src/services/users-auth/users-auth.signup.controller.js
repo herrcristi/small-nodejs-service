@@ -41,8 +41,9 @@ const Public = {
         return res.status(r.status).json(message);
       }
 
-      // a school was created; its first admin is invited (the same answer for a new or an existing user)
-      const answer = Private.inviteAnswer(r);
+      // a school was created; its first admin is invited (the same answer for a new or an existing user), with the
+      // school, e.g. { username, type, school: { id, name, status: 'pending' } }
+      const answer = { ...Private.inviteAnswer(r), school: r.value.school };
       res.status(201).json(answer);
     } catch (e) {
       const message = await RestMessagesUtils.exception(e, _ctx);

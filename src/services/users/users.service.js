@@ -46,12 +46,13 @@ const Schema = {
   // the profile fields that the user (and the admins of the school) can change
   UserProfile: Joi.object().keys({
     name: Joi.string().trim().min(1).max(128), // without the spaces around it (only spaces: refused)
-    birthday: Joi.string().isoDate(), // kept as an iso string (a date would be converted to a Date object)
+    // an empty value clears the field, e.g. { birthday: '', phoneNumber: '', address: '' }
+    birthday: Joi.string().isoDate().allow(''), // kept as an iso string (a date would be converted to a Date object)
     phoneNumber: Joi.string()
-      .min(1)
+      .allow('')
       .max(32)
-      .regex(/^(\d|\+|\-|\.|' ')*$/), // allow 0-9 + - . in any order
-    address: Joi.string().min(1).max(256),
+      .regex(/^[0-9+\-. ]*$/), // 0-9 + - . and spaces, e.g. '+40 721-123.456'
+    address: Joi.string().allow('').max(256),
     language: Joi.string().valid(...WebServerConstants.Languages), // the language of the UI (and of its emails)
   }),
 

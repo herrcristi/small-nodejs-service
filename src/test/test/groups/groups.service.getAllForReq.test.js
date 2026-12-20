@@ -68,6 +68,7 @@ describe('Groups Service', function () {
         data: [...testGroups],
         meta: {
           count: testGroups.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

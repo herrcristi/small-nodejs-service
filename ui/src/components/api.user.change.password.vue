@@ -34,7 +34,12 @@
       <v-card-actions>
         <v-spacer />
         <v-btn text @click="closeDialog">{{ t('cancel') }}</v-btn>
-        <v-btn color="primary" :disabled="!passwordFormValid || saveCall.inProgress" @click="handleSubmit">
+        <v-btn
+          color="primary"
+          :disabled="!passwordFormValid || saveCall.inProgress"
+          :loading="saveCall.loading"
+          @click="handleSubmit"
+        >
           {{ t('save') }}
         </v-btn>
       </v-card-actions>
@@ -125,8 +130,8 @@ function closeDialog() {
 }
 
 /**
- * handle submit: one call at a time (a second click sends nothing); the dialog closes when the call starts, and the
- * button that opened it shows the call until the answer; the snackbar tells the result
+ * handle submit: one call at a time (a second click sends nothing); the dialog stays open until the
+ * answer (a spinner on its button when it takes long): a failed call keeps what was typed, the snackbar tells why
  */
 async function handleSubmit() {
   await saveCall.run(submitPassword);
@@ -143,17 +148,19 @@ async function submitPassword() {
     }
   }
 
-  // the dialog closes and is cleared (the passwords are not kept): the button that opened it shows the call
+  // the dialog stays open until the answer: a wrong current password can be typed again
   const oldPassword = passwordOld.value;
   const newPassword = passwordNew.value;
-  passwordDialog.value = false;
-  passwordOld.value = '';
-  passwordNew.value = '';
-  passwordConfirm.value = '';
 
   try {
     // current user
     await Api.updateUserPassword({ oldPassword, newPassword });
+
+    // passed: the dialog closes and is cleared (the passwords are not kept)
+    passwordDialog.value = false;
+    passwordOld.value = '';
+    passwordNew.value = '';
+    passwordConfirm.value = '';
 
     snackbarText.value = t('password.change.success');
     snackbarColor.value = 'success';

@@ -199,6 +199,7 @@ describe('Users Functional', function () {
       data: [...testUsers],
       meta: {
         count: testUsers.length,
+        moreThanCount: false,
         limit: 10000,
         skip: 0,
         sort: {

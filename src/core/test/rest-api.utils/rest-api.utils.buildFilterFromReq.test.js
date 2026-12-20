@@ -59,6 +59,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -100,6 +101,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: {
           name: 1,
@@ -142,6 +144,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -182,6 +185,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -229,6 +233,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -266,6 +271,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -299,6 +305,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },
@@ -338,6 +345,7 @@ describe('Rest Api Utils', function () {
         },
         skip: 1,
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         projection: {
           _id: 0,
           id: 1,
@@ -419,6 +427,7 @@ describe('Rest Api Utils', function () {
           _id: 0,
         },
         limit: 10000,
+        countLimit: 1001, // the count stops at 1000 (one more: there are more)
         skip: 0,
         sort: undefined,
       },

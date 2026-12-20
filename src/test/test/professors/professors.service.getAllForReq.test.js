@@ -69,6 +69,7 @@ describe('Professors Service', function () {
         data: [...testProfessors],
         meta: {
           count: testProfessors.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

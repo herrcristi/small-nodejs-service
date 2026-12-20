@@ -151,7 +151,7 @@ On top of the role, some routes use the special rule **current user**: any membe
 
 Admins add and remove people **by their roles**: a school admin adds a role with an invitation and removes it with `PATCH /users-auth/school/user/:uid` (or the delete of the person on its page), and a portal admin does the same for the admins of a school and for the portal admins. This changes only the roles of the user in that school; the account and the other schools are not touched. Only the user changes its own email.
 
-The exact routes of each role are in `src/services/config.roles.routes.json`. A route not listed for a role is refused (`403`; `401` when the user is not a member of the tenant or the school is disabled).
+The exact routes of each role are in `src/services/config.roles.routes.json`. A route not listed for a role is refused (`403`). A school the user can not use (not a member of it, or the school is disabled) answers `403` with `code: "school-unavailable"`: the session goes on, and the UI forgets the school and shows the school selection. `401` is only for a missing or ended session (the UI shows the login).
 
 ## Who can see what
 
@@ -377,7 +377,7 @@ What the design promises and what has been checked to hold, by attacking it and 
 | Startup           | The Portal School is created once; a restart changes nothing. A bad configuration (a Portal School id that is not a UUID, an invalid first-admin email, a Portal School that is not active) stops the start with a clear message                                                                                                                                                                                  |
 | Cost              | Nothing in the request path fans out without a bound. Notification delivery is one update per changed record and reference                                                                                                                                                                                                                                                                                        |
 | Database          | A request waits a bounded time for a database connection (30 seconds by default) and a database call runs a bounded time (30 seconds by default, then the database stops it); after either it answers `503`. Each process opens a bounded number of connections to each member of the replica set (16 by default). All three are set with `SMALL_API_DATABASE_LIMITS`                                             |
-| The UI            | An action sends one call, also on a double click. A dialog closes when its call starts; the button that opened it is disabled until the answer, with a spinner when the call takes longer than 300 ms, and the snackbar tells the result. A list or a details panel shows only the answer of its latest call, and a refused request shows its reason                                                              |
+| The UI            | An action sends one call, also on a double click. A dialog stays open until its call answers: its save button and the button that opened it are disabled, with a spinner when the call takes longer than 300 ms. A failed save keeps what was typed and the snackbar tells why; a save that passed closes the dialog. A list or a details panel shows only the answer of its latest call, and a refused request shows its reason                                                              |
 
 ### Caveats
 
@@ -865,19 +865,19 @@ Every user accepts three agreements before using the account, one checkbox each,
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Prefixes       | Public routes use `/api/v1`. Internal service routes use `/api/internal_v1` and are not for browsers or third parties                                                                                                                                                                |
 | Authentication | The HttpOnly cookie, plus `x-tenant-id` on tenant routes                                                                                                                                                                                                                             |
-| Lists          | `GET` on a collection returns `{ data, meta }`, where `meta` has `count`, `limit`, `skip`, and `sort`. A partial list returns `206`. `limit` is from 1, or `-1` for all (at most 10000); `skip` is from 0                                                                            |
+| Lists          | `GET` on a collection returns `{ data, meta }`, where `meta` has `count`, `moreThanCount`, `limit`, `skip`, and `sort`; a list answers `200`, a page of it too. `count` stops at 1000, whatever the page asked (counting a whole large school on every list is slow): `moreThanCount: true` says there are more, and the UI shows "1-50 of 1000+". Past 1000 the UI goes on page by page (a full page shows "2001-2050 of 2050+", the last one its total); the end of a long list is reached by sorting it the other way, or narrowed by a search. `limit` is from 1, or `-1` for all (at most 10000); `skip` is from 0                                                                            |
 | Queries        | The `api-query-params` syntax: `limit`, `skip`, `sort`, `projection`, and the filters a service allows, with the allowed operators only. A search is a regular expression: the UI escapes the typed text and matches the letters with or without diacritics                          |
 | Languages      | A translated field (`_lang_<language>.status`, `_lang_<language>.user.status`) is searched in the language of the request (`x-lang`, the language of the UI); a filter of another language is refused                                                                                |
-| Input          | The owning service validates the JSON body (none is `{}`, another content type is `415`). Unknown fields are rejected and an empty change is refused; related ids are looked up and the references are filled in                                                                     |
+| Input          | The owning service validates the JSON body (none is `{}`, another content type is `415`). Unknown fields are rejected and an empty change is refused; related ids are looked up and the references are filled in. A single reference that is not found (the class of a schedule, the location of its times) refuses the write (`409`: it may have been deleted meanwhile); in a list the unknown ones are left out (a group keeps its valid students)                                                                     |
 | `PATCH`        | Uses `set`, `add`, `remove`, or `unset`, depending on the service. The examples below show relation updates                                                                                                                                                                          |
-| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used or a wrong current password, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
+| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used, a wrong current password or a referenced object not found, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one; a `403` for the school has `code: "school-unavailable"` (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
 
 Example list response:
 
 ```json
 {
   "data": [{ "id": "class-1", "name": "Mathematics 1A", "status": "active" }],
-  "meta": { "count": 1, "limit": 20, "skip": 0 }
+  "meta": { "count": 1, "moreThanCount": false, "limit": 20, "skip": 0 }
 }
 ```
 
@@ -950,6 +950,7 @@ curl --cookie cookies.txt -H "x-tenant-id: $TENANT_ID" \
   -H 'Content-Type: application/json' \
   --data '{"email":"admin@example.test","school":{"name":"North School","description":"North campus"}}' \
   "$API/users-auth/signup"
+# -> 201 {"username":"admin@example.test","type":"user-auth","school":{"id":"...","name":"North School","status":"pending"}}
 
 # the portal admins ($TENANT_ID is the Portal School)
 

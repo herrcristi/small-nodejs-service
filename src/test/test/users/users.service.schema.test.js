@@ -215,6 +215,25 @@ describe('Users Service', function () {
   }).timeout(10000);
 
   /**
+   * schema put: an empty birthday, phone or address clears it; a phone has digits, + - . and spaces
+   */
+  it('should validate put schema with empty profile fields', async () => {
+    // empty: accepted (the old value is removed)
+    let res = UsersService.Validators.Put.validate({ name: 'Name', birthday: '', phoneNumber: '', address: '' });
+    chai.expect(res.error).to.equal(undefined);
+
+    // a phone with spaces: accepted
+    res = UsersService.Validators.Put.validate({ phoneNumber: '+40 721-123.456' });
+    chai.expect(res.error).to.equal(undefined);
+
+    // a phone with a letter, a birthday that is not a date: refused
+    res = UsersService.Validators.Put.validate({ phoneNumber: '+40 72a' });
+    chai.expect(res.error.details[0].message).to.include('"phoneNumber" with value');
+    res = UsersService.Validators.Put.validate({ birthday: 'tomorrow' });
+    chai.expect(res.error.details[0].message).to.include('"birthday" must be in iso format');
+  }).timeout(10000);
+
+  /**
    * schema putEmail
    */
   it('should validate putEmail schema', async () => {

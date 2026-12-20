@@ -45,7 +45,13 @@ describe('Users Auth Signup Controller', function () {
       // the real result of the service (the invite of the first admin)
       return {
         status: 200,
-        value: { userID: 'user1', username: testUser.email, name: 'Big Ben', type: UsersAuthConstants.Type },
+        value: {
+          userID: 'user1',
+          username: testUser.email,
+          name: 'Big Ben',
+          type: UsersAuthConstants.Type,
+          school: { id: 'school1', name: 'School 1', status: 'pending' },
+        },
       };
     });
 
@@ -59,8 +65,13 @@ describe('Users Auth Signup Controller', function () {
     // check
     chai.expect(res.status).to.equal(201);
     chai.expect(stubService.callCount).to.equal(1);
-    // a school was created (201); the answer does not tell if the admin had an account, nor its id or name
-    chai.expect(res.body).to.deep.equal({ username: testUser.email, type: UsersAuthConstants.Type });
+    // a school was created (201), it is in the answer; the answer does not tell if the admin had an account, nor its id
+    // or name
+    chai.expect(res.body).to.deep.equal({
+      username: testUser.email,
+      type: UsersAuthConstants.Type,
+      school: { id: 'school1', name: 'School 1', status: 'pending' },
+    });
   }).timeout(10000);
 
   /**

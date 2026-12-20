@@ -68,6 +68,7 @@ describe('Classes Service', function () {
         data: [...testClasses],
         meta: {
           count: testClasses.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

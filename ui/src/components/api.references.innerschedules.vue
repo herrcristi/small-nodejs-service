@@ -217,7 +217,12 @@
         <v-card-actions>
           <v-spacer />
           <v-btn text @click="closeDialog">{{ t('cancel') }}</v-btn>
-          <v-btn color="primary" :disabled="!formValid || saveCall.inProgress" @click="handleSubmit">
+          <v-btn
+            color="primary"
+            :disabled="!formValid || saveCall.inProgress"
+            :loading="saveCall.loading"
+            @click="handleSubmit"
+          >
             {{ t('save') }}
           </v-btn>
         </v-card-actions>
@@ -411,9 +416,9 @@ function getFreqHoursMins(freqDate) {
 }
 
 /**
- * handle submit: one save at a time (a second click or Enter sends nothing); the dialog closes when the call starts,
- * and the button that opened it (+, or the edit of the row) is disabled until the answer, with a spinner when it takes
- * long; the snackbar tells the result
+ * handle submit: one save at a time (a second click or Enter sends nothing); the dialog stays open until the answer,
+ * its save button and the button that opened it (+, or the edit of the row) are disabled, with a spinner when it takes
+ * long; a failed save keeps what was typed and the snackbar tells why, a save that passed closes the dialog
  */
 async function handleSubmit() {
   await saveCall.run(submit, editingItemID.value);
@@ -485,11 +490,9 @@ async function submit() {
     delete payload.frequencyTimestamp;
   }
 
-  // the dialog closes (its form is cleared): the button that opened it shows the call until the answer
+  // the dialog stays open until the answer: a failed save keeps what was typed
   const isEditing = editing.value;
   const itemID = editingItemID.value;
-  dialog.value = false;
-  resetForm();
 
   // add/update
   let ok = false;
@@ -497,6 +500,12 @@ async function submit() {
     ok = await ComponentsUtils.Edit.update(apiFnLocation, itemID, payload, snackbarO, t);
   } else {
     ok = await ComponentsUtils.Edit.add(apiFnLocation, payload, snackbarO, t);
+  }
+
+  // a save that passed: the dialog closes (its form is cleared)
+  if (ok) {
+    dialog.value = false;
+    resetForm();
   }
 }
 

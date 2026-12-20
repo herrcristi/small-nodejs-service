@@ -66,6 +66,7 @@ describe('Schools Service', function () {
         data: [...testSchools],
         meta: {
           count: testSchools.length,
+          moreThanCount: false,
           limit: 0,
           skip: 0,
           sort: undefined,

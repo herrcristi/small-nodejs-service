@@ -67,7 +67,7 @@ describe('Users Auth Service', function () {
 
       return {
         status: 201,
-        value: { id: testSchoolID },
+        value: { id: testSchoolID, name: 'GitHub University', status: 'pending' },
       };
     });
     let stubSchoolsDelete = sinon.stub(SchoolsRest, 'delete').callsFake((schoolID) => {
@@ -183,12 +183,14 @@ describe('Users Auth Service', function () {
     chai.expect(stubEvents.callCount).to.equal(0);
 
     // the real result (the controller answers the same for all of them)
+    // check: the answer has the school created
     chai.expect(res).to.deep.equal({
       status: 201,
       value: {
         username: testUser.email,
         type: UsersAuthRest.Constants.Type,
         userID: testUserID,
+        school: { id: testSchoolID, name: 'GitHub University', status: 'pending' },
       },
     });
   }).timeout(10000);
