@@ -38,10 +38,7 @@
             @click="selectTenant(tenant)"
           >
             <v-card-title>
-              <div>
-                <div class="tenant-name">{{ tenant.name }}</div>
-                <div class="tenant-desc">{{ tenant.description }}</div>
-              </div>
+              <div class="tenant-name">{{ tenant.name }}</div>
             </v-card-title>
           </v-card>
         </v-col>
@@ -93,7 +90,6 @@ async function loadTenants() {
         id: tenant.id,
         name: tenant.name,
         status: tenant.status,
-        description: tenant.description,
         roles: tenant.roles || [],
       };
     }) || [];
@@ -139,9 +135,5 @@ onMounted(() => {
 .tenant-name {
   font-weight: 600;
   font-size: 1.1rem;
-}
-.tenant-desc {
-  font-size: 0.9rem;
-  color: #666;
 }
 </style>
