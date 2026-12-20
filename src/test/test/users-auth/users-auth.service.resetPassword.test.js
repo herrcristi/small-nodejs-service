@@ -11,6 +11,7 @@ const TestConstants = require('../../test-constants.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
 const UsersAuthServiceLocal = require('../../../services/users-auth/users-local-auth.service.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersLocalAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
 const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
@@ -239,6 +240,7 @@ describe('Users Auth Service', function () {
     // switch the provider to firebase
     sinon.stub(JwtUtils, 'init');
     sinon.stub(EmailsUtils, 'init');
+    sinon.stub(UsersLocalAuthDatabase, 'init').resolves(); // the init of the local provider opens its database
     sinon.stub(UsersAuthServiceFirebase, 'init').resolves();
     process.env.SMALL_API_AUTH_PROVIDER_TYPE = 'firebase';
     await UsersAuthService.init();

@@ -4,7 +4,6 @@
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthService = require('./users-auth.service.js');
 const UsersAuthSetupService = require('./users-auth.setup.service.js');
-const UsersAuthDatabase = require('./users-local-auth.database.js');
 const UsersAuthSessionsDatabase = require('./users-auth.sessions.database.js');
 const UsersAuthRouter = require('./users-auth.router.js');
 
@@ -20,10 +19,10 @@ const Public = {
   ApiPath: UsersAuthConstants.ApiPath,
 
   /**
-   * init the service: its databases (the accounts, the sessions), then the service
+   * init the service: its database (the sessions), then the service (it starts its provider: the local provider opens
+   * the database of the local logins)
    */
   init: async () => {
-    await UsersAuthDatabase.init();
     await UsersAuthSessionsDatabase.init();
     await UsersAuthService.init();
   },

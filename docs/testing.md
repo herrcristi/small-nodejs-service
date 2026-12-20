@@ -135,7 +135,7 @@ The functional tests run the real services against a real database.
 
 1. Start MongoDB: `cd src && npm run up` (uses `tools/local/docker-compose.yaml`; set `MONGODB_ROOT_USERNAME` and `MONGODB_ROOT_PASSWORD` in your environment first; the data is kept in a Docker volume, or in the folder named by `MONGODB_DATA_DIR` if you set it).
 2. The tests use the database `Small-Test` of `SMALL_API_DATABASE_URL`, a **dedicated test database**: it is emptied at the start, and the tests create and delete data.
-3. `cd src && npm run testdb`. Besides the operations of the services, `functional.users-auth.test.js` runs the flows of the accounts through the API, with real sessions and cookies (only the emails are captured, and their links followed).
+3. `cd src && npm run testdb`. Besides the operations of the services, `functional.users-auth.test.js` runs the flows of the accounts through the API, with real sessions and cookies (only the emails are captured, and their links followed): login, the validation of each request and logout, signup, invite, the reset of a password, and the routes of each role (what an admin, a professor and a student may do in their school, and the routes of the portal). `functional.events.test.js` checks the removal of the expired events.
 
 Never run them against a database that holds data you need.
 

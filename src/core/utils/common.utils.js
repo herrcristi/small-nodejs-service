@@ -9,6 +9,58 @@ const ValidationUtils = require('./validation.utils.js');
 const Private = {
   // the debug mode: set by the application at its start (setDebug), off until then
   Debug: false,
+
+  /**
+   * a plain object (not a list, not null), the only value whose fields a projection can pick
+   */
+  isPlainObject: (value) => {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  },
+
+  /**
+   * add the value of one field of a projection to the projected object, as MongoDB does: a name with dots is a field
+   * inside an object ('user.id': the id of the user) or inside each object of a list ('groups.id': the id of each group)
+   * source: the object; path: the names of the field ('user.id' -> ['user', 'id']); target: the projected object
+   * example: { user: { id: 'u1', name: 'Jane' } }, ['user', 'id'] -> target { user: { id: 'u1' } }
+   * example: { groups: [{ id: 'g1', name: 'A' }, 'x'] }, ['groups', 'id'] -> target { groups: [{ id: 'g1' }] }
+   * a field that is missing, or inside a value that is not an object, adds nothing (the object that has it stays, empty)
+   */
+  addProjectedField: (source, path, target) => {
+    const [field, ...innerPath] = path;
+    const value = source[field];
+    if (value === undefined) {
+      return;
+    }
+
+    // the last name: the whole value
+    if (!innerPath.length) {
+      target[field] = value;
+      return;
+    }
+
+    // the whole value is projected already (the projection has 'user' and 'user.id'): nothing more to add
+    if (target[field] === value) {
+      return;
+    }
+
+    // a list: the field in each of its objects (another field of the projection may have built them already)
+    if (Array.isArray(value)) {
+      const objects = value.filter(Private.isPlainObject);
+      if (!Array.isArray(target[field])) {
+        target[field] = objects.map(() => ({}));
+      }
+      objects.forEach((item, index) => Private.addProjectedField(item, innerPath, target[field][index]));
+      return;
+    }
+
+    // an object: the field inside it
+    if (Private.isPlainObject(value)) {
+      if (!Private.isPlainObject(target[field])) {
+        target[field] = {};
+      }
+      Private.addProjectedField(value, innerPath, target[field]);
+    }
+  },
 };
 
 const Public = {
@@ -202,7 +254,11 @@ const Public = {
   },
 
   /**
-   * get projected object
+   * the object with only the fields of a projection (the fields with 1), as MongoDB projects it: a name with dots is a
+   * field inside an object or inside each object of a list
+   * example: { id: 'p1', name: 'Jane', password: 'x' }, { id: 1, name: 1, password: 0 } -> { id: 'p1', name: 'Jane' }
+   * example: { id: 's1', user: { id: 'u1', email: 'e' } }, { id: 1, 'user.id': 1 } -> { id: 's1', user: { id: 'u1' } }
+   * undefined and null are returned as they are
    */
   getProjectedObj: (obj, projection) => {
     if (obj === undefined) {
@@ -212,15 +268,12 @@ const Public = {
       return null;
     }
 
-    let objProjected = {};
-
+    const objProjected = {};
     for (const field in projection) {
-      // TODO split obj[field] by .
-      if (projection[field] && obj[field] !== undefined) {
-        objProjected[field] = obj[field];
+      if (projection[field]) {
+        Private.addProjectedField(obj, field.split('.'), objProjected);
       }
     }
-
     return objProjected;
   },
 

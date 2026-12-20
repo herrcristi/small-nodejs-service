@@ -85,6 +85,7 @@ describe('Users Auth Service ensureAuth', function () {
     // switch the provider to firebase
     sinon.stub(JwtUtils, 'init');
     sinon.stub(EmailsUtils, 'init');
+    sinon.stub(UsersAuthDatabase, 'init').resolves(); // the init of the local provider opens its database
     sinon.stub(UsersAuthServiceFirebase, 'init').resolves();
     process.env.SMALL_API_AUTH_PROVIDER_TYPE = 'firebase';
     await UsersAuthService.init();

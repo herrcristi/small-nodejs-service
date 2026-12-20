@@ -96,7 +96,6 @@
             :titleAdd="itemDetails.name"
             :items="fieldGroups"
             :apiFn="{
-              // getAllParams: { 'classes.id': itemDetails.class?.id }, // TODO
               updateField: updateFieldGroups,
               deleteField: deleteFieldGroup,
             }"

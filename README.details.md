@@ -771,7 +771,7 @@ cd src && npm test       # unit tests (Mocha and Sinon), no database needed
 cd src && npm run testdb # also the functional tests, with the MongoDB of SMALL_API_DATABASE_URL
 ```
 
-The tests set their own settings (debug mode: `SMALL_API_DEBUG=1`; a test of production changes it and sets it back): the `SMALL_API_*` and `SMALL_UI_*` values exported in the shell are not used, and the unit tests never connect to a database or a mail server. `npm run testdb` uses the database `Small-Test` of `SMALL_API_DATABASE_URL` and empties it at the start; its functional tests run the flows of the API on it (login, logout, signup, invite, the remove of a role and the role given again, the delete of an account and its invitation again, the school settings, the expiry of the invitations).
+The tests set their own settings (debug mode: `SMALL_API_DEBUG=1`; a test of production changes it and sets it back): the `SMALL_API_*` and `SMALL_UI_*` values exported in the shell are not used, and the unit tests never connect to a database or a mail server. `npm run testdb` uses the database `Small-Test` of `SMALL_API_DATABASE_URL` and empties it at the start; its functional tests run the flows of the API on it (login, logout, signup, invite, the reset of a password, the routes of each role, the remove of a role and the role given again, the delete of an account and its invitation again, the school settings, the expiry of the invitations).
 
 The fixture credentials in `src/test/test-constants.js` are for tests only. They are not accounts of the application.
 
