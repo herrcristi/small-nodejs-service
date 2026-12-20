@@ -136,7 +136,8 @@ const details = null; // true for details column
 const expand = true; // true for expand column
 
 const auth = useAuthStore();
-const currentUserID = auth?.raw?.userID;
+// the user of the session, kept current with the store (a plain value would keep the one of the creation of the page)
+const currentUserID = computed(() => auth?.raw?.userID);
 
 const app = useAppStore();
 const read = app?.rolesPermissions?.students?.read;

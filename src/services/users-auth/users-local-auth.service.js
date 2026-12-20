@@ -123,12 +123,15 @@ const Public = {
   },
 
   /**
-   * logout
+   * logout: the part of the provider in a logout (UsersAuthService.logout calls it, then ends the session of the
+   * request). The local provider keeps nothing for a login: the session is a record of the sessions service (ended by
+   * the caller) and the cookie is cleared by the controller, so there is nothing to end here. It is kept so that every
+   * provider has the same calls: a provider with its own sessions ends them here (firebase: revoke its tokens)
    * config: { serviceName }
+   * returns { status: 200, value: true }
    */
   logout: async (config, _ctx) => {
-    // nothing to end here: the session is ended by the sessions service
-    return { status: 200, success: true, value: true };
+    return { status: 200, value: true };
   },
 
   /**

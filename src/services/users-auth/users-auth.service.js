@@ -172,7 +172,6 @@ const Private = {
     Delete: 'delete',
     PutPassword: 'putPassword',
     Invite: 'invite',
-    ResetPassword: 'resetPassword',
     PutResetPassword: 'putResetPassword',
     SetupAccount: 'setupAccount', // the account of an invited user is set up (its first password and its profile)
     PutID: 'putID',

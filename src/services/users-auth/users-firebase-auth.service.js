@@ -1,5 +1,8 @@
 /**
- * Users auth: the firebase provider (not implemented: every operation answers 500 Not implemented)
+ * Users auth: the firebase provider, not implemented yet: every operation answers 500 Not implemented, so with
+ * SMALL_API_AUTH_PROVIDER_TYPE=firebase the service starts and no login works (use 'local'). It has the same calls as
+ * the local provider (users-local-auth.service.js), so it shows what a provider implements; it will be implemented, or
+ * removed (not decided yet)
  */
 
 const UsersAuthConstants = require('./users-auth.constants.js');

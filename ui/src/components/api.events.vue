@@ -19,6 +19,7 @@
       :write="write"
       :details="details"
       :expand="expand"
+      @detailsItem="openDetails($event)"
     >
       <!-- 
         createdTimestamp
@@ -96,6 +97,13 @@ const apiFields = {
 const apiFn = {
   getAll: props.global ? Api.getGlobalEvents : Api.getEvents,
 };
+
+/**
+ * ApiTableServer event open details
+ */
+function openDetails(item) {
+  // noop
+}
 
 /**
  * mounted
