@@ -3,7 +3,7 @@ import { useAuthStore, useAppStore } from '../stores/stores.js';
 import { processLoginResponse, getRolesPermissions } from '../auth.js';
 import i18n from '../i18n.js';
 
-import { SMALL_API_URL, SMALL_API_CORS_ORIGIN } from './api.url.js';
+import { SMALL_API_URL } from './api.url.js';
 
 // the pages that are opened without a session
 const PublicPages = ['/login', '/reset-password', '/setup-account'];

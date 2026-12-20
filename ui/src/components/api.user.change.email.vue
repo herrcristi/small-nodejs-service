@@ -45,7 +45,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue';
+import { ref } from 'vue';
 import Api from '../api/api.js';
 import { useAuthStore } from '../stores/stores.js';
 import { useI18n } from 'vue-i18n';

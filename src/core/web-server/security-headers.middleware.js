@@ -1,7 +1,6 @@
 /**
  * Security headers middleware
  */
-const CommonUtils = require('../utils/common.utils.js');
 
 const Public = {
   /**

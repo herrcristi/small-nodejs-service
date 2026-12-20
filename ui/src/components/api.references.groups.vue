@@ -65,7 +65,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref } from 'vue';
 import ApiFieldDetails from './api.base.field.details.vue';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';

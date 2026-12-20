@@ -8,7 +8,6 @@ const rateLimit = require('express-rate-limit');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthController = require('./users-auth.controller.js');
 const UsersAuthSignupController = require('./users-auth.signup.controller.js');
-const CommonUtils = require('../../core/utils/common.utils.js');
 const RateLimiterMiddleware = require('../../core/web-server/rate-limiter.middleware.js');
 
 const router = express.Router();

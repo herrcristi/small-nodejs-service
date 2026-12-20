@@ -3,7 +3,6 @@
  */
 const WebServerUtils = require('../core/web-server/web-server.utils.js');
 
-const WebConstants = require('./web-server.constants.js');
 const ConfigServices = require('../services/config.services.js');
 const ConfigSettings = require('../services/config.settings.js');
 

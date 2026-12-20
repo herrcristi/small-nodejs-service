@@ -1,14 +1,11 @@
 /**
  * Users service
  */
-const _ = require('lodash');
 const path = require('path');
 const fs = require('fs');
 const Joi = require('joi');
 
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
-const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
-const RestApiUtils = require('../../core/utils/rest-api.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
 const ValidationUtils = require('../../core/utils/validation.utils.js');
 const JwtUtils = require('../../core/utils/jwt.utils.js');

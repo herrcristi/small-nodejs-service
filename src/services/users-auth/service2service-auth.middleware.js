@@ -1,11 +1,9 @@
 /**
  * service 2 service middleware
  */
-const CommonUtils = require('../../core/utils/common.utils.js');
 const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
-const UsersAuthRest = require('../rest/users-auth.rest.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 
 const Public = {

@@ -6,10 +6,8 @@ const Joi = require('joi');
 
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
-const RestApiUtils = require('../../core/utils/rest-api.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
 const ValidationUtils = require('../../core/utils/validation.utils.js');
-const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
 const EventsRest = require('../rest/events.rest.js');
 const UsersRest = require('../rest/users.rest.js');

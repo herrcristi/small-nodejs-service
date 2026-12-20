@@ -138,7 +138,12 @@ describe('Calls between services', function () {
       ['AdminsRest.relinkTraces', AdminsService, 'relinkTraces', () => AdminsRest.relinkTraces({}, _ctx)],
       ['StudentsRest.notification', StudentsService, 'notification', () => StudentsRest.notification({}, _ctx)],
       ['EventsRest.post', EventsService, 'post', () => EventsRest.post({ name: 'login' }, _ctx)],
-      ['UsersAuthRest.post', UsersAuthService, 'post', () => UsersAuthRest.post({ username: 'j@t.test' }, _ctx)],
+      [
+        'UsersAuthRest.checkPassword',
+        UsersAuthService,
+        'checkPassword',
+        () => UsersAuthRest.checkPassword({ password: 'p' }, _ctx),
+      ],
       [
         'UsersAuthRest.validate',
         UsersAuthService,
