@@ -82,6 +82,9 @@ const Public = {
    * init
    */
   init: async () => {
+    // the database of the local logins: only this provider uses it
+    await UsersAuthDatabase.init();
+
     Private.SiteSalt = process.env.SMALL_API_SALT;
     // (due to multipod env password must be the same for all pods)
     // allow rotation of password by providing mutiple password to support old tokens

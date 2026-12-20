@@ -11,6 +11,7 @@ const EmailsUtils = require('../../../core/utils/emails.utils.js');
 
 const TestConstants = require('../../test-constants.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersLocalAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
@@ -364,6 +365,7 @@ describe('Users Auth Service', function () {
     });
     sinon.stub(JwtUtils, 'init');
     sinon.stub(EmailsUtils, 'init');
+    sinon.stub(UsersLocalAuthDatabase, 'init').resolves(); // the init of the local provider opens its database
     await UsersAuthService.init();
     fs.readFileSync.restore();
 

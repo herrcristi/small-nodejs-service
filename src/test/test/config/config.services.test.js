@@ -25,7 +25,6 @@ const SchoolsSetupService = require('../../../services/schools/schools.setup.ser
 const SchoolsRouter = require('../../../services/schools/schools.router.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
 const UsersAuthSetupService = require('../../../services/users-auth/users-auth.setup.service.js');
-const UsersAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
 const UsersAuthSessionsDatabase = require('../../../services/users-auth/users-auth.sessions.database.js');
 const UsersService = require('../../../services/users/users.service.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
@@ -409,7 +408,7 @@ describe('Config Services', function () {
   it('should init the databases of a service, then the service', async () => {
     const cases = [
       { config: SchoolsConfig, databases: [SchoolsDatabase], service: SchoolsService },
-      { config: UsersAuthConfig, databases: [UsersAuthDatabase, UsersAuthSessionsDatabase], service: UsersAuthService },
+      { config: UsersAuthConfig, databases: [UsersAuthSessionsDatabase], service: UsersAuthService },
       { config: UsersConfig, databases: [UsersDatabase], service: UsersService },
       { config: EventsConfig, databases: [EventsDatabase], service: EventsService },
       { config: AdminsConfig, databases: [AdminsDatabase], service: AdminsService },

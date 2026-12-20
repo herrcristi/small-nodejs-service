@@ -11,10 +11,10 @@ const Private = {
 
 const Public = {
   /**
-   * init
+   * init: only when the local provider is used (UsersAuthServiceLocal.init opens it; another provider keeps the
+   * passwords itself and never opens it)
    */
   init: async (_ctx) => {
-    // TODO init only if local auth is used
     Private.DB = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
     console.log('\nUsers Auth database inited');
   },

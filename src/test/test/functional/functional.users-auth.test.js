@@ -17,6 +17,7 @@ const StudentsConstants = require('../../../services/students/students.constants
 const ProfessorsConstants = require('../../../services/professors/professors.constants.js');
 const AdminsConstants = require('../../../services/admins/admins.constants.js');
 const ClassesConstants = require('../../../services/classes/classes.constants.js');
+const EventsConstants = require('../../../services/events/events.constants.js');
 
 const EventsDatabase = require('../../../services/events/events.database.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
@@ -48,6 +49,7 @@ describe('Users Auth Functional', function () {
   const schoolAdminEmail = 'sarah.wilson@testdomain.test';
   const studentEmail = 'jane.smith@testdomain.test';
   const otherStudentEmail = 'john.brown@testdomain.test';
+  const professorEmail = 'david.miller@testdomain.test';
 
   // the emails sent: { to, subject, body }
   let mails = [];
@@ -246,6 +248,84 @@ describe('Users Auth Functional', function () {
     // check: the session is ended
     chai.expect((await api('get', `${AuthPath}/me`, { cookie })).status).to.equal(401);
     chai.expect((await api('get', SchoolsConstants.ApiPath, { cookie, tenant: portalID() })).status).to.equal(401);
+  }).timeout(30000);
+
+  /**
+   * a forgotten password: the emailed link sets a new one once, and ends the sessions of the account; an unknown email
+   * gets the same answer, and no email
+   */
+  it('should reset a forgotten password with the emailed link', async () => {
+    // a portal admin with a session
+    const cookie = await startPortal();
+    mails = [];
+
+    // call: a reset for an email without an account: the same answer, no email
+    const rUnknown = await api('post', `${AuthPath}/reset-password`, { body: { username: 'nobody@testdomain.test' } });
+    chai.expect(rUnknown.status).to.equal(200);
+
+    // call: a reset of the account
+    const rReset = await api('post', `${AuthPath}/reset-password`, { body: { username: portalAdminEmail } });
+    chai.expect(rReset.status).to.equal(200);
+    const token = await linkToken(portalAdminEmail);
+    chai.expect(mails.map((mail) => mail.to)).to.deep.equal([portalAdminEmail]);
+
+    // check: the link is valid
+    const linkHeaders = { 'x-reset-token': token };
+    const rValid = await api('get', `${AuthPath}/reset-token/validate`, { headers: linkHeaders });
+    chai.expect(rValid.status).to.equal(200);
+
+    // call: the new password, with the link
+    const newPassword = 'River#Stone73';
+    const body = { password: newPassword };
+    const rPut = await api('put', `${AuthPath}/reset-token/password`, { headers: linkHeaders, body });
+    chai.expect(rPut.status).to.equal(200);
+
+    // check: the session is ended, the old password refused, the new one works
+    chai.expect((await api('get', `${AuthPath}/me`, { cookie })).status).to.equal(401);
+    chai.expect((await login(portalAdminEmail)).r.status).to.equal(401);
+    chai.expect((await login(portalAdminEmail, newPassword)).r.status).to.equal(200);
+
+    // check: the link is used once
+    const rAgain = await api('put', `${AuthPath}/reset-token/password`, { headers: linkHeaders, body });
+    chai.expect(rAgain.status).to.equal(401);
+  }).timeout(30000);
+
+  /**
+   * the routes of each role (config.roles.routes.json), with real sessions: every member reads the classes of its
+   * school, only its admin changes them and reads the events and the admins; the routes of the portal are only for the
+   * portal admins; the current user is read without a school
+   */
+  it('should give each role only its routes', async () => {
+    // a school with its admin, a professor and a student
+    const portalCookie = await startPortal();
+    const { schoolID, adminCookie } = await startSchool(portalCookie);
+    const professorCookie = await joinSchool(adminCookie, schoolID, professorEmail, 'professor');
+    const studentCookie = await joinSchool(adminCookie, schoolID, studentEmail, 'student');
+    const members = { admin: adminCookie, professor: professorCookie, student: studentCookie };
+    const inSchool = (cookie) => ({ cookie, tenant: schoolID });
+
+    // check: every member reads the classes of its school, and itself without a school
+    for (const [role, cookie] of Object.entries(members)) {
+      chai.expect((await api('get', ClassesConstants.ApiPath, inSchool(cookie))).status, role).to.equal(200);
+      chai.expect((await api('get', `${AuthPath}/me`, { cookie })).status, role).to.equal(200);
+    }
+
+    // check: only the admin adds a class, reads the events and the admins
+    const expected = { admin: [201, 200, 200], professor: [403, 403, 403], student: [403, 403, 403] };
+    for (const [role, cookie] of Object.entries(members)) {
+      const body = { name: `Math of the ${role}` };
+      const rPost = await api('post', ClassesConstants.ApiPath, { ...inSchool(cookie), body });
+      const rEvents = await api('get', EventsConstants.ApiPath, inSchool(cookie));
+      const rAdmins = await api('get', AdminsConstants.ApiPath, inSchool(cookie));
+      chai.expect([rPost.status, rEvents.status, rAdmins.status], role).to.deep.equal(expected[role]);
+    }
+
+    // check: the schools (a route of the portal) only for the portal admin, in the portal school
+    const rPortal = await api('get', SchoolsConstants.ApiPath, { cookie: portalCookie, tenant: portalID() });
+    chai.expect(rPortal.status).to.equal(200);
+    chai.expect((await api('get', SchoolsConstants.ApiPath, inSchool(adminCookie))).status).to.equal(403);
+    const rAdminInPortal = await api('get', SchoolsConstants.ApiPath, { cookie: adminCookie, tenant: portalID() });
+    chai.expect(rAdminInPortal.status).to.equal(403);
   }).timeout(30000);
 
   /**
