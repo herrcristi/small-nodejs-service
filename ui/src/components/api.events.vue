@@ -19,6 +19,7 @@
       :write="write"
       :details="details"
       :expand="expand"
+      @detailsItem="openDetails($event)"
     >
       <!-- 
         createdTimestamp
@@ -59,13 +60,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue';
+import { ref } from 'vue';
 import Api from '../api/api.js';
 import ApiTableServer from './api.base.table.server.vue';
 import KeyValue from './base.keyvalue.vue';
 import { useAppStore } from '../stores/stores.js';
 import { useI18n } from 'vue-i18n';
-import ComponentsUtils from './components.utils.js';
 const { t } = useI18n();
 
 /**
@@ -97,6 +97,13 @@ const apiFields = {
 const apiFn = {
   getAll: props.global ? Api.getGlobalEvents : Api.getEvents,
 };
+
+/**
+ * ApiTableServer event open details
+ */
+function openDetails(item) {
+  // noop
+}
 
 /**
  * mounted

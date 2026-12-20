@@ -24,7 +24,6 @@ const SchoolsDatabase = require('../../../services/schools/schools.database.js')
 const SchoolsSetupService = require('../../../services/schools/schools.setup.service.js');
 const SchoolsRouter = require('../../../services/schools/schools.router.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
-const UsersAuthSignupService = require('../../../services/users-auth/users-auth.signup.service.js');
 const UsersAuthSetupService = require('../../../services/users-auth/users-auth.setup.service.js');
 const UsersAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
 const UsersAuthSessionsDatabase = require('../../../services/users-auth/users-auth.sessions.database.js');
@@ -297,14 +296,8 @@ describe('Config Services', function () {
     chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2);
     names.forEach((name, index) => {
       chai.expect(comms.local[`${name}-internal`], name).to.equal(localServices[index]);
-      if (name !== 'users-auth') {
-        chai.expect(comms.local[name], name).to.equal(localServices[index]);
-      }
+      chai.expect(comms.local[name], name).to.equal(localServices[index]);
     });
-    const usersAuthLocal = comms.local['users-auth'];
-    chai.expect(Object.getPrototypeOf(usersAuthLocal)).to.equal(UsersAuthService);
-    chai.expect(usersAuthLocal.signup).to.equal(UsersAuthSignupService.signup);
-    chai.expect(usersAuthLocal.invite).to.equal(UsersAuthSignupService.invite);
 
     // the REST calls: every service on the port of the api
     for (const name of Object.keys(comms.rest)) {

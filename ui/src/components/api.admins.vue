@@ -118,7 +118,8 @@ const details = null; // true for details column
 const expand = false; // an admin has no more info to show (no expand column)
 
 const auth = useAuthStore();
-const currentUserID = auth?.raw?.userID;
+// the user of the session, kept current with the store (a plain value would keep the one of the creation of the page)
+const currentUserID = computed(() => auth?.raw?.userID);
 
 const app = useAppStore();
 const read = app?.rolesPermissions?.admins?.read;
@@ -268,7 +269,7 @@ function openEdit(item) {
   fieldsSet.value = new Set(apiFields.editFields);
 
   // remove status if current user is editing himself to prevent accidentally disabling himself
-  if (currentUserID == item.id) {
+  if (currentUserID.value == item.id) {
     fieldsSet.value.delete('user.status');
   }
 

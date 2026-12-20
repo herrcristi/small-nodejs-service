@@ -242,7 +242,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import ApiDetails from './api.base.details.vue';
 import KeyValue from './base.keyvalue.vue';
 import LanguageSelect from './base.language.select.vue';

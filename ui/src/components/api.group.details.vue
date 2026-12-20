@@ -11,7 +11,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref } from 'vue';
 import ApiGroupMoreInfo from './api.group.moreinfo.vue';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();

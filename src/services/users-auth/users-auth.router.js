@@ -8,7 +8,6 @@ const rateLimit = require('express-rate-limit');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthController = require('./users-auth.controller.js');
 const UsersAuthSignupController = require('./users-auth.signup.controller.js');
-const CommonUtils = require('../../core/utils/common.utils.js');
 const RateLimiterMiddleware = require('../../core/web-server/rate-limiter.middleware.js');
 
 const router = express.Router();
@@ -26,7 +25,6 @@ const resetPasswordLimiter = rateLimit(RateLimiterMiddleware.resetPasswordLimite
 router.route(`${UsersAuthConstants.ApiPath}/login`).post(loginLimiter, loginAccountLimiter, UsersAuthController.login); // public dont require authentication
 router.route(`${UsersAuthConstants.ApiPath}/logout`).post(UsersAuthController.logout); // logout the current login user
 router.route(`${UsersAuthConstants.ApiPath}/me`).get(UsersAuthController.getCurrentUser); // get current user (from cookie) - used on app bootstrap
-//router.route(`${UsersAuthConstants.ApiPath}/signup`).post(UsersAuthSignupController.signup); // may be done by anonymous user
 router
   .route(`${UsersAuthConstants.ApiPath}/reset-password`)
   .post(resetPasswordLimiter, UsersAuthController.resetPassword); // public dont require authentication
@@ -50,8 +48,6 @@ router.route(`${UsersAuthConstants.ApiPath}`).delete(UsersAuthController.delete)
 /**
  * Internal
  */
-router.route(`${UsersAuthConstants.ApiPathInternal}`).post(UsersAuthController.post); // called from signup + invite user
-
 router.route(`${UsersAuthConstants.ApiPathInternal}/validate`).get(UsersAuthController.validate); // called from middleware
 // the current password of the user of the request: called by the schools (the disable of the own school)
 router.route(`${UsersAuthConstants.ApiPathInternal}/check-password`).post(UsersAuthController.checkPassword);

@@ -101,8 +101,6 @@ const props = defineProps({
 
 const username = ref('');
 const password = ref('');
-// Always use cookies for authentication (HttpOnly) by default
-const withCreds = ref(true);
 const loginCall = ComponentsUtils.useSingleCall(); // one login at a time (handleSubmit)
 const error = ref(null);
 const valid = ref(true);
@@ -131,10 +129,10 @@ async function submit() {
 
   try {
     // call the backend login
-    const resp = await Api.login({ username: username.value, password: password.value }, withCreds.value);
+    const resp = await Api.login({ username: username.value, password: password.value });
 
-    // process the response; if user asked to send cookies, treat auth as cookie-based
-    const r = await processLoginResponse(resp, { useCookies: withCreds.value });
+    // process the response: the user and its schools (the session is in the HttpOnly cookie)
+    const r = await processLoginResponse(resp);
     if (r.error) {
       throw r.error.error;
     }

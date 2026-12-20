@@ -1,7 +1,7 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import { useAuthStore, useAppStore } from './stores/stores.js';
-import Api, { bootstrapAuthFromCookie } from './api/api.js';
+import { bootstrapAuthFromCookie } from './api/api.js';
 
 import App from './app.vue';
 import './styles.css';

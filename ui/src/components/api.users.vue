@@ -17,6 +17,7 @@
       :write="write"
       :call="saveCall"
       @editItem="openEdit($event)"
+      @detailsItem="openDetails($event)"
     />
 
     <ApiUserEditDialog
@@ -78,4 +79,16 @@ function openEdit(item) {
   editingUser.value = { ...item };
   dialog.value = true;
 }
+
+/**
+ * ApiTableServer event open details
+ */
+function openDetails(item) {
+  // noop
+}
+
+/**
+ * mounted
+ */
+function mounted() {}
 </script>

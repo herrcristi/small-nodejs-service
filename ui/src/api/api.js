@@ -3,7 +3,7 @@ import { useAuthStore, useAppStore } from '../stores/stores.js';
 import { processLoginResponse, getRolesPermissions } from '../auth.js';
 import i18n from '../i18n.js';
 
-import { SMALL_API_URL, SMALL_API_CORS_ORIGIN } from './api.url.js';
+import { SMALL_API_URL } from './api.url.js';
 
 // the pages that are opened without a session
 const PublicPages = ['/login', '/reset-password', '/setup-account'];
@@ -111,7 +111,7 @@ export async function bootstrapAuthFromCookie() {
     const response = await instance.get('/users-auth/me');
     if (response.status === 200) {
       // restore auth store with user data (schools, username, etc.)
-      processLoginResponse(response, { useCookies: true });
+      processLoginResponse(response);
 
       // the school chosen before the refresh: its id is kept in localStorage, the permissions only in memory, so the
       // store is loaded first, then the school is checked against the schools of the user and its permissions are
@@ -332,9 +332,9 @@ const Api = {
 
   // Auth
   // Cookie-based auth by default (withCredentials true)
-  login: (credentials, withCreds = true) =>
-    instance.post('/users-auth/login', credentials, { withCredentials: withCreds }),
-  logout: (withCreds = true) => instance.post('/users-auth/logout', {}, { withCredentials: withCreds }),
+  // the cookie of the session is sent and kept by every call (the instance has withCredentials)
+  login: (credentials) => instance.post('/users-auth/login', credentials),
+  logout: () => instance.post('/users-auth/logout', {}),
 
   resetUserPassword: (data) => instance.post(`/users-auth/reset-password`, data),
   // the token of an emailed link is sent in a header, never in a url

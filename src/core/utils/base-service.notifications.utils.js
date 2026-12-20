@@ -93,19 +93,25 @@ const Public = {
   },
 
   /**
-   * broadcast to send async notifications (via an exchange)
+   * broadcast: send the notification to the asynchronous subscribers (via an exchange, e.g. RabbitMQ or Kafka); called
+   * by raiseNotification after the synchronous delivery
+   * not implemented yet: it does nothing and answers success, so the delivery stays synchronous only. It is kept as the
+   * place of the asynchronous delivery (README.details.md, "Notification delivery runs inside the request"): it will be
+   * implemented, or removed if the delivery stays synchronous (not decided yet)
+   * config: { serviceName, subscribers }, notificationType: 'added', 'modified', 'removed', objs: the changed objects
    */
   broadcast: async (config, notificationType, objs, _ctx) => {
-    // TODO impl
     return { status: 200, value: true };
   },
 
   /**
-   * subscribe to receive async notifications (via a queue)
-   * subscriber: {callback, projection }
+   * consume: subscribe to the asynchronous notifications of a service (via a queue), the counterpart of broadcast; every
+   * *.rest.js exposes it for its service
+   * not implemented yet: it does nothing and answers success, nobody calls it (the subscribers use subscribe, the
+   * synchronous delivery); kept for the asynchronous delivery, like broadcast (not decided yet)
+   * subscriber: { callback, projection }
    */
   consume: async (subscriber, _ctx) => {
-    // TODO impl
     return { status: 200, value: true };
   },
 

@@ -21,22 +21,17 @@ const memStorage = {
 
 const Store = {
   /**
-   * load
+   * load: the object kept under the key (no expiry here: the API decides when a session ends, and its 401 sends the
+   * UI to the login; the school kept in localStorage is checked against the schools of the user at the bootstrap)
    */
-  load(key, storage /* = memStorage */, checkExpiry = true) {
+  load(key, storage /* = memStorage */) {
     try {
       const raw = storage.getItem(key);
       if (!raw) {
         return null;
       }
 
-      const obj = JSON.parse(raw);
-
-      if (checkExpiry && (!obj.expires || new Date(obj.expires) < new Date())) {
-        this.clear(key, storage);
-        return null;
-      }
-      return obj;
+      return JSON.parse(raw);
     } catch (e) {
       console.error(`Failed to load ${key} in store`, e);
       return null;
@@ -46,12 +41,8 @@ const Store = {
   /**
    * save
    */
-  save(obj, key, storage /* = memStorage */, checkExpiry = true) {
+  save(obj, key, storage /* = memStorage */) {
     try {
-      if (checkExpiry && (!obj.expires || new Date(obj.expires) < new Date())) {
-        this.clear(key, storage);
-        return null;
-      }
       const text = JSON.stringify(obj);
       storage.setItem(key, text);
       return obj;
@@ -74,14 +65,14 @@ const Store = {
 
 export const localAuthStore = {
   load() {
-    return Store.load(SMALL_AUTH_KEY, memStorage, false /* checkExpiry */);
+    return Store.load(SMALL_AUTH_KEY, memStorage);
   },
 
   save(obj) {
     const payload = {
       raw: obj.raw || obj || null,
     };
-    return Store.save(payload, SMALL_AUTH_KEY, memStorage, false /* checkExpiry */);
+    return Store.save(payload, SMALL_AUTH_KEY, memStorage);
   },
 
   clear() {
@@ -94,10 +85,10 @@ export const localAppStore = {
    * load
    */
   load() {
-    let r = Store.load(SMALL_APP_KEY, memStorage, false /* checkExpiry */);
+    let r = Store.load(SMALL_APP_KEY, memStorage);
 
     // load tenantID from local storage
-    const localData = Store.load(SMALL_APP_KEY, localStorage, false /* checkExpiry */);
+    const localData = Store.load(SMALL_APP_KEY, localStorage);
     if (localData) {
       r = { ...r, ...localData };
     }
@@ -113,14 +104,14 @@ export const localAppStore = {
       tenantID: obj.tenantID || null,
       rolesPermissions: obj.rolesPermissions || null,
     };
-    Store.save(payload, SMALL_APP_KEY, memStorage, false /* checkExpiry */);
+    Store.save(payload, SMALL_APP_KEY, memStorage);
 
     // persist tenantID to localStorage for F5 refresh recovery
     // (validated on bootstrap to ensure it's still in user's schools)
     const payloadForLocal = {
       tenantID: obj.tenantID || null,
     };
-    Store.save(payloadForLocal, SMALL_APP_KEY, localStorage, false /* checkExpiry */);
+    Store.save(payloadForLocal, SMALL_APP_KEY, localStorage);
   },
 
   /**

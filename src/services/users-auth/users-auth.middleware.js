@@ -1,9 +1,7 @@
 /**
  * users auth middleware
  */
-const CommonUtils = require('../../core/utils/common.utils.js');
 const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
-const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
 const UsersAuthRest = require('../rest/users-auth.rest.js');
 const UsersRest = require('../rest/users.rest.js');

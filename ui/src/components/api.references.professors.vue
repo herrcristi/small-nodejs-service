@@ -68,7 +68,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref } from 'vue';
 import ApiFieldDetails from './api.base.field.details.vue';
 import ComponentsUtils from './components.utils.js';
 import Api from '../api/api.js';

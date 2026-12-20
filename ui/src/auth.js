@@ -2,14 +2,13 @@ import { useAppStore, useAuthStore } from './stores/stores.js';
 import { setLanguage } from './i18n.js';
 
 /**
- * Default processing of login response.
- * If backend returns { token: '...', cookie: '...' } it will save token and set cookie.
+ * the answer of a login (or of /users-auth/me at the bootstrap): the user, its schools and its language are kept in
+ * the store; the session is only in the HttpOnly cookie (set by the API, never read by the UI)
+ * e.g. { userID, username, name, language, schools: [{ id, name, status, roles }] }
  */
-export async function processLoginResponse(response, options = {}) {
+export async function processLoginResponse(response) {
   try {
-    // give the app a chance to run custom processing
     const data = response?.data ? response.data : response;
-    const useCookies = !!options.useCookies;
 
     // Persist minimal user info in-memory. Cookie-only mode: do not persist tokens.
     const s = useAuthStore();

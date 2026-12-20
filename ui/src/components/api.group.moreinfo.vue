@@ -46,7 +46,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref } from 'vue';
 import ApiDetails from './api.base.details.vue';
 import ApiRefStudents from './api.references.students.vue';
 import Api from '../api/api.js';
