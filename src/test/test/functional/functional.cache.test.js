@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
+const DbChangeStreamUtils = require('../../../core/utils/db-change-stream.utils.js');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
 const CacheService = require('../../../services/cache/cache.service.js');
@@ -141,6 +142,61 @@ describe('Cache Functional', function () {
       await UsersAuthSessionsService.create('session', jane, _ctx);
     }
     chai.expect((await checkSession(oldest.secret)).r.status).to.equal(401);
+  }).timeout(20000);
+
+  /**
+   * a secondary that does not have a change yet: an ended session is refused and a changed user is given as it is now
+   * (the test database has one member, so the late secondary is a stub: it answers what it had before the change)
+   */
+  it('should not use the older object of a late secondary', async () => {
+    const { id, secret } = await openSession();
+    await readUser();
+    const { getOne } = DbOpsUtils;
+    const session = (await getOne({ collection: sessions }, id, {}, _ctx)).value;
+    const user = (await getOne({ collection: users }, jane.userID, {}, _ctx)).value;
+    const lateSecondary = async (config, objID, projection, usedCtx, options) => {
+      const isPrimaryRead = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
+      return isPrimaryRead
+        ? await getOne(config, objID, projection, usedCtx, options)
+        : { status: 200, value: { ...(objID === id ? session : user) } };
+    };
+    chai.expect(user.name).to.not.equal('Jane Late');
+
+    // call: a changed user, then a logout
+    await UsersService.patch(jane.userID, { set: { name: 'Jane Late' } }, _ctx);
+    await UsersAuthSessionsService.end(id, _ctx);
+    sinon.stub(DbOpsUtils, 'getOne').callsFake(lateSecondary);
+
+    // check: just after the notification, and after the change stream brought the same changes
+    const tokenData = { purpose: 'session', username: jane.username, secret };
+    for (const time of [0, 500]) {
+      await new Promise((resolve) => setTimeout(resolve, time));
+      const resUser = await UsersService.getOne(jane.userID, { _id: 0 }, _ctx);
+      chai.expect(resUser.value.name, `after ${time} ms`).to.equal('Jane Late');
+      const resSession = await UsersAuthSessionsService.check(tokenData, _ctx);
+      chai.expect(resSession.status, `after ${time} ms`).to.equal(401);
+    }
+  }).timeout(20000);
+
+  /**
+   * a change stream that is disconnected (its cursor is ended on the server): the application is told, so the cache is
+   * emptied; the driver opens such a stream again by itself when it can, and would tell nobody
+   */
+  it('should know that the change stream is lost', async () => {
+    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
+    const calls = [];
+    const handlers = { onOpen: () => calls.push('open'), onChange: () => {}, onLost: () => calls.push('lost') };
+    const spyOpen = sinon.spy(db, 'aggregate');
+    const follower = DbChangeStreamUtils.follow(db, [], handlers, { maxTimeMS: 5000 });
+    await waitUntil(() => calls.length === 1, 'the open stream');
+
+    // call
+    await db.command({ killCursors: '$cmd.aggregate', cursors: [spyOpen.firstCall.returnValue.id] });
+    await waitUntil(() => calls.length === 3, 'the stream opened again');
+    await follower.close();
+
+    // check
+    chai.expect(calls).to.deep.equal(['open', 'lost', 'open']);
   }).timeout(20000);
 
   /**

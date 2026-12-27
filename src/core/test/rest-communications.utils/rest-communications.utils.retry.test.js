@@ -1,3 +1,5 @@
+const http = require('http');
+const { once } = require('events');
 const chai = require('chai');
 const sinon = require('sinon');
 
@@ -168,6 +170,40 @@ describe('Rest Communications Utils Retry', function () {
     mockAxios.onGet().reply(500);
     chai.expect((await RestCommsUtils.getOne(serviceName, 'id1', null, _ctx)).status).to.equal(500);
     chai.expect(mockAxios.history.get).to.have.length(1);
+  }).timeout(10000);
+
+  /**
+   * a call over its time limit, without an answer or with one that stopped half way: once, the service is overloaded
+   * (over http: the code of the error is the one of axios)
+   */
+  it('should not send again a call over its time limit', async () => {
+    mockAxios.restore();
+    sinon.stub(RestCommsUtils.Constants, 'Timeout').value(200);
+    const paths = [];
+    const server = http.createServer((req, res) => {
+      paths.push(req.url);
+      if (req.url.endsWith('/half')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.write('{"id":');
+      }
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    const rest = { [serviceName]: { protocol: 'http', host: '127.0.0.1', port, path: '/api/v1/service' } };
+    await RestCommsUtils.init({ ...(await RestCommsUtils.getConfig()), rest });
+
+    // call
+    for (const id of ['none', 'half']) {
+      const res = await RestCommsUtils.getOne(serviceName, id, null, _ctx);
+      chai.expect(res.status, id).to.equal(500);
+      chai.expect(res.error.message, id).to.equal('timeout of 200ms exceeded');
+    }
+    server.closeAllConnections();
+    server.close();
+
+    // check
+    chai.expect(paths).to.deep.equal(['/api/v1/service/none', '/api/v1/service/half']);
   }).timeout(10000);
 
   /**

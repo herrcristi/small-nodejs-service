@@ -155,6 +155,8 @@ const Private = {
   /**
    * the errors of a call whose connection closed before its answer (it may have been done): only a call that can be
    * repeated is sent again
+   * a call over its time limit (Constants.Timeout) is not one of them, also when its answer stopped half way: axios
+   * answers ECONNABORTED to both. The service is slow or overloaded, it is not sent again (only a notification is)
    */
   ConnectionClosedCodes: ['ECONNRESET', 'EPIPE'],
 

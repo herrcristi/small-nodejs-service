@@ -13,8 +13,8 @@
  *   earlier links), a password change, a password reset, an email change or a removed account (all the records of the
  *   user); the database removes the expired ones (a TTL index)
  * - every request asks for its session, so the sessions are read from the cache of this process (CacheService); each change
- *   of a session raises a notification for the cache, so an ended session is refused at once. The links are used once:
- *   never cached
+ *   of a session raises a notification for the cache, so an ended session is refused at once in this process (also when a
+ *   secondary still has it). The links are used once: never cached
  */
 const crypto = require('crypto');
 
@@ -235,10 +235,11 @@ const Public = {
 
     // a record not found is read again on the primary: a session or a link created by the request before may not be on a
     // secondary yet (the first request after a login would answer 401: the UI goes to the login). A refused token costs
-    // at most one read on the primary, as a check on the primary does, and an open one none (the token is signed by the
-    // server: a forged one is refused before any read)
-    // a session ended in this process is refused at once; one ended by another pod is still seen until the change stream
-    // brings the change
+    // one read on the primary, as a check on the primary does, and an open one none (the token is signed by the server: a
+    // forged one is refused before any read)
+    // a session ended in this process is refused at once: the cache knows it, and reads it again on the primary when a
+    // secondary still has it (one more read); one ended by another pod is still seen until the change stream brings the
+    // change
     const id = Private.getID(tokenData.secret);
     const projection = { _id: 0, id: 1, purpose: 1, userID: 1, username: 1, expiresAt: 1, lastUsedAt: 1 };
     const isSession = purpose === UsersAuthConstants.TokenPurpose.Session;
