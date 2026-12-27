@@ -46,7 +46,7 @@ describe('Roles Permissions', function () {
       .stub(SchedulesRest, 'getAll')
       .callsFake(async (search) => ({ status: 200, value: schedules[decodeURIComponent(search)] ?? [] }));
     const student = { id: 'user1', schedules: [{ id: 's4' }], groups: [{ id: 'g3' }] };
-    stubStudents = sinon.stub(StudentsRest, 'getAllByIDs').resolves({ status: 200, value: [student] });
+    stubStudents = sinon.stub(StudentsRest, 'getOne').resolves({ status: 200, value: student });
     stubSettings = sinon.stub(SchoolsRest, 'getSettings').resolves({ status: 200, value: { classmates: 'show' } });
   });
 
@@ -152,9 +152,7 @@ describe('Roles Permissions', function () {
 
     // its own record (the schedules where it is added, its groups), then the schedules: only the ids of their professors
     await restrict(['student'], 'professors');
-    chai
-      .expect(stubStudents.lastCall.args.slice(0, 2))
-      .to.deep.equal([['user1'], { 'schedules.id': 1, 'groups.id': 1 }]);
+    chai.expect(stubStudents.lastCall.args.slice(0, 2)).to.deep.equal(['user1', { 'schedules.id': 1, 'groups.id': 1 }]);
     chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(studentSearch);
 
     // only added to schedules, or only in groups
@@ -162,17 +160,21 @@ describe('Roles Permissions', function () {
       const filter = { $or: [{ id: { $in: schedulesIDs } }, { 'groups.id': { $in: groupsIDs } }] };
       return `filter=${JSON.stringify(filter)}&projection=professors.id`;
     };
-    stubStudents.resolves({ status: 200, value: [{ id: 'user1', schedules: [{ id: 's4' }, { id: 's5' }] }] });
+    stubStudents.resolves({ status: 200, value: { id: 'user1', schedules: [{ id: 's4' }, { id: 's5' }] } });
     await restrict(['student'], 'professors');
     chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(getSearch(['s4', 's5'], []));
-    stubStudents.resolves({ status: 200, value: [{ id: 'user1', groups: [{ id: 'g3' }], schedules: [] }] });
+    stubStudents.resolves({ status: 200, value: { id: 'user1', groups: [{ id: 'g3' }], schedules: [] } });
     await restrict(['student'], 'professors');
     chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(getSearch([], ['g3']));
 
     // none: no schedule and no group, or no record (the schedules are not read)
     stubSchedules.resetHistory();
-    for (const value of [[{ id: 'user1', groups: [], schedules: [] }], [{ id: 'user1' }], []]) {
-      stubStudents.resolves({ status: 200, value });
+    for (const answer of [
+      { status: 200, value: { id: 'user1', groups: [], schedules: [] } },
+      { status: 200, value: { id: 'user1' } },
+      { status: 404, error: { message: 'Not found user1' } },
+    ]) {
+      stubStudents.resolves(answer);
       const resNone = await restrict(['student'], 'professors');
       chai.expect(resNone.filter).to.deep.equal(getSeen(nothing));
     }
@@ -181,7 +183,7 @@ describe('Roles Permissions', function () {
     // its record or its schedules can not be read
     stubStudents.resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await restrict(['student'], 'professors')).status).to.equal(500);
-    stubStudents.resolves({ status: 200, value: [{ id: 'user1', groups: [{ id: 'g3' }] }] });
+    stubStudents.resolves({ status: 200, value: { id: 'user1', groups: [{ id: 'g3' }] } });
     stubSchedules.resolves({ status: 503, error: { message: 'Database failure' } });
     chai.expect((await restrict(['student'], 'professors')).status).to.equal(503);
   });

@@ -7,6 +7,7 @@
 
 const axios = require('axios');
 
+const AffinityUtils = require('./affinity.utils.js');
 const CommonUtils = require('./common.utils.js');
 const RestApiUtils = require('./rest-api.utils.js');
 const JwtUtils = require('./jwt.utils.js');
@@ -184,13 +185,16 @@ const Private = {
   },
 
   /**
-   * a call, tried again (Constants.Retry.Attempts in all) while it fails in a way that can pass (isRetried)
+   * a call, tried again (Constants.Retry.Attempts in all, or the attempts of the call) while it fails in a way that can
+   * pass (isRetried)
+   * config: { ..., attempts? }: 1 for a call that is not worth a wait (the caller goes on without its answer)
    * send: one attempt of the call, returns { status, value } or { status, error, notReached?, connectionClosed? }
    */
   withRetries: async (config, send) => {
+    const attempts = config.attempts || Constants.Retry.Attempts;
     for (let attempt = 1; ; attempt++) {
       const r = await send();
-      if (attempt >= Constants.Retry.Attempts || !Private.isRetried(config, r)) {
+      if (attempt >= attempts || !Private.isRetried(config, r)) {
         // the answer, without the reason of the failure (only for the retries)
         const { notReached, connectionClosed, ...answer } = r;
         return answer;
@@ -199,7 +203,7 @@ const Private = {
       const delay = Private.getRetryDelay(attempt);
       console.log(
         `\nCall ${config.method} ${config.serviceName}${config.path} failed (${r.status} ${r.error.message}), ` +
-          `attempt ${attempt}/${Constants.Retry.Attempts}: again in ${delay} ms`
+          `attempt ${attempt}/${attempts}: again in ${delay} ms`
       );
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
@@ -230,13 +234,20 @@ const Private = {
 
   /**
    * rest call: tried again while it fails in a way that can pass (withRetries)
-   * config: { serviceName, method, path, query?, body?, headers?, options?, repeatable? }
+   * config: { serviceName, method, path, query?, body?, headers?, options?, repeatable?, attempts?, timeout? }
    * options: { readPreference? } the options of a read, sent in the service token: only a service can set them, and
    *   the called route gives them to its read (restValidation)
    * repeatable: true for a call that can be repeated other than a read or a put (a notification)
+   * attempts, timeout (in ms): for a call that is not worth the default wait (Constants.Retry, Constants.Timeout)
+   * a service with several pods: the calls of a user go to the same one (AffinityUtils)
    */
   restCall: async (config, _ctx) => {
-    console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(config), null, 2)}`);
+    // not logged: the affinity key (it can be a token) and the parameters of the local call (the same values as the
+    // body and the headers, which are protected in the log)
+    const logConfig = { ...config };
+    delete logConfig.affinityKey;
+    delete logConfig.localCall;
+    console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(logConfig), null, 2)}`);
 
     let srvConfigUri = Private.Config.rest[config.serviceName];
     if (!srvConfigUri) {
@@ -245,18 +256,37 @@ const Private = {
         error: { message: `No service ${config.serviceName}`, error: new Error(`No service ${config.serviceName}`) },
       };
     }
-    let srvUri = `${srvConfigUri.protocol || 'https'}://${srvConfigUri.host}:${srvConfigUri.port || 80}${
-      srvConfigUri.path
-    }${config.path}`;
-
     config.method = config.method?.toUpperCase();
-    if (config.method === 'GET' && config.query) {
-      srvUri += `?${config.query}`;
-    }
 
+    return await Private.withRetries(config, () => Private.sendToPod(config, srvConfigUri, _ctx));
+  },
+
+  /**
+   * the url of a call to a host of its service
+   * example: 'http://localhost:8182/api/v1/classes/class1?projection=id,name'
+   */
+  getUri: (config, srvConfigUri, host) => {
+    const protocol = srvConfigUri.protocol || 'https';
+    const urlHost = AffinityUtils.getUrlHost(host);
+    const query = config.method === 'GET' && config.query ? `?${config.query}` : '';
+    return `${protocol}://${urlHost}:${srvConfigUri.port || 80}${srvConfigUri.path}${config.path}${query}`;
+  },
+
+  /**
+   * one attempt of a rest call, to the pod of the user of the request (a user that is not known yet, like in the check
+   * of its session: the pod of its token); a pod that was not reached is not used by the next attempt
+   */
+  sendToPod: async (config, srvConfigUri, _ctx) => {
+    const affinityKey = _ctx.userID || config.affinityKey;
+    const [host] = await AffinityUtils.getHosts(srvConfigUri.host, affinityKey);
+    const srvUri = Private.getUri(config, srvConfigUri, host);
     console.log(`\nCurrent url to call: ${config.method} ${srvUri}`);
 
-    return await Private.withRetries(config, () => Private.send(config, srvUri, _ctx));
+    const r = await Private.send(config, srvUri, _ctx);
+    if (r.notReached) {
+      AffinityUtils.setFailed(host);
+    }
+    return r;
   },
 
   /**
@@ -630,6 +660,7 @@ const Public = {
       headers: {
         cookie: `${cookieTokenName}=${objInfo.token}`,
       },
+      affinityKey: objInfo.token, // the user is not known yet: its session always goes to the same pod
       localCall: { fn: 'validate', params: { objInfo } },
     };
     return await Public.call(config, _ctx);

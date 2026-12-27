@@ -61,6 +61,27 @@ const Private = {
       Private.addProjectedField(value, innerPath, target[field]);
     }
   },
+
+  /**
+   * remove the field of a path from an object (the object is changed), also from each object of a list
+   * example: { groups: [{ id: 'g1', name: 'A' }] }, ['groups', 'name'] -> { groups: [{ id: 'g1' }] }
+   */
+  removeProjectedField: (source, path) => {
+    if (Array.isArray(source)) {
+      source.forEach((item) => Private.removeProjectedField(item, path));
+      return;
+    }
+    if (!Private.isPlainObject(source)) {
+      return;
+    }
+
+    const [field, ...innerPath] = path;
+    if (!innerPath.length) {
+      delete source[field];
+      return;
+    }
+    Private.removeProjectedField(source[field], innerPath);
+  },
 };
 
 const Public = {
@@ -275,6 +296,26 @@ const Public = {
       }
     }
     return objProjected;
+  },
+
+  /**
+   * the object as a read of the database with this projection answers it, for an object that is already in memory; unlike
+   * getProjectedObj, a projection without a field to keep gives the whole object, without the fields it leaves out
+   * example: { id: 'p1', name: 'Jane', user: { id: 'u1', email: 'e' } }
+   *   { _id: 0, id: 1 } -> { id: 'p1' }
+   *   { _id: 0, 'user.email': 0 } -> { id: 'p1', name: 'Jane', user: { id: 'u1' } }
+   *   {} or null -> the whole object
+   * the object may be changed (the fields left out are removed from it): the caller gives its own one
+   */
+  getObjAsRead: (obj, projection) => {
+    const fields = Object.keys(projection || {});
+    const hasFieldToKeep = fields.some((field) => projection[field]);
+    if (hasFieldToKeep) {
+      return Public.getProjectedObj(obj, projection);
+    }
+
+    fields.forEach((field) => Private.removeProjectedField(obj, field.split('.')));
+    return obj;
   },
 
   /**

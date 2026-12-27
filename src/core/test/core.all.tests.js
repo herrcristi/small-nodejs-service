@@ -7,6 +7,9 @@ require('./common.utils/common.utils.all.tests.js');
 
 require('./jwt.utils/jwt.utils.all.tests.js');
 
+require('./affinity.utils/affinity.utils.all.tests.js');
+require('./cache.utils/cache.utils.all.tests.js');
+
 require('./rest-api.utils/rest-api.utils.all.tests.js');
 require('./rest-messages.utils/rest-messages.utils.all.tests.js');
 require('./rest-communications.utils/rest-communications.utils.all.tests.js');
@@ -19,6 +22,7 @@ require('./translations.utils/translations.utils.all.tests.js');
 
 require('./db-ops.utils/db-ops.utils.all.tests.js');
 require('./database-manager.utils/database-manager.utils.all.tests.js');
+require('./change-stream.utils/change-stream.utils.all.tests.js');
 
 require('./emails.utils/emails.utils.all.test.js');
 require('./web-server.utils/web-server.utils.all.tests.js');

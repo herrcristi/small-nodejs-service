@@ -19,6 +19,10 @@ if (!process.env.IS_TEST_DB) {
     return { collection: () => null };
   });
 
+  // no change stream without a database: the cache stays closed (the objects are read from the stubs of the tests)
+  const ChangeStreamUtils = require('../core/utils/change-stream.utils.js');
+  sinon.stub(ChangeStreamUtils, 'follow').returns({ close: async () => {} });
+
   const SchoolsRest = require('../services/rest/schools.rest.js');
   sinon.stub(SchoolsRest, 'getOne').resolves({
     status: 200,

@@ -99,12 +99,15 @@ const Private = {
    */
   getStudentSchedules: async (fields, _ctx) => {
     // its record: the schedules where it is added, and its groups (none: it is not a student of the school yet)
-    const rStudents = await StudentsRest.getAllByIDs([_ctx.userID], { 'schedules.id': 1, 'groups.id': 1 }, _ctx);
-    if (rStudents.error) {
-      return rStudents;
+    const rStudent = await StudentsRest.getOne(_ctx.userID, { 'schedules.id': 1, 'groups.id': 1 }, _ctx);
+    if (rStudent.status === 404) {
+      return { status: 200, value: [] };
     }
-    const schedulesIDs = rStudents.value.flatMap((student) => CommonUtils.getValues(student, 'schedules.id'));
-    const groupsIDs = rStudents.value.flatMap((student) => CommonUtils.getValues(student, 'groups.id'));
+    if (rStudent.error) {
+      return rStudent;
+    }
+    const schedulesIDs = CommonUtils.getValues(rStudent.value, 'schedules.id');
+    const groupsIDs = CommonUtils.getValues(rStudent.value, 'groups.id');
     if (!schedulesIDs.length && !groupsIDs.length) {
       return { status: 200, value: [] };
     }

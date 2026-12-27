@@ -19,3 +19,6 @@ require('./functional.schedules.test.js');
 
 // the flows of the accounts: signup, invite, login, validate, logout, reset password, the routes of each role
 require('./functional.users-auth.test.js');
+
+// the cache with the change stream of the database
+require('./functional.cache.test.js');

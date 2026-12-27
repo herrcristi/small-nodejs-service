@@ -20,6 +20,7 @@ require('./test/users-auth/users-auth.all.tests.js');
 require('./test/users/users.all.tests.js');
 require('./test/schools/schools.all.tests.js');
 require('./test/events/events.all.tests.js');
+require('./test/cache/cache.all.tests.js');
 
 require('./test/admins/admins.all.tests.js');
 require('./test/students/students.all.tests.js');

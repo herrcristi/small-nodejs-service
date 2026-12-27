@@ -30,9 +30,10 @@ x-settings: &settings
   SMALL_API_RATE_LIMIT_RESET_MAX: ${SMALL_API_RATE_LIMIT_RESET_MAX:-}
   SMALL_API_SMTP_CONFIG: ${SMALL_API_SMTP_CONFIG}
   SMALL_API_LEGAL_CONFIG: ${SMALL_API_LEGAL_CONFIG:-}
-  SMALL_API_DATABASE_URL: mongodb://${MONGODB_ROOT_USERNAME}:${MONGODB_ROOT_PASSWORD}@host.docker.internal:27017/
+  SMALL_API_DATABASE_URL: mongodb://${MONGODB_ROOT_USERNAME}:${MONGODB_ROOT_PASSWORD}@host.docker.internal:27017/?directConnection=true
   SMALL_API_DATABASE_DB: ${SMALL_API_DATABASE_DB}
   SMALL_API_DATABASE_LIMITS: ${SMALL_API_DATABASE_LIMITS:-}
+  SMALL_API_CACHE_LIMITS: ${SMALL_API_CACHE_LIMITS:-}
   SMALL_API_PORTAL_SCHOOL_ID: ${SMALL_API_PORTAL_SCHOOL_ID}
   SMALL_API_PORTAL_ADMIN_EMAIL: ${SMALL_API_PORTAL_ADMIN_EMAIL:-}
   SMALL_API_PENDING_EXPIRES_IN: ${SMALL_API_PENDING_EXPIRES_IN:-}
@@ -135,6 +136,15 @@ services:
       context: ../../src
       dockerfile: services/schedules/schedules.Dockerfile
 
+  # the cache: the last read objects of the services, in its memory (SMALL_API_CACHE_LIMITS: at most 64 MB for each of
+  # the 9 services by default); it follows the changes of the database, which must be a replica set (npm run up)
+  cache:
+    <<: *process
+    image: small-allremote/cache
+    build:
+      context: ../../src
+      dockerfile: services/cache/cache.Dockerfile
+
   # the gateway: the port of the api, the only one published; the proxies in front of it are the ones of the shell
   gateway:
     <<: *user
@@ -160,3 +170,4 @@ services:
       - locations
       - groups
       - schedules
+      - cache
