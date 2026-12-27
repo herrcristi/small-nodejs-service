@@ -2,6 +2,7 @@
  * Common utils
  */
 const crypto = require('crypto');
+const { promisify } = require('util');
 const _ = require('lodash');
 
 const ValidationUtils = require('./validation.utils.js');
@@ -9,6 +10,9 @@ const ValidationUtils = require('./validation.utils.js');
 const Private = {
   // the debug mode: set by the application at its start (setDebug), off until then
   Debug: false,
+
+  // the hash of a string in a thread of node, not in the one that answers the requests
+  scrypt: promisify(crypto.scrypt),
 
   /**
    * a plain object (not a list, not null), the only value whose fields a projection can pick
@@ -150,10 +154,12 @@ const Public = {
   },
 
   /**
-   * hash string using a salt
+   * hash string using a salt: slow on purpose (about 30 ms of the processor), the other requests are answered meanwhile;
+   * many at the same time are run through a queue (QueueUtils)
    */
-  getHash: (string, salt) => {
-    return crypto.scryptSync(string, salt, 64).toString('hex');
+  getHash: async (string, salt) => {
+    const hash = await Private.scrypt(string, salt, 64);
+    return hash.toString('hex');
   },
 
   /**

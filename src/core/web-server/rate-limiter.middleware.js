@@ -34,6 +34,14 @@ const Private = {
   },
 
   /**
+   * a login that is not a failed one: a successful one, or one that the server could not check (500, 503 too many logins
+   * now): it tells nothing about the password, and who tries again as asked is not blocked
+   */
+  isNotFailedLogin: (req, res) => {
+    return res.statusCode < 400 || res.statusCode >= 500;
+  },
+
+  /**
    * common settings
    */
   common: {
@@ -71,6 +79,7 @@ const Public = {
     windowMs: Private.Window,
     limit: () => Private.limit(Private.Limits.loginMax, 5),
     skipSuccessfulRequests: true,
+    requestWasSuccessful: Private.isNotFailedLogin,
     keyGenerator: (req) => {
       const ip = ipKeyGenerator(req.ip);
       const account = Private.account(req);
@@ -86,6 +95,7 @@ const Public = {
     windowMs: Private.Window,
     limit: () => Private.limit(Private.Limits.loginAccountMax, 20),
     skipSuccessfulRequests: true,
+    requestWasSuccessful: Private.isNotFailedLogin,
     keyGenerator: (req) => {
       const account = Private.account(req);
       return `login-account|${account}`;

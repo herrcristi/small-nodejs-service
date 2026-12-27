@@ -126,4 +126,35 @@ describe('Users Auth Service', function () {
       },
     });
   }).timeout(10000);
+
+  /**
+   * two invites of the same new email at the same time: both create the auth record of the user, the second one finds the
+   * record of the first one; it is not a failure (the invite would delete the user), and it is told only once
+   */
+  it('should post accept the auth record that this user has already', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersAuth)[0];
+    const postReq = { username: testUser.id, password: 'Password1!', userID: testUser.userID };
+
+    // stub: the record exists already
+    sinon.stub(DbOpsUtils, 'post').returns({ status: 409, error: { message: '"id" is already used' } });
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
+    const stubEvent = sinon.stub(EventsRest, 'raiseEventForObject');
+    const stubNotification = sinon.stub(UsersAuthRest, 'raiseNotification');
+
+    // case: it is the one of this user
+    stubGetOne.returns({ status: 200, value: { id: testUser.id, userID: testUser.userID } });
+    const res = await UsersAuthService.post({ ...postReq }, _ctx);
+    const value = { userID: testUser.userID, username: testUser.id, type: 'user-auth' };
+    chai.expect(res).to.deep.equal({ status: 200, value });
+    chai.expect(stubGetOne.firstCall.args[4]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
+
+    // case: it is the one of another user: a conflict
+    stubGetOne.returns({ status: 200, value: { id: testUser.id, userID: 'another user' } });
+    const resOther = await UsersAuthService.post({ ...postReq }, _ctx);
+    chai.expect(resOther.status).to.equal(409);
+
+    // check: nothing told again
+    chai.expect(stubEvent.callCount).to.equal(0);
+    chai.expect(stubNotification.callCount).to.equal(0);
+  }).timeout(10000);
 });

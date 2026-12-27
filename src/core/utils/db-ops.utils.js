@@ -488,7 +488,9 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} put for ${objID} with ${JSON.stringify(
           CommonUtils.protectData(objInfo)
-        )} with filter ${JSON.stringify(extraFilter || {})} returned document ${returnDocument} ${JSON.stringify(
+        )} with filter ${JSON.stringify(
+          CommonUtils.protectData(extraFilter) || {}
+        )} returned document ${returnDocument} ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },
           null,
           2

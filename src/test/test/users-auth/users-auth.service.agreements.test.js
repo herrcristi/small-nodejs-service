@@ -126,7 +126,8 @@ describe('Users Auth Service', function () {
     };
 
     // stub: the password, the user, the session and its token, the event
-    sinon.stub(UsersLocalAuthService, 'login').resolves({ status: 200, value: 'provider-token' });
+    sinon.stub(UsersLocalAuthService, 'login').resolves({ status: 200, value: 'provider-token', salt: 'salt1' });
+    sinon.stub(UsersLocalAuthService, 'checkSamePassword').resolves({ status: 200, value: true });
     const stubUser = sinon.stub(UsersRest, 'getOneByEmail').resolves({ status: 200, value: user });
     sinon
       .stub(UsersAuthSessionsService, 'create')

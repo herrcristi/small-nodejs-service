@@ -302,4 +302,33 @@ describe('Users Auth Service', function () {
     // check: the error is returned
     chai.expect(res.status).to.equal(500);
   }).timeout(10000);
+
+  /**
+   * two changes of the password at the same time: the second one is refused, its current password is not the one of the
+   * account anymore
+   */
+  it('should putPassword fail when the password was changed meanwhile', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersAuth)[0];
+    const putReq = {
+      oldPassword: testUser._test_data.origPassword,
+      newPassword: testUser._test_data.origPassword + 'aA1!',
+    };
+
+    // stub: the account; the write does not match it anymore: it has another password (another salt)
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
+    stubGetOne.onFirstCall().returns({ status: 200, value: { ...testUser } });
+    stubGetOne.onSecondCall().returns({ status: 200, value: { id: testUser.id, salt: 'another salt' } });
+    const stubPut = sinon.stub(DbOpsUtils, 'put').returns({ status: 409, error: { message: 'Not changed' } });
+
+    // call as the user
+    _ctx.userID = testUser.userID;
+    _ctx.username = testUser.id;
+    const res = await UsersAuthService.putPassword(putReq, _ctx);
+
+    // check: written only with the salt of the password that was checked; refused as a wrong current password
+    chai.expect(stubPut.firstCall.args[5]).to.deep.equal({ filter: { salt: testUser.salt } });
+    chai.expect(res.status).to.equal(409);
+    chai.expect(res.error.message).to.equal('The current password is not correct');
+    chai.expect(res.token).to.equal(undefined);
+  }).timeout(10000);
 });

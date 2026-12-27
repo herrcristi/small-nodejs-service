@@ -8,6 +8,7 @@ const crypto = require('crypto');
 
 const CommonUtils = require('../../core/utils/common.utils.js');
 const JwtUtils = require('../../core/utils/jwt.utils.js');
+const QueueUtils = require('../../core/utils/queue.utils.js');
 const TranslationsUtils = require('../../core/utils/translations.utils.js');
 
 const UsersAuthConstants = require('./users-auth.constants.js');
@@ -20,6 +21,16 @@ const Private = {
 
   // will be initialized on init
   SiteSalt: null,
+
+  // the passwords that are hashed: only some at the same time (a school that logs in at 8:00), the next ones wait: the
+  // new passwords have a high priority, the logins a medium one
+  PasswordsQueue: QueueUtils.create({
+    maxRunning: UsersAuthConstants.PasswordHashLimits.MaxRunning,
+    turns: UsersAuthConstants.PasswordHashLimits.Turns,
+    turnTime: UsersAuthConstants.PasswordHashLimits.TurnTime,
+    maxWait: UsersAuthConstants.PasswordHashLimits.MaxWait,
+    refuseDelay: UsersAuthConstants.PasswordHashLimits.RefuseDelay,
+  }),
 
   /**
    * set config for local auth
@@ -64,16 +75,91 @@ const Private = {
   },
 
   /**
-   * hash a password
+   * the error of a wrong password
    */
-  hashPassword: (password, salt, _ctx) => {
+  wrongPassword: () => {
+    const msg = 'Invalid username/password';
+    return { status: 401, error: { message: msg, error: new Error(msg) } };
+  },
+
+  /**
+   * hash a password (called in a turn of PasswordsQueue)
+   */
+  hashPassword: async (password, salt, _ctx) => {
     // hash password using user salt
-    let hash = CommonUtils.getHash(password, salt);
+    let hash = await CommonUtils.getHash(password, salt);
 
     // hash password again using site salt
-    hash = CommonUtils.getHash(hash, Private.SiteSalt);
+    hash = await CommonUtils.getHash(hash, Private.SiteSalt);
 
     return hash;
+  },
+
+  /**
+   * hash a new password with a new salt, when its turn comes: a high priority, so it goes before the logins and it is
+   * never refused: what was done before it (the emailed link is used, the user of an invite is created) is not lost
+   * returns { salt, password } the fields of the auth record
+   */
+  hashNewPassword: async (password, _ctx) => {
+    const salt = Private.genSalt();
+    const hashPassword = () => Private.hashPassword(password, salt, _ctx);
+    const hash = await QueueUtils.run(Private.PasswordsQueue, QueueUtils.Constants.Priority.High, hashPassword);
+    return { salt, password: hash };
+  },
+
+  /**
+   * check the password of an account now (called in a turn of PasswordsQueue): the account is read in its turn, not
+   * before it, so a password changed while the login waited is the one that decides
+   * returns { status, value } the auth record (with the password and the salt), or { status, error }
+   */
+  checkPasswordNow: async (config, objInfo, projection, _ctx) => {
+    // get one (read on the primary: a password set or changed by the request before decides the login)
+    const passProjection = { ...projection, password: 1, salt: 1 };
+    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const r = await DbOpsUtils.getOne(config, objInfo.username /*id*/, passProjection, _ctx, options);
+    if (r.error) {
+      // the same work as for an existing account (the time of the answer does not tell if the account exists)
+      await Private.hashPassword(objInfo.password, Private.DummySalt, _ctx);
+      return r;
+    }
+
+    // check password
+    const currHashValue = r.value.password;
+    const checkHashValue = await Private.hashPassword(objInfo.password, r.value.salt, _ctx);
+    if (!Private.equalHashes(checkHashValue, currHashValue)) {
+      return Private.wrongPassword();
+    }
+
+    return r;
+  },
+
+  /**
+   * check the password of an account when its turn comes: a medium priority, so it is not checked (503) when too many
+   * wait already (it is refused after a second) or when its turn came too late
+   * objInfo: { username, password }
+   * returns { status, value } the auth record (with the password and the salt), or { status, error }
+   */
+  checkPassword: async (config, objInfo, projection, _ctx) => {
+    const checkPasswordNow = () => Private.checkPasswordNow(config, objInfo, projection, _ctx);
+    return await QueueUtils.run(Private.PasswordsQueue, QueueUtils.Constants.Priority.Medium, checkPasswordNow);
+  },
+
+  /**
+   * change the auth record of a user who gave its password: only while this password is still the one of the account
+   * (each new password has a new salt), so of two changes at the same time the second one is refused
+   * salt: the one of the password that was checked
+   * returns { status, value } or { status, error } (401: the password was changed meanwhile)
+   */
+  putWithSalt: async (config, username, salt, objInfo, projection, _ctx) => {
+    const options = { filter: { salt } };
+    const r = await DbOpsUtils.put(config, username /*id*/, objInfo, projection, _ctx, options);
+    if (r.status !== 409) {
+      return r;
+    }
+
+    // not changed: the password is another one now, otherwise the value is already used (a new email)
+    const rSame = await Public.checkSamePassword(config, username, salt, _ctx);
+    return rSame.error ? rSame : r;
   },
 };
 
@@ -93,9 +179,10 @@ const Public = {
   },
 
   /**
-   * login
+   * login: the password is checked when its turn comes, or not at all when too many logins wait (503)
    * config: { serviceName }
    * objInfo: { username, password }
+   * returns { status, value, salt } or { status, error }; salt: the one of this password, for checkSamePassword
    */
   login: async (config, objInfo, _ctx) => {
     // { serviceName, collection, notifications.projection }
@@ -103,26 +190,40 @@ const Public = {
 
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
 
-    // get one (read on the primary: a password set or changed by the request before decides the login)
-    const passProjection = { ...projection, password: 1, salt: 1 };
-    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const r = await DbOpsUtils.getOne(config, objInfo.username /*id*/, passProjection, _ctx, options);
+    // check password
+    const r = await Private.checkPassword(config, objInfo, projection, _ctx);
     if (r.error) {
-      // the same work as for an existing account (the time of the answer does not tell if the account exists)
-      Private.hashPassword(objInfo.password, Private.DummySalt, _ctx);
       return r;
     }
 
-    // check password
-    const currHashValue = r.value.password;
-    const checkHashValue = Private.hashPassword(objInfo.password, r.value.salt, _ctx);
-    if (!Private.equalHashes(checkHashValue, currHashValue)) {
-      const errorLogin = 'Invalid username/password';
-      return { status: 401, error: { message: errorLogin, error: new Error(errorLogin) } };
-    }
-
     // success
-    return BaseServiceUtils.getProjectedResponse(r, projection, _ctx);
+    const salt = r.value.salt;
+    const rProjected = BaseServiceUtils.getProjectedResponse(r, projection, _ctx);
+    return { ...rProjected, salt };
+  },
+
+  /**
+   * check that an account still has the password of a login (each new password has a new salt): a login calls it after
+   * its session is created. A new password ends the sessions that it finds: the session is created before (it is ended)
+   * or after (the login is refused here), so no session of the old password stays open
+   * config: { serviceName }
+   * salt: the one given by login
+   * returns { status, value: true } or { status, error } (401: the password was changed meanwhile)
+   */
+  checkSamePassword: async (config, username, salt, _ctx) => {
+    // { serviceName, collection, notifications.projection }
+    await Private.setupConfig(config, _ctx);
+
+    // read on the primary: a secondary may still have the old password
+    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const r = await DbOpsUtils.getOne(config, username /*id*/, { _id: 0, id: 1, salt: 1 }, _ctx, options);
+    if (r.error && r.status !== 404) {
+      return r;
+    }
+    if (r.value?.salt !== salt) {
+      return Private.wrongPassword();
+    }
+    return { status: 200, value: true };
   },
 
   /**
@@ -194,15 +295,10 @@ const Public = {
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
 
     // hash password
-    const salt = Private.genSalt();
-    objInfo.password = Private.hashPassword(objInfo.password, salt, _ctx);
+    const passwordPost = await Private.hashNewPassword(objInfo.password, _ctx);
 
     // post
-    const r = await DbOpsUtils.post(
-      config,
-      { id: objInfo.username, password: objInfo.password, userID: objInfo.userID, salt },
-      _ctx
-    );
+    const r = await DbOpsUtils.post(config, { id: objInfo.username, userID: objInfo.userID, ...passwordPost }, _ctx);
     if (r.error) {
       return r;
     }
@@ -247,18 +343,17 @@ const Public = {
     }
 
     // check old password
-    const rCheck = await Public.login(config, { username, password: objInfo.oldPassword }, _ctx);
+    const passwordCheck = { username, password: objInfo.oldPassword };
+    const rCheck = await Private.checkPassword(config, passwordCheck, projection, _ctx);
     if (rCheck.error) {
       return rCheck;
     }
 
     // hash password with new salt
-    const newSalt = Private.genSalt();
-    const newPassword = Private.hashPassword(objInfo.newPassword, newSalt, _ctx);
-    const passwordPut = { salt: newSalt, password: newPassword };
+    const passwordPut = await Private.hashNewPassword(objInfo.newPassword, _ctx);
 
     // put
-    const r = await DbOpsUtils.put(config, username /*id*/, passwordPut, projection, _ctx);
+    const r = await Private.putWithSalt(config, username, rCheck.value.salt, passwordPut, projection, _ctx);
     if (r.error) {
       return r;
     }
@@ -285,14 +380,15 @@ const Public = {
     }
 
     // check old password
-    const rCheck = await Public.login(config, { username, password: objInfo.password }, _ctx);
+    const passwordCheck = { username, password: objInfo.password };
+    const rCheck = await Private.checkPassword(config, passwordCheck, projection, _ctx);
     if (rCheck.error) {
       return rCheck;
     }
 
     // put new id
     const newIdPutInfo = { id: objInfo.username };
-    const r = await DbOpsUtils.put(config, username /*id*/, newIdPutInfo, projection, _ctx);
+    const r = await Private.putWithSalt(config, username, rCheck.value.salt, newIdPutInfo, projection, _ctx);
     if (r.error) {
       return r;
     }
@@ -401,9 +497,7 @@ const Public = {
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
 
     // hash password with new salt
-    const newSalt = Private.genSalt();
-    const newPassword = Private.hashPassword(objInfo.password, newSalt, _ctx);
-    const passwordPut = { salt: newSalt, password: newPassword };
+    const passwordPut = await Private.hashNewPassword(objInfo.password, _ctx);
 
     // put
     const r = await DbOpsUtils.put(config, username /*id*/, passwordPut, projection, _ctx);

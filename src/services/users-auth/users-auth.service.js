@@ -231,7 +231,8 @@ const Private = {
    * a new session of the user and its token (the cookie): the record of the session keeps the hash of a secret, the
    * token carries the secret (encrypted)
    * tokenInfo: { username, userID, token? (of the provider) }
-   * returns { status, value: token, expiresAt } or { status, error }; expiresAt: when the session ends
+   * returns { status, value: token, sessionID, expiresAt } or { status, error }; sessionID: the id of the record of the
+   *   session, expiresAt: when the session ends
    */
   newSession: async (config, tokenInfo, _ctx) => {
     // the record of the session
@@ -255,7 +256,7 @@ const Private = {
 
     // encrypt token again
     const rE = JwtUtils.encrypt(rT.value, Private.Issuer, _ctx);
-    return { status: 200, value: rE.value, expiresAt: rS.value.expiresAt };
+    return { status: 200, value: rE.value, sessionID: rS.value.id, expiresAt: rS.value.expiresAt };
   },
 
   /**
@@ -858,6 +859,16 @@ const Public = {
       return rT;
     }
 
+    // the password was changed while this login ran: the change may have ended the sessions before this one was created,
+    // so the login is refused and its session ended (only for local auth)
+    if (Private.UsersAuthProviderType === 'local') {
+      const rSame = await UsersAuthServiceLocal.checkSamePassword(config, objInfo.username, rL.salt, _ctx);
+      if (rSame.error) {
+        await UsersAuthSessionsService.end(rT.sessionID, _ctx);
+        return loginFailed(rSame, 'The password was changed during the login');
+      }
+    }
+
     ///
     // raise event for succesful login
     ///
@@ -1035,6 +1046,7 @@ const Public = {
   /**
    * post
    * objInfo: { username, password, userID }
+   * returns { status: 201 (created) | 200 (this user has it already), value } or { status, error }
    */
   post: async (objInfo, _ctx) => {
     objInfo.type = UsersAuthConstants.Type;
@@ -1055,6 +1067,16 @@ const Public = {
       local: UsersAuthServiceLocal.post,
     };
     let r = await Providers[Private.UsersAuthProviderType](config, objInfo, _ctx);
+
+    // the auth record exists already: when it is the one of this user, another invite of the same email has just created
+    // it (two at the same time), so the account is complete; otherwise it is a conflict
+    if (r.status === 409 && Private.UsersAuthProviderType === 'local') {
+      const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+      const rAuth = await UsersAuthServiceLocal.getOne(config, objInfo.username, _ctx, options);
+      if (rAuth.value?.userID === objInfo.userID) {
+        return { status: 200, value: { userID: objInfo.userID, username: objInfo.username, type: objInfo.type } };
+      }
+    }
     if (r.error) {
       return r;
     }
