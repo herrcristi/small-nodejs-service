@@ -515,12 +515,16 @@ const Private = {
   },
 
   /**
-   * check if matching param
+   * check if matching param: the :id of the url of the user's request is this one
+   * the request is validated by the process that got it: users-auth in the same process (the url of the request), or over
+   * REST from another process, then the url of this request is the one of the validation, and the one of the user is the
+   * url of the caller (from the service token, which only a service can write)
    */
   isValidRouteForParam: (route, paramID, _ctx) => {
     // compare as strings (never build a regular expression from a value that comes from the request)
     // the path of the url, without the query string
-    const urlPath = `${_ctx.reqUrl}`.split('?')[0].split('#')[0];
+    const requestUrl = _ctx.callerUrl || _ctx.reqUrl;
+    const urlPath = `${requestUrl}`.split('?')[0].split('#')[0];
 
     for (const checkid of [paramID, encodeURIComponent(paramID)]) {
       const expandRoute = `${route}`.replace(':id', () => checkid);
@@ -947,8 +951,8 @@ const Public = {
     }
 
     // a request that changes data is authorized on the primary: a session ended, a role removed or a user disabled by
-    // the request before changes nothing; a read request (most requests) is authorized with the session of a secondary
-    // and the user of the cache, where a change is seen a little later, and a refusal there is checked again on the
+    // the request before changes nothing; a read request (most requests) is authorized with the session and the user
+    // of the cache, where a change of another pod is seen a little later, and a refusal there is checked again on the
     // primary (a session, a role or a school given by the request before: a 401 sends the UI to the login)
     const isRead = Private.ReadMethods.includes(objInfo.method);
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };

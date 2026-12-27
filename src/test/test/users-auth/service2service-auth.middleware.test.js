@@ -62,7 +62,7 @@ describe('Service 2 Service Auth Middleware', function () {
    */
   it('should take the identity and the tenant from the service token and not from the headers', async () => {
     // stub: the validation fills the context from the token; the headers name other values
-    const stubValidation = sinon.stub(RestCommsUtils, 'restValidation').callsFake((token, ctx) => {
+    const stubValidation = sinon.stub(RestCommsUtils, 'restValidation').callsFake(({ _ctx: ctx }) => {
       // what the validation of the signed token does (see restValidation)
       ctx.tenantID = 'school-a';
       ctx.userID = 'user-1';

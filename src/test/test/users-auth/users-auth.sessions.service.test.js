@@ -3,6 +3,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const CacheService = require('../../../services/cache/cache.service.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
 const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 
@@ -87,7 +88,7 @@ describe('Users Auth Sessions Service', function () {
     const newSessionID = stubPost.firstCall.args[1].id;
     chai.expect(stubGetAll.firstCall.args[1]).to.deep.equal({
       filter: { userID: 'user1', purpose: 'session', id: { $ne: newSessionID } },
-      projection: { _id: 0, id: 1 },
+      projection: { _id: 0, id: 1, createdTimestamp: 1, modifiedCount: 1 },
       sort: { createdTimestamp: -1 },
       skip: UsersAuthConstants.SessionLimits.MaxPerUser - 1,
     });
@@ -192,7 +193,7 @@ describe('Users Auth Sessions Service', function () {
     // check: open; read on a secondary (the default), then on the primary
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     chai.expect(res.status).to.equal(200);
-    chai.expect(stubGet.args.map((args) => args[4])).to.deep.equal([undefined, primary]);
+    chai.expect(stubGet.args.map((args) => args[4])).to.deep.equal([null, primary]);
 
     // case: found on the secondary: read once
     stubGet.reset();
@@ -324,6 +325,7 @@ describe('Users Auth Sessions Service', function () {
     // stub: the deletes
     const stubDelete = sinon.stub(DbOpsUtils, 'delete').resolves({ status: 200, value: { id: 'session-id1' } });
     const stubDeleteAll = sinon.stub(DbOpsUtils, 'deleteAll').resolves({ status: 200, value: 3 });
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [{ id: 'session-id1' }] });
 
     // end one
     let res = await UsersAuthSessionsService.end('session-id1', _ctx);
@@ -339,5 +341,97 @@ describe('Users Auth Sessions Service', function () {
     res = await UsersAuthSessionsService.endAll(undefined, _ctx);
     chai.expect(res.status).to.equal(400);
     chai.expect(stubDeleteAll.callCount).to.equal(1);
+
+    // the sessions can not be read, or not ended: the real error
+    stubDeleteAll.resolves({ status: 503, error: { message: 'Test error message' } });
+    chai.expect((await UsersAuthSessionsService.endAll('user1', _ctx)).status).to.equal(503);
+    stubGetAll.resolves({ status: 500, error: { message: 'Test error message' } });
+    chai.expect((await UsersAuthSessionsService.endAll('user1', _ctx)).status).to.equal(500);
+    chai.expect(stubDeleteAll.callCount).to.equal(2);
+  }).timeout(10000);
+
+  /**
+   * a session is read from the cache, an emailed link is not (it is used once)
+   */
+  it('should check read a session from the cache, a link in the database', async () => {
+    // stub: a session of the cache (its dates are texts there), used a moment ago
+    const record = { id: hash('secret1'), purpose: 'session', userID: 'user1', username: user.username };
+    const dates = { expiresAt: later().toISOString(), lastUsedAt: new Date().toISOString() };
+    const stubCache = sinon.stub(CacheService, 'getOne').resolves({ status: 200, value: { ...record, ...dates } });
+    const link = { ...record, purpose: 'signup', expiresAt: later() };
+    const stubGet = sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: link });
+
+    // call: a session
+    const tokenData = { purpose: 'session', username: user.username, secret: 'secret1' };
+    const res = await UsersAuthSessionsService.check(tokenData, _ctx);
+    chai.expect(res.status).to.equal(200);
+    chai.expect(stubCache.firstCall.args[0].serviceName).to.equal('users-auth-sessions');
+    chai.expect(stubCache.firstCall.args[1]).to.equal(record.id);
+    chai.expect(stubGet.callCount).to.equal(0);
+
+    // call: a link
+    const resLink = await UsersAuthSessionsService.check({ ...tokenData, purpose: 'signup' }, _ctx);
+    chai.expect(resLink.status).to.equal(200);
+    chai.expect(stubCache.callCount).to.equal(1);
+    chai.expect(stubGet.callCount).to.equal(1);
+  }).timeout(10000);
+
+  /**
+   * each change of a session raises a notification for the cache, after it is in the database: an ended session is refused
+   * at once
+   */
+  it('should notify the cache of the changed sessions', async () => {
+    // stub: the sessions of the database, with their versions
+    const version = { id: 'session-id1', createdTimestamp: '2026-10-01T08:00:00.000Z', modifiedCount: 2 };
+    const other = { ...version, id: 'session-id2' };
+    const projection = { _id: 0, id: 1, createdTimestamp: 1, modifiedCount: 1 };
+    const serviceName = 'users-auth-sessions';
+    const stubCache = sinon.stub(CacheService, 'notification').resolves({ status: 200, value: true });
+    const stubDelete = sinon.stub(DbOpsUtils, 'delete').resolves({ status: 200, value: version });
+    const stubDeleteAll = sinon.stub(DbOpsUtils, 'deleteAll').resolves({ status: 200, value: 2 });
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [version, other] });
+
+    // call: a logout
+    await UsersAuthSessionsService.end('session-id1', _ctx);
+    chai.expect(stubDelete.firstCall.args[2]).to.deep.equal(projection);
+    chai.expect(stubCache.lastCall.args[0]).to.deep.equal({ serviceName, removed: [version] });
+    chai.expect(stubDelete.calledBefore(stubCache)).to.equal(true);
+
+    // call: all the sessions of the user: read on the primary, removed, then notified
+    await UsersAuthSessionsService.endAll('user1', _ctx);
+    chai.expect(stubGetAll.firstCall.args[1]).to.deep.equal({ filter: { userID: 'user1' }, projection });
+    chai.expect(stubGetAll.firstCall.args[3]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
+    chai.expect(stubGetAll.calledBefore(stubDeleteAll)).to.equal(true);
+    chai.expect(stubCache.lastCall.args[0]).to.deep.equal({ serviceName, removed: [version, other] });
+
+    // call: a login over the limit: the oldest sessions
+    sinon.stub(DbOpsUtils, 'post').callsFake((config, record) => ({ status: 201, value: record }));
+    await UsersAuthSessionsService.create('session', user, _ctx);
+    chai.expect(stubCache.callCount).to.equal(3);
+    chai.expect(stubCache.lastCall.args[0]).to.deep.equal({ serviceName, removed: [version, other] });
+
+    // call: the last use is saved
+    const lastUsedAt = new Date(Date.now() - UsersAuthConstants.SessionLimits.TouchInterval * 1000 - 1000);
+    const record = { id: hash('secret1'), purpose: 'session', userID: 'user1', username: user.username };
+    sinon.stub(CacheService, 'getOne').resolves({
+      status: 200,
+      value: { ...record, expiresAt: later(), lastUsedAt },
+    });
+    const stubPut = sinon.stub(DbOpsUtils, 'put').resolves({ status: 200, value: { ...version, modifiedCount: 3 } });
+    const tokenData = { purpose: 'session', username: user.username, secret: 'secret1' };
+    await UsersAuthSessionsService.check(tokenData, _ctx);
+    chai.expect(stubPut.firstCall.args[3]).to.deep.equal(projection);
+    chai
+      .expect(stubCache.lastCall.args[0])
+      .to.deep.equal({ serviceName, modified: [{ ...version, modifiedCount: 3 }] });
+
+    // case: the change fails: no notification
+    stubCache.resetHistory();
+    const failure = { status: 500, error: { message: 'Test error message' } };
+    stubDelete.resolves(failure);
+    stubDeleteAll.resolves(failure);
+    await UsersAuthSessionsService.end('session-id1', _ctx);
+    await UsersAuthSessionsService.endAll('user1', _ctx);
+    chai.expect(stubCache.callCount).to.equal(0);
   }).timeout(10000);
 });

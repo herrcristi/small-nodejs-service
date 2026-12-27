@@ -179,10 +179,10 @@ describe('Schools Functional', function () {
     delete testSchool._lang_en;
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -216,10 +216,10 @@ describe('Schools Functional', function () {
     console.log(`\nEvents count before: ${eventsCountBefore}\n`);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 

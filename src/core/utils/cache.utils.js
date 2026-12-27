@@ -8,7 +8,7 @@
  * a cache is made by create and given to the other functions, as the config of DbOpsUtils
  * the value of an entry is a text (the JSON of an object): its size is known, and each reader builds its own object
  *
- * the examples are about a cache of students with a time to live of 24 hours: the key 'A/jane' is jane of the school A
+ * the examples are about a cache of users with a time to live of 24 hours: the key 'jane' is the user jane
  */
 const CommonUtils = require('./common.utils.js');
 
@@ -30,7 +30,7 @@ const Private = {
 
   /**
    * the memory of an entry, in bytes
-   * example: 'A/jane', '{"id":"jane"}' -> 6 + 13 + 200 = 219
+   * example: 'jane', '{"id":"jane"}' -> 4 + 13 + 200 = 217
    */
   getEntrySize: (key, value) => {
     const keySize = Private.getTextSize(key);
@@ -173,17 +173,6 @@ const Public = {
    */
   delete: (cache, key) => {
     return Private.deleteEntry(cache, key);
-  },
-
-  /**
-   * delete the entries whose key starts with a text
-   * example: 'A/' -> A/jane and A/john are deleted, B/emily stays
-   * returns how many were deleted
-   */
-  deleteByPrefix: (cache, prefix) => {
-    const keys = [...cache.entries.keys()].filter((key) => key.startsWith(prefix));
-    keys.forEach((key) => Private.deleteEntry(cache, key));
-    return keys.length;
   },
 
   /**

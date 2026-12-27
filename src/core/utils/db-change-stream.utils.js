@@ -45,7 +45,7 @@ const Private = {
     const { db, pipeline, handlers, options } = follower;
 
     // open it: its first read (null: no change yet)
-    const streamOptions = { fullDocument: 'updateLookup' };
+    const streamOptions = {};
     if (follower.isFromPast) {
       streamOptions.startAtOperationTime = await Private.getPastTime(db, options);
     }
@@ -131,8 +131,8 @@ const Public = {
    * pipeline: the changes that are asked (the stages of an aggregation: [{ $match: { operationType: 'insert' } }])
    * handlers: {
    *   onOpen(): every change is given from now on, and the ones of the last minute (PastTime)
-   *   onChange(change): a change { operationType, ns: { coll }, documentKey: { _id }, fullDocument? }; the changed object
-   *     is in fullDocument, as it is now (null when it was deleted meanwhile)
+   *   onChange(change): a change { operationType, ns: { coll }, documentKey: { _id }, updateDescription?:
+   *     { updatedFields } }; an updated object is not in it, only its fields that changed
    *   onLost(): the changes are not known anymore, until the next onOpen
    * }
    * options: { maxTimeMS } the time limit of a database call

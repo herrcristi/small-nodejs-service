@@ -9,7 +9,6 @@ const SchoolsDatabase = require('./schools.database.js');
 const SchoolsSetupService = require('./schools.setup.service.js');
 const SchoolsRouter = require('./schools.router.js');
 const SchoolsRest = require('../rest/schools.rest.js');
-const CacheRest = require('../rest/cache.rest.js');
 
 const UsersRest = require('../rest/users.rest.js');
 const AdminsRest = require('../rest/admins.rest.js');
@@ -49,10 +48,6 @@ const Public = {
    *   after it is dropped
    */
   initNotifications: async () => {
-    // the cache keeps the schools: the version of the changed ones
-    const cacheProjection = CacheRest.Constants.NotificationProjection;
-    await SchoolsRest.subscribe({ callback: CacheRest.notification, projection: cacheProjection });
-
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
     const subscribers = [

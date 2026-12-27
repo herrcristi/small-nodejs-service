@@ -67,7 +67,7 @@ describe('Rest Communications Utils', function () {
 
       // the receiving request: the same method and path
       const receiver = { ..._ctx, reqMethod: 'PATCH', reqPath: '/api/v1/service/id1' };
-      const rv = RestCommsUtils.restValidation(s2sToken, receiver);
+      const rv = RestCommsUtils.restValidation({ headers: { 'x-s2s-token': s2sToken }, _ctx: receiver });
       console.log(`\ns2s validation returned: ${JSON.stringify(rv, null, 2)}`);
       chai.expect(rv).to.deep.equal({
         status: 200,

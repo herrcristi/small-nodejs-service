@@ -43,10 +43,11 @@ const Private = {
   Nothing: { id: { $in: [] } },
 
   /**
-   * if the caller sees everything: a call of another service (it has no roles), or an admin of the school
+   * if what the caller sees is restricted by its roles: not for a call of another service (it has no roles), nor for an
+   * admin of the school
    */
-  seesEverything: (_ctx) => {
-    return !_ctx.roles || _ctx.roles.includes(Admin);
+  isRestricted: (_ctx) => {
+    return !!_ctx.roles && !_ctx.roles.includes(Admin);
   },
 
   /**
@@ -506,7 +507,7 @@ const Public = {
    */
   restrict: async (filter, serviceName, _ctx) => {
     // everything is seen: a call of another service, or an admin
-    if (Private.seesEverything(_ctx)) {
+    if (!Private.isRestricted(_ctx)) {
       return { status: 200, value: false };
     }
     const list = Lists[serviceName];
@@ -541,7 +542,7 @@ const Public = {
    */
   filterAllowedValues: async (objs, serviceName, _ctx) => {
     // everything is seen: a call of another service, or an admin
-    if (Private.seesEverything(_ctx)) {
+    if (!Private.isRestricted(_ctx)) {
       return { status: 200, value: objs };
     }
 

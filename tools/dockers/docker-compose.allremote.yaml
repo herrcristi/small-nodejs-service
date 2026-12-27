@@ -136,15 +136,6 @@ services:
       context: ../../src
       dockerfile: services/schedules/schedules.Dockerfile
 
-  # the cache: the last read objects of the services, in its memory (SMALL_API_CACHE_LIMITS: at most 64 MB for each of
-  # the 9 services by default); it follows the changes of the database, which must be a replica set (npm run up)
-  cache:
-    <<: *process
-    image: small-allremote/cache
-    build:
-      context: ../../src
-      dockerfile: services/cache/cache.Dockerfile
-
   # the gateway: the port of the api, the only one published; the proxies in front of it are the ones of the shell
   gateway:
     <<: *user
@@ -170,4 +161,3 @@ services:
       - locations
       - groups
       - schedules
-      - cache

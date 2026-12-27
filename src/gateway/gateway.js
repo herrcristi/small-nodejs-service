@@ -11,8 +11,7 @@ const Public = {
   /**
    * init
    * processes: [{ name, services, host, port }] (ConfigServices.getProcesses): the public path of each service goes to
-   * the process that runs it; the internal paths are not sent (only the services call them, directly), and a service
-   * without a public path (the cache) has no route
+   * the process that runs it; the internal paths are not sent (only the services call them, directly)
    * a process with several pods: the requests of a session go to the same one (the cookie of the session)
    */
   init: async (port, processes) => {
@@ -21,8 +20,7 @@ const Public = {
     // [{ path: '/api/v1/schools', host: 'localhost', port: 8180 }, { path: '/api/v1/users-auth', ... }, ...]
     const routes = [];
     for (const serviceProcess of processes) {
-      const publicServices = serviceProcess.services.filter((service) => service.ApiPath);
-      for (const service of publicServices) {
+      for (const service of serviceProcess.services) {
         routes.push({ path: service.ApiPath, host: serviceProcess.host, port: serviceProcess.port });
       }
     }

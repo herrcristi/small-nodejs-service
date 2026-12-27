@@ -8,7 +8,6 @@ const ProfessorsService = require('./professors.service.js');
 const ProfessorsDatabase = require('./professors.database.js');
 const ProfessorsRouter = require('./professors.router.js');
 const ProfessorsRest = require('../rest/professors.rest.js');
-const CacheRest = require('../rest/cache.rest.js');
 
 const SchedulesRest = require('../rest/schedules.rest.js');
 
@@ -36,10 +35,6 @@ const Public = {
    * (in the process of the professors: their service raises the notifications)
    */
   initNotifications: async () => {
-    // the cache keeps the professors: the version of the changed ones
-    const cacheProjection = CacheRest.Constants.NotificationProjection;
-    await ProfessorsRest.subscribe({ callback: CacheRest.notification, projection: cacheProjection });
-
     // the fields they keep (previousID: a trace linked to the user invited again, see relinkTraces)
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, user: 1, previousID: 1 };
     for (const rest of [SchedulesRest]) {

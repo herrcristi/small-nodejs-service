@@ -2,7 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const chai = require('chai');
 
+const CacheConstants = require('../../../services/cache/cache.constants.js');
 const ConfigServices = require('../../../services/config.services.js');
+const ConfigSettings = require('../../../services/config.settings.js');
 
 /**
  * the containers and the Kubernetes setup follow the modes: a container file for each process (tools/dockers/clusters for the
@@ -136,6 +138,30 @@ describe('Config Containers', function () {
         chai
           .expect(text, mode)
           .to.include('allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n');
+      }
+    }
+  }).timeout(10000);
+
+  /**
+   * the memory of the pods: what node may use has place for the cache of the process when it is full (the sessions, the
+   * users), and for the process itself (about 100 MB)
+   */
+  it('should give each pod enough memory for its cache', async () => {
+    for (const mode of ['clusters', 'allremote']) {
+      const documents = read(path.join(tools, `kubernetes/${mode}/processes.yaml`)).split('\n---\n');
+      for (const { name, services } of ConfigServices.Constants.Modes[mode]) {
+        const deployment = documents.find((text) => text.includes(`kind: Deployment\nmetadata:\n  name: ${name}\n`));
+
+        // the limit of the pod (512Mi or 1Gi), and what node uses of it: half of it, or the one of NODE_OPTIONS
+        const [, value, unit] = /limits:\n +memory: (\d+)(Mi|Gi)/.exec(deployment);
+        const limit = Number(value) * (unit === 'Gi' ? 1024 : 1);
+        const heap = Number(/--max-old-space-size=(\d+)/.exec(deployment)?.[1] || limit / 2);
+        chai.expect(heap, `${mode}: ${name}`).to.be.at.most(limit * 0.75); // node needs memory outside of it too
+
+        // what the process caches: 64 MB for the sessions, 64 MB for the users
+        const cached = services.filter((service) => CacheConstants.Collections[service.ServiceName]);
+        const cacheSize = cached.length * ConfigSettings.CacheSize;
+        chai.expect(heap, `${mode}: ${name}`).to.be.at.least(cacheSize + 100);
       }
     }
   }).timeout(10000);

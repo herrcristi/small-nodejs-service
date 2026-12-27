@@ -18,7 +18,6 @@ const ClassesConfig = require('./classes/classes.config.js');
 const LocationsConfig = require('./locations/locations.config.js');
 const GroupsConfig = require('./groups/groups.config.js');
 const SchedulesConfig = require('./schedules/schedules.config.js');
-const CacheConfig = require('./cache/cache.config.js');
 
 const Public = {
   /**
@@ -46,11 +45,6 @@ const Public = {
       // the groups and the schedules: each one is notified of the changes of the other one
       name: 'groups-schedules',
       services: [GroupsConfig, SchedulesConfig],
-    },
-    {
-      // the last read objects of the services: its memory is large, and all of the others ask it
-      name: 'cache',
-      services: [CacheConfig],
     },
   ],
 };

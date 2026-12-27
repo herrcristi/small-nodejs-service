@@ -4,11 +4,15 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const JwtUtils = require('../../../core/utils/jwt.utils.js');
 const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js');
+
+const TestConstants = require('../../test-constants.js');
 
 const SchoolsService = require('../../../services/schools/schools.service.js');
 const UsersService = require('../../../services/users/users.service.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const StudentsService = require('../../../services/students/students.service.js');
 const ProfessorsService = require('../../../services/professors/professors.service.js');
 const AdminsService = require('../../../services/admins/admins.service.js');
@@ -116,6 +120,41 @@ describe('Calls between services', function () {
     chai.expect(stubRead.secondCall.args[4]).to.deep.equal(primary);
     chai.expect(resDelete.status).to.equal(200);
     chai.expect(stubDelete.firstCall.args[0]).to.equal(school.id);
+  }).timeout(10000);
+
+  /**
+   * the check of a request by users-auth in another process: a route of the current user (its profile, its agreements) is
+   * compared with the url of the request of the user, not with the url of the check
+   */
+  it('should validate over REST a route of the current user', async () => {
+    // stub: an open session, and its user, a student
+    const roles = [{ id: 'school1', name: 'North School', status: 'active', roles: ['student'] }];
+    const user = { id: 'user1', email: _ctx.username, name: 'Jane', status: 'active', schools: roles };
+    user.agreements = _.cloneDeep(TestConstants.AcceptedAgreements);
+    sinon.stub(JwtUtils, 'validateJwt').returns({
+      status: 200,
+      value: { purpose: 'session', username: user.email, userID: user.id, secret: 'secret1' },
+    });
+    sinon.stub(UsersAuthSessionsService, 'check').resolves({ status: 200, value: { id: 'session-id1' } });
+    sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: user });
+    sinon.stub(UsersRest, 'getOneByEmail').resolves({ status: 200, value: user });
+    const token = JwtUtils.encrypt('token', UsersAuthRest.Constants.ServiceName, _ctx).value;
+
+    // call: the check of a request of the user, in the process of the users
+    const validate = async (method, route, reqUrl) => {
+      const res = await UsersAuthRest.validate({ method, route, token }, { ..._ctx, reqMethod: method, reqUrl });
+      return res.status;
+    };
+
+    // check: its own profile and agreements, never the ones of another user
+    const profile = '/api/v1/users/:id';
+    const agreements = '/api/v1/users/:id/agreements';
+    chai.expect(await validate('GET', profile, '/api/v1/users/user1?projection=id')).to.equal(200);
+    chai.expect(await validate('PATCH', profile, '/api/v1/users/user1')).to.equal(200);
+    chai.expect(await validate('POST', agreements, '/api/v1/users/user1/agreements')).to.equal(200);
+    chai.expect(await validate('GET', profile, '/api/v1/users/user2')).to.equal(403);
+    chai.expect(await validate('PATCH', profile, '/api/v1/users/user2')).to.equal(403);
+    chai.expect(await validate('GET', profile, '/api/v1/users/user2?id=/api/v1/users/user1')).to.equal(403);
   }).timeout(10000);
 
   /**

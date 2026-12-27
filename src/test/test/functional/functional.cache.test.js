@@ -1,45 +1,50 @@
 const sinon = require('sinon');
 const chai = require('chai');
-const supertest = require('supertest');
 
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
 const CacheService = require('../../../services/cache/cache.service.js');
-const ClassesConstants = require('../../../services/classes/classes.constants.js');
-const ClassesDatabase = require('../../../services/classes/classes.database.js');
-const ClassesService = require('../../../services/classes/classes.service.js');
-const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
+const UsersDatabase = require('../../../services/users/users.database.js');
+const UsersService = require('../../../services/users/users.service.js');
+const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
+const UsersAuthSessionsDatabase = require('../../../services/users-auth/users-auth.sessions.database.js');
+const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 
-const TestConstants = require('../../test-constants.js');
 const TestsUtils = require('../../tests.utils.js');
 
 /**
- * the cache with the change stream of the database: only a replica set has change streams (also one with a single member,
- * tools/local/docker-compose.yaml), so these tests are skipped with another database
+ * the cache of the sessions and of the users, with the change stream of the database: only a replica set has change
+ * streams (also one with a single member, tools/local/docker-compose.yaml), so these tests are skipped with another
+ * database
  */
 describe('Cache Functional', function () {
-  const _ctx = { reqID: 'Test-Cache', lang: 'en', tenantID: TestConstants.Schools[0].id };
-  let collection = null;
+  // jane, the user of the tests: a request of itself
+  const jane = { userID: 'cache-user-jane', username: 'jane.smith@testdomain.test' };
+  const _ctx = { reqID: 'Test-Cache', lang: 'en', ...jane };
+  let sessions = null; // the collection of the sessions
+  let users = null; // the collection of the users
 
   /**
-   * a call of the api: send('get', '/class1')
+   * run a read: { r, isCached } its answer, and if the cache gave it, without a read of the database (a read caches its
+   * object, when it can be cached)
    */
-  const send = (method, path, body) => {
-    return supertest(TestConstants.WebServer)
-      [method](`${ClassesConstants.ApiPath}${path}`)
-      .set('x-tenant-id', _ctx.tenantID)
-      .set('Origin', TestConstants.WebServer)
-      .send(body);
+  const run = async (read) => {
+    const spyRead = sinon.spy(DbOpsUtils, 'getOne');
+    const r = await read();
+    const isCached = !spyRead.callCount;
+    spyRead.restore();
+    return { r, isCached };
   };
 
   /**
-   * what the cache has of a class (undefined: nothing)
+   * check a session, as a read request does; read jane, as the validation of a request does
    */
-  const getFromCache = async (id) => {
-    const r = await CacheService.getAllByIDs('classes', { ids: [id] }, _ctx);
-    return r.value.objects[0];
+  const checkSession = (secret) => {
+    const tokenData = { purpose: 'session', username: jane.username, secret };
+    return run(() => UsersAuthSessionsService.check(tokenData, _ctx));
   };
+  const readUser = () => run(() => UsersService.getOne(jane.userID, { _id: 0 }, _ctx));
 
   /**
    * wait until a check is true (the changes of the database come a little later), at most 5 seconds
@@ -55,18 +60,20 @@ describe('Cache Functional', function () {
   };
 
   /**
-   * a class created by the api, which is then in the cache
+   * a new session of jane, used once, so it is in the cache
+   * returns { id, secret }
    */
-  const createClass = async (name) => {
-    const res = await send('post', '', { name, status: 'active', credits: 5, required: 'required' });
+  const openSession = async () => {
+    const res = await UsersAuthSessionsService.create('session', jane, _ctx);
     chai.expect(res.status).to.equal(201);
-    await waitUntil(async () => (await getFromCache(res.body.id))?.name === name, 'the created class');
-    return res.body.id;
+    await waitUntil(async () => (await checkSession(res.value.secret)).isCached, 'the new session');
+    return res.value;
   };
 
   before(async function () {
     await TestsUtils.openCache(); // when only this file is run
-    collection = await ClassesDatabase.collection(_ctx);
+    sessions = await UsersAuthSessionsDatabase.collection(_ctx);
+    users = await UsersDatabase.collection(_ctx);
     const database = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
     const hello = await database.command({ hello: 1 });
     if (!hello.setName) {
@@ -76,92 +83,123 @@ describe('Cache Functional', function () {
   });
 
   beforeEach(async function () {
-    // the caller is an admin of the school
-    const schools = [{ id: _ctx.tenantID, roles: ['admin'] }];
-    const session = { userID: 'user.id', username: 'user.email', tenantVerified: true, schools };
-    sinon.stub(UsersAuthRest, 'validate').resolves({ status: 200, value: session });
-    await TestsUtils.initDatabase(_ctx);
-    const isOpen = async () => (await CacheService.getAllByIDs('classes', { ids: [] }, _ctx)).value.isOpen;
-    await waitUntil(isOpen, 'the change stream');
+    const user = { id: jane.userID, email: jane.username, name: 'Jane Smith', status: 'active', schools: [] };
+    await DbOpsUtils.post({ serviceName: 'users', collection: users }, user, _ctx);
+    await waitUntil(async () => (await readUser()).isCached, 'the user');
   });
 
   afterEach(async function () {
     sinon.restore();
-    await TestsUtils.cleanupDatabase(_ctx);
+    await users?.deleteMany({ id: jane.userID });
+    await sessions?.deleteMany({ userID: jane.userID });
   });
 
   after(async function () {});
 
   /**
-   * a created class comes from the change stream: it is read without the database, with the same answer
+   * the session and the user of a request are read again without the database, with the same answers
    */
-  it('should read an object without the database', async () => {
-    const id = await createClass('Physics');
-    const inDatabase = await collection.findOne({ id }, { projection: { _id: 0 } });
-    chai.expect(await getFromCache(id)).to.deep.equal(inDatabase);
+  it('should read the session and the user without the database', async () => {
+    const { id, secret } = await openSession();
 
-    // call
-    const spyRead = sinon.spy(DbOpsUtils, 'getOne');
-    const res = await send('get', `/${id}?projection=id,name,credits`);
+    // check: the session
+    const session = await checkSession(secret);
+    chai.expect(session.isCached).to.equal(true);
+    chai.expect(session.r.value).to.include({ id, purpose: 'session', ...jane });
 
-    // check
-    chai.expect(res.status).to.equal(200);
-    chai.expect(res.body).to.include({ id, name: 'Physics', credits: 5 });
-    chai.expect(res.body.required).to.equal(undefined);
-    chai.expect(spyRead.callCount).to.equal(0);
+    // check: the user, as in the database
+    const user = await readUser();
+    const inDatabase = await users.findOne({ id: jane.userID }, { projection: { _id: 0 } });
+    chai.expect(user.isCached).to.equal(true);
+    chai.expect(user.r.value).to.include({ id: jane.userID, name: 'Jane Smith', email: jane.username });
+    chai.expect(user.r.value.modifiedCount).to.equal(inDatabase.modifiedCount);
   }).timeout(20000);
 
   /**
-   * a read just after a change always gives the change: by the notification, or by the change stream
+   * an ended session is refused by the next request, without waiting for the change stream: a logout, all the sessions of
+   * the user (a new password), the oldest one over the limit
    */
-  it('should read its own changes', async () => {
-    const id = await createClass('Physics');
-
-    // call: changed and read, many times
-    for (let i = 1; i <= 30; i++) {
-      const resPatch = await send('patch', `/${id}`, { set: { name: `Physics ${i}` } });
-      chai.expect(resPatch.status).to.equal(200);
-      const res = await send('get', `/${id}`);
-      chai.expect(res.body.name).to.equal(`Physics ${i}`);
+  it('should refuse an ended session at once', async () => {
+    // call: a logout, many times
+    for (let i = 0; i < 20; i++) {
+      const { id, secret } = await openSession();
+      chai.expect((await UsersAuthSessionsService.end(id, _ctx)).status).to.equal(200);
+      chai.expect((await checkSession(secret)).r.status).to.equal(401);
     }
 
-    // call: deleted
-    chai.expect((await send('delete', `/${id}`)).status).to.equal(200);
-    chai.expect((await send('get', `/${id}`)).status).to.equal(404);
+    // call: all the sessions of the user
+    const secrets = [(await openSession()).secret, (await openSession()).secret];
+    chai.expect((await UsersAuthSessionsService.endAll(jane.userID, _ctx)).value).to.equal(2);
+    for (const secret of secrets) {
+      chai.expect((await checkSession(secret)).r.status).to.equal(401);
+    }
+
+    // call: one more than the limit
+    const oldest = await openSession();
+    for (let i = 0; i < UsersAuthConstants.SessionLimits.MaxPerUser; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2)); // each one with its own creation time
+      await UsersAuthSessionsService.create('session', jane, _ctx);
+    }
+    chai.expect((await checkSession(oldest.secret)).r.status).to.equal(401);
   }).timeout(20000);
 
   /**
-   * a change that no notification tells (another process whose notification was lost, a change by hand): the change
-   * stream brings it
+   * the last use of a session is saved: the next request has it, so it is not saved again
    */
-  it('should follow the changes without a notification', async () => {
-    const id = await createClass('Physics');
-    const stubNotification = sinon.stub(CacheService, 'notification').resolves({ status: 200, value: false });
-
-    // call: changed in the database, with and without counting the change
-    await collection.updateOne({ id }, { $set: { name: 'Physics 1' }, $inc: { modifiedCount: 1 } });
-    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 1', 'a counted change');
-    await collection.updateOne({ id }, { $set: { name: 'Physics 2' } });
-    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 2', 'a change by hand');
-
-    // call: removed
-    await collection.deleteOne({ id });
-    await waitUntil(async () => !(await getFromCache(id)), 'the removed class');
-    chai.expect((await ClassesService.getOne(id, {}, _ctx)).status).to.equal(404);
-    chai.expect(stubNotification.callCount).to.equal(0);
-  }).timeout(20000);
-
-  /**
-   * a deleted school: its collections are dropped, its objects are not given anymore
-   */
-  it('should forget the objects of a dropped collection', async () => {
-    const id = await createClass('Physics');
+  it('should save the last use of a session once', async () => {
+    const { id, secret } = await openSession();
+    const touch = UsersAuthConstants.SessionLimits.TouchInterval * 1000;
+    const lastUsedAt = new Date(Date.now() - touch - 1000);
+    await sessions.updateOne({ id }, { $set: { lastUsedAt }, $inc: { modifiedCount: 1 } });
+    const spyPut = sinon.spy(DbOpsUtils, 'put');
+    await waitUntil(async () => (await checkSession(secret)) && spyPut.callCount, 'the last use');
 
     // call
-    await collection.drop();
+    await waitUntil(async () => (await checkSession(secret)).isCached, 'the used session');
+    await checkSession(secret);
 
     // check
-    await waitUntil(async () => !(await getFromCache(id)), 'the dropped collection');
-    chai.expect((await send('get', `/${id}`)).status).to.equal(404);
+    chai.expect(spyPut.callCount).to.equal(1);
+    chai.expect((await sessions.findOne({ id })).lastUsedAt.getTime()).to.be.above(lastUsedAt.getTime() + touch);
+  }).timeout(20000);
+
+  /**
+   * a read just after a change of the user always gives the change: by the notification, or by the change stream
+   */
+  it('should read its own changes', async () => {
+    for (let i = 1; i <= 30; i++) {
+      const res = await UsersService.patch(jane.userID, { set: { name: `Jane ${i}` } }, _ctx);
+      chai.expect(res.status).to.equal(200);
+      chai.expect((await readUser()).r.value.name).to.equal(`Jane ${i}`);
+    }
+  }).timeout(20000);
+
+  /**
+   * the changes that this process does not make (another pod, a change of many objects, a change by hand): the change
+   * stream tells them
+   */
+  it('should follow the changes made by others', async () => {
+    const stubNotification = sinon.stub(CacheService, 'notification').resolves({ status: 200, value: false });
+    const { id, secret } = await openSession();
+    const other = await openSession();
+
+    // call: the user is changed, with and without counting the change
+    await users.updateOne({ id: jane.userID }, { $set: { name: 'Jane 1' }, $inc: { modifiedCount: 1 } });
+    await waitUntil(async () => (await readUser()).r.value.name === 'Jane 1', 'a counted change');
+    await waitUntil(async () => (await readUser()).isCached, 'the changed user');
+    await users.updateOne({ id: jane.userID }, { $set: { name: 'Jane 2' } });
+    await waitUntil(async () => (await readUser()).r.value.name === 'Jane 2', 'a change by hand');
+
+    // call: the session is ended by another pod, the user is removed
+    await sessions.deleteOne({ id });
+    await waitUntil(async () => (await checkSession(secret)).r.status === 401, 'the ended session');
+    chai.expect((await checkSession(other.secret)).isCached).to.equal(true);
+    await users.deleteOne({ id: jane.userID });
+    await waitUntil(async () => (await readUser()).r.status === 404, 'the removed user');
+
+    // call: all the sessions are ended by hand, with their collection
+    await sessions.drop();
+    await waitUntil(async () => (await checkSession(other.secret)).r.status === 401, 'the dropped sessions');
+    chai.expect(stubNotification.callCount).to.equal(0);
   }).timeout(20000);
 });

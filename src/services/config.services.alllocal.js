@@ -16,7 +16,6 @@ const ClassesConfig = require('./classes/classes.config.js');
 const LocationsConfig = require('./locations/locations.config.js');
 const GroupsConfig = require('./groups/groups.config.js');
 const SchedulesConfig = require('./schedules/schedules.config.js');
-const CacheConfig = require('./cache/cache.config.js');
 
 const Public = {
   /**
@@ -37,7 +36,6 @@ const Public = {
         LocationsConfig,
         GroupsConfig,
         SchedulesConfig,
-        CacheConfig,
       ],
     },
   ],

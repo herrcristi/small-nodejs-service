@@ -8,7 +8,7 @@ const UsersService = require('./users.service.js');
 const UsersDatabase = require('./users.database.js');
 const UsersRouter = require('./users.router.js');
 const UsersRest = require('../rest/users.rest.js');
-const CacheRest = require('../rest/cache.rest.js');
+const CacheService = require('../cache/cache.service.js');
 
 const AdminsRest = require('../rest/admins.rest.js');
 const StudentsRest = require('../rest/students.rest.js');
@@ -39,9 +39,9 @@ const Public = {
    * (in the process of the users: their service raises the notifications)
    */
   initNotifications: async () => {
-    // the cache keeps the users: the version of the changed ones
-    const cacheProjection = CacheRest.Constants.NotificationProjection;
-    await UsersRest.subscribe({ callback: CacheRest.notification, projection: cacheProjection });
+    // the cache of the process (it has the users): the versions of the changed users
+    const cacheProjection = CacheService.Constants.NotificationProjection;
+    await UsersRest.subscribe({ callback: CacheService.notification, projection: cacheProjection });
 
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, email: 1, schools: 1 };

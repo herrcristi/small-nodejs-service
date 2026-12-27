@@ -12,17 +12,28 @@
  * - a record ends when it is not needed anymore: the logout (that session), the use of a link (once), a newer link (the
  *   earlier links), a password change, a password reset, an email change or a removed account (all the records of the
  *   user); the database removes the expired ones (a TTL index)
+ * - every request asks for its session, so the sessions are read from the cache of this process (CacheService); each change
+ *   of a session raises a notification for the cache, so an ended session is refused at once. The links are used once:
+ *   never cached
  */
 const crypto = require('crypto');
 
 const DatabaseManagerUtils = require('../../core/utils/database-manager.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
+const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
+const CacheService = require('../cache/cache.service.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthSessionsDatabase = require('./users-auth.sessions.database.js');
 
 const Private = {
+  // notifications: added, removed, modified
+  Notification: NotificationsUtils.Constants.Notification,
+
+  // the fields of a notified session: its id and its version
+  NotificationProjection: { _id: 0, ...CacheService.Constants.NotificationProjection },
+
   /**
    * config
    * returns { serviceName, collection, maxTimeMS }
@@ -53,6 +64,38 @@ const Private = {
   },
 
   /**
+   * raise a notification of the sessions that were just changed; only the cache of this process is notified: the older
+   * ones are not given anymore
+   * notificationType: Private.Notification
+   * sessions: their ids and versions (NotificationProjection); a link among them changes nothing, it is not cached
+   * example: jane logs out: raiseNotification('removed', [{ id: '9f86...', createdTimestamp, modifiedCount: 4 }])
+   */
+  raiseNotification: async (notificationType, sessions, _ctx) => {
+    const projection = CacheService.Constants.NotificationProjection;
+    const config = {
+      serviceName: UsersAuthConstants.SessionsServiceName,
+      subscribers: [{ callback: CacheService.notification, projection }],
+    };
+    return await NotificationsUtils.raiseNotification(config, notificationType, sessions, _ctx);
+  },
+
+  /**
+   * end these sessions: their records are removed, then the cache is notified
+   * filter: the filter of the records to remove
+   * sessions: their ids and versions, read before
+   * returns { status, value: ended count } or { status, error }
+   */
+  endSessions: async (config, filter, sessions, _ctx) => {
+    const r = await DbOpsUtils.deleteAll(config, { filter }, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    await Private.raiseNotification(Private.Notification.Removed, sessions, _ctx);
+    return r;
+  },
+
+  /**
    * keep only the newest open sessions of a user (SessionLimits.MaxPerUser): end the older ones
    * newSessionID: the session just written by the same request (known from its write, not read again): it is kept and
    * takes one of the places, the earlier sessions are read
@@ -62,7 +105,7 @@ const Private = {
     // the earlier sessions after the newest ones (the new session is one of the sessions kept)
     const filter = {
       filter: { userID, purpose: UsersAuthConstants.TokenPurpose.Session, id: { $ne: newSessionID } },
-      projection: { _id: 0, id: 1 },
+      projection: { ...Private.NotificationProjection },
       sort: { createdTimestamp: -1 },
       skip: UsersAuthConstants.SessionLimits.MaxPerUser - 1,
     };
@@ -76,7 +119,7 @@ const Private = {
 
     // end them
     const ids = rOld.value.map((item) => item.id);
-    return await DbOpsUtils.deleteAll(config, { filter: { id: { $in: ids } } }, _ctx);
+    return await Private.endSessions(config, { id: { $in: ids } }, rOld.value, _ctx);
   },
 
   /**
@@ -102,13 +145,15 @@ const Private = {
 
     // save the last use (404: ended in the meantime, for example by a logout)
     const lastUsedAt = new Date(now);
-    const r = await DbOpsUtils.put(config, record.id, { lastUsedAt }, { _id: 0, id: 1 }, _ctx);
+    const r = await DbOpsUtils.put(config, record.id, { lastUsedAt }, { ...Private.NotificationProjection }, _ctx);
     if (r.status === 404) {
       return Private.ended(record.purpose);
     }
     if (r.error) {
       return r;
     }
+
+    await Private.raiseNotification(Private.Notification.Modified, [r.value], _ctx);
 
     return { status: 200, value: { ...record, lastUsedAt } };
   },
@@ -176,7 +221,8 @@ const Public = {
    * database removes the expired records only from time to time); a session is also not idle for too long, and its
    * use is saved
    * tokenData: { purpose, username, secret }
-   * options: { readPreference? } the options of the read of the record (DbOpsUtils.getOne)
+   * options: { readPreference? } the options of the read of the record (DbOpsUtils.getOne); a session is read from the
+   *   cache, unless the primary is asked
    * returns { status, value: { id, purpose, userID, username, expiresAt, lastUsedAt } } or { status, error }
    */
   check: async (tokenData, _ctx, options) => {
@@ -187,14 +233,18 @@ const Public = {
 
     const config = await Private.getConfig(_ctx);
 
-    // a record not found on a secondary is read again on the primary: a session or a link created by the request
-    // before may not be there yet (the first request after a login would answer 401: the UI goes to the login); an
-    // ended session is still seen on a secondary for the replication lag. A refused token costs at most one read on
-    // the primary, as a check on the primary does, and an open one none (the token is signed by the server: a forged
-    // one is refused before any read)
+    // a record not found is read again on the primary: a session or a link created by the request before may not be on a
+    // secondary yet (the first request after a login would answer 401: the UI goes to the login). A refused token costs
+    // at most one read on the primary, as a check on the primary does, and an open one none (the token is signed by the
+    // server: a forged one is refused before any read)
+    // a session ended in this process is refused at once; one ended by another pod is still seen until the change stream
+    // brings the change
     const id = Private.getID(tokenData.secret);
     const projection = { _id: 0, id: 1, purpose: 1, userID: 1, username: 1, expiresAt: 1, lastUsedAt: 1 };
-    let r = await DbOpsUtils.getOne(config, id, projection, _ctx, options);
+    const isSession = purpose === UsersAuthConstants.TokenPurpose.Session;
+    let r = isSession
+      ? await CacheService.getOne(config, id, projection, _ctx, options)
+      : await DbOpsUtils.getOne(config, id, projection, _ctx, options);
     const isPrimary = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
     if (r.status === 404 && !isPrimary) {
       const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
@@ -215,7 +265,7 @@ const Public = {
     }
 
     // a session: not idle for too long, and its use is saved
-    if (purpose === UsersAuthConstants.TokenPurpose.Session) {
+    if (isSession) {
       return await Private.useSession(config, record, _ctx);
     }
 
@@ -230,7 +280,13 @@ const Public = {
   end: async (id, _ctx) => {
     const config = await Private.getConfig(_ctx);
 
-    return await DbOpsUtils.delete(config, id, { _id: 0, id: 1 }, _ctx);
+    const r = await DbOpsUtils.delete(config, id, { ...Private.NotificationProjection }, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    await Private.raiseNotification(Private.Notification.Removed, [r.value], _ctx);
+    return r;
   },
 
   /**
@@ -245,7 +301,21 @@ const Public = {
 
     const config = await Private.getConfig(_ctx);
 
-    return await DbOpsUtils.deleteAll(config, { filter: { userID } }, _ctx);
+    // the sessions to remove from the cache, read before they are removed; on the primary, so also the ones that were
+    // just opened
+    const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const filter = { userID };
+    const rSessions = await DbOpsUtils.getAll(
+      config,
+      { filter, projection: { ...Private.NotificationProjection } },
+      _ctx,
+      primary
+    );
+    if (rSessions.error) {
+      return rSessions;
+    }
+
+    return await Private.endSessions(config, filter, rSessions.value, _ctx);
   },
 };
 

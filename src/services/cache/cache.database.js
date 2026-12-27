@@ -4,27 +4,18 @@
 const DBMgr = require('../../core/utils/database-manager.utils.js');
 const DbChangeStreamUtils = require('../../core/utils/db-change-stream.utils.js');
 
-const CacheConstants = require('./cache.constants.js');
-
 const Private = {
   DB: null,
 
   /**
-   * the changes that are asked: the ones of the objects (and a collection that was dropped: a deleted school), in the
-   * collections of the cached services: 'users', 'schools', 'students_<school id>', ...
+   * the changes that are asked: the ones of the objects that may be cached (not the new ones: nobody read them before),
+   * and a collection that was dropped
+   * only what tells the version of a changed object, never the object: the next read caches it
    */
-  getPipeline: () => {
-    const schoolCollections = `^(${CacheConstants.SchoolServices.join('|')})_`; // ^(admins|students|...)_
-    return [
-      {
-        $match: {
-          operationType: { $in: ['insert', 'update', 'replace', 'delete', 'drop'] },
-          $or: [{ 'ns.coll': { $in: CacheConstants.GlobalServices } }, { 'ns.coll': { $regex: schoolCollections } }],
-        },
-      },
-      // the changed object is in the change (fullDocument): its changed fields are not sent a second time
-      { $project: { updateDescription: 0 } },
-    ];
+  getPipeline: (collectionNames) => {
+    const operationType = { $in: ['update', 'replace', 'delete', 'drop'] };
+    const projection = { operationType: 1, ns: 1, documentKey: 1, 'updateDescription.updatedFields.modifiedCount': 1 };
+    return [{ $match: { operationType, 'ns.coll': { $in: collectionNames } } }, { $project: projection }];
   },
 };
 
@@ -38,10 +29,11 @@ const Public = {
   },
 
   /**
-   * follow the changes of the objects (DbChangeStreamUtils.follow): handlers { onOpen, onChange, onLost }
+   * follow the changes of the objects of these collections (DbChangeStreamUtils.follow): handlers { onOpen, onChange,
+   * onLost }
    */
-  followChanges: (handlers) => {
-    const pipeline = Private.getPipeline();
+  followChanges: (collectionNames, handlers) => {
+    const pipeline = Private.getPipeline(collectionNames);
     const options = { maxTimeMS: DBMgr.getMaxTimeMS() };
     return DbChangeStreamUtils.follow(Private.DB, pipeline, handlers, options);
   },

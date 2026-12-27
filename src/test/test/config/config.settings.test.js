@@ -151,28 +151,28 @@ describe('Config Settings', function () {
   }).timeout(10000);
 
   /**
-   * the limits of the cache: 64 MB for each service and 24 hours by default; a wrong value is the default
+   * the limits of the cache: 64 MB for the sessions, and for the users, and 24 hours by default; a wrong value is the default
    */
   it('should get the limits of the cache', async () => {
     // case: nothing configured
     delete process.env.SMALL_API_CACHE_LIMITS;
     chai.expect(ConfigSettings.getCacheLimits()).to.deep.equal({ ttl: 86400, size: 67108864, sizes: {} });
 
-    // case: all of them, a service with its own size
-    process.env.SMALL_API_CACHE_LIMITS = 'size=32MB;ttl=3600s;students=128MB';
+    // case: all of them, the users with their own size
+    process.env.SMALL_API_CACHE_LIMITS = 'size=32MB;ttl=3600s;users=128MB';
     chai
       .expect(ConfigSettings.getCacheLimits())
-      .to.deep.equal({ ttl: 3600, size: 33554432, sizes: { students: 134217728 } });
+      .to.deep.equal({ ttl: 3600, size: 33554432, sizes: { users: 134217728 } });
 
     // case: another order, with spaces, separated by a comma, without the units; an unknown name (ignored)
-    process.env.SMALL_API_CACHE_LIMITS = ' ttl = 60 , size = 1 ; events=5MB; constructor=1';
+    process.env.SMALL_API_CACHE_LIMITS = ' ttl = 60 , size = 1 ; students=5MB; constructor=1';
     chai.expect(ConfigSettings.getCacheLimits()).to.deep.equal({ ttl: 60, size: 1048576, sizes: {} });
 
-    // case: wrong values: the defaults, for a service the size of all of them
-    process.env.SMALL_API_CACHE_LIMITS = 'size=0;ttl=1.5s;classes=many;users';
+    // case: wrong values: the defaults, for the users the size of both
+    process.env.SMALL_API_CACHE_LIMITS = 'size=0;ttl=1.5s;users-auth-sessions=many;users';
     chai
       .expect(ConfigSettings.getCacheLimits())
-      .to.deep.equal({ ttl: 86400, size: 67108864, sizes: { classes: 67108864, users: 67108864 } });
+      .to.deep.equal({ ttl: 86400, size: 67108864, sizes: { 'users-auth-sessions': 67108864, users: 67108864 } });
   }).timeout(10000);
 
   /**

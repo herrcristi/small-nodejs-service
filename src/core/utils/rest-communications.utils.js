@@ -46,14 +46,23 @@ const Private = {
   UsedS2STokens: new Map(),
 
   /**
+   * the service token of each request, decrypted (request -> { status, value } or { status, error }): several checks of
+   * a request need it, it is decrypted once; it is gone with the request
+   */
+  DecryptedS2STokens: new WeakMap(),
+
+  /**
    * remember a token id, and forget the expired ones
+   * the ids are in the order of their use, so in the order in which they expire: it stops at the first one still valid,
+   * the others are not read at each call (there can be thousands of them)
    * returns false when the token id was already used
    */
   useS2SToken: (jti, now) => {
     for (const [id, expires] of Private.UsedS2STokens) {
-      if (expires < now) {
-        Private.UsedS2STokens.delete(id);
+      if (expires >= now) {
+        break;
       }
+      Private.UsedS2STokens.delete(id);
     }
 
     if (Private.UsedS2STokens.has(jti)) {
@@ -69,13 +78,27 @@ const Private = {
   invalid: (msg) => ({ status: 401, error: { message: msg, error: new Error(msg) } }),
 
   /**
-   * check a service token for a request: it decrypts, its time is not older than its validity nor in the future, and
+   * the service token of a request, decrypted at its first check only
+   * returns { status, value: s2sData } or { status, error }
+   */
+  decryptS2SToken: (req, _ctx) => {
+    let r = Private.DecryptedS2STokens.get(req);
+    if (!r) {
+      const s2sToken = req.headers['x-s2s-token'];
+      r = JwtUtils.decrypt(s2sToken, Private.Config.issuer, _ctx, [Private.Config.s2sPass]);
+      Private.DecryptedS2STokens.set(req, r);
+    }
+    return r;
+  },
+
+  /**
+   * check the service token of a request: it decrypts, its time is not older than its validity nor in the future, and
    * it is for this method and path; it is not marked as used here (restValidation does it, once)
    * returns { status, value: s2sData } or { status, error }
    */
-  checkS2SToken: (s2sToken, method, path, _ctx) => {
+  checkS2SToken: (req, method, path, _ctx) => {
     // decode
-    const rs = JwtUtils.decrypt(s2sToken, Private.Config.issuer, _ctx, [Private.Config.s2sPass]);
+    const rs = Private.decryptS2SToken(req, _ctx);
     if (rs.error) {
       return rs;
     }
@@ -185,16 +208,13 @@ const Private = {
   },
 
   /**
-   * a call, tried again (Constants.Retry.Attempts in all, or the attempts of the call) while it fails in a way that can
-   * pass (isRetried)
-   * config: { ..., attempts? }: 1 for a call that is not worth a wait (the caller goes on without its answer)
+   * a call, tried again (Constants.Retry.Attempts in all) while it fails in a way that can pass (isRetried)
    * send: one attempt of the call, returns { status, value } or { status, error, notReached?, connectionClosed? }
    */
   withRetries: async (config, send) => {
-    const attempts = config.attempts || Constants.Retry.Attempts;
     for (let attempt = 1; ; attempt++) {
       const r = await send();
-      if (attempt >= attempts || !Private.isRetried(config, r)) {
+      if (attempt >= Constants.Retry.Attempts || !Private.isRetried(config, r)) {
         // the answer, without the reason of the failure (only for the retries)
         const { notReached, connectionClosed, ...answer } = r;
         return answer;
@@ -203,7 +223,7 @@ const Private = {
       const delay = Private.getRetryDelay(attempt);
       console.log(
         `\nCall ${config.method} ${config.serviceName}${config.path} failed (${r.status} ${r.error.message}), ` +
-          `attempt ${attempt}/${attempts}: again in ${delay} ms`
+          `attempt ${attempt}/${Constants.Retry.Attempts}: again in ${delay} ms`
       );
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
@@ -234,11 +254,10 @@ const Private = {
 
   /**
    * rest call: tried again while it fails in a way that can pass (withRetries)
-   * config: { serviceName, method, path, query?, body?, headers?, options?, repeatable?, attempts?, timeout? }
+   * config: { serviceName, method, path, query?, body?, headers?, options?, repeatable? }
    * options: { readPreference? } the options of a read, sent in the service token: only a service can set them, and
    *   the called route gives them to its read (restValidation)
    * repeatable: true for a call that can be repeated other than a read or a put (a notification)
-   * attempts, timeout (in ms): for a call that is not worth the default wait (Constants.Retry, Constants.Timeout)
    * a service with several pods: the calls of a user go to the same one (AffinityUtils)
    */
   restCall: async (config, _ctx) => {
@@ -328,7 +347,7 @@ const Private = {
           origin: Private.Config.origin, // the url of the api, allowed by the CORS check of the called service
         },
         data: config.body,
-        timeout: config.timeout || Constants.Timeout,
+        timeout: Constants.Timeout,
         validateStatus: (status) => config.validateStatus /*for testing*/ ?? true /* dont throw exception*/,
       });
 
@@ -398,13 +417,16 @@ const Public = {
   },
 
   /**
-   * rest call validation for s2s token
+   * rest call validation for the s2s token of a request (its header x-s2s-token); its context (req._ctx) gets the
+   * identity and the school of the token
    * returns { status, value: s2sData } or { status, error }; s2sData.options: the options of the read the calling
    * service asked (restCall)
    */
-  restValidation: (s2sToken, _ctx) => {
+  restValidation: (req) => {
+    const _ctx = req._ctx;
+
     // decode, the time, the same method and path
-    const rs = Private.checkS2SToken(s2sToken, _ctx.reqMethod, _ctx.reqPath, _ctx);
+    const rs = Private.checkS2SToken(req, _ctx.reqMethod, _ctx.reqPath, _ctx);
     if (rs.error) {
       return rs;
     }
@@ -439,12 +461,11 @@ const Public = {
    * restValidation); the rate limits do not count the calls of the services
    */
   isS2SRequest: (req) => {
-    const s2sToken = req.headers?.['x-s2s-token'];
-    if (!s2sToken) {
+    if (!req.headers?.['x-s2s-token']) {
       return false;
     }
 
-    const rs = Private.checkS2SToken(s2sToken, req.method?.toUpperCase(), req.path, {});
+    const rs = Private.checkS2SToken(req, req.method?.toUpperCase(), req.path, {});
     return !rs.error && !!rs.value.jti && !Private.UsedS2STokens.has(rs.value.jti);
   },
 

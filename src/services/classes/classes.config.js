@@ -8,7 +8,6 @@ const ClassesService = require('./classes.service.js');
 const ClassesDatabase = require('./classes.database.js');
 const ClassesRouter = require('./classes.router.js');
 const ClassesRest = require('../rest/classes.rest.js');
-const CacheRest = require('../rest/cache.rest.js');
 
 const StudentsRest = require('../rest/students.rest.js');
 const ProfessorsRest = require('../rest/professors.rest.js');
@@ -38,10 +37,6 @@ const Public = {
    * (in the process of the classes: their service raises the notifications)
    */
   initNotifications: async () => {
-    // the cache keeps the classes: the version of the changed ones
-    const cacheProjection = CacheRest.Constants.NotificationProjection;
-    await ClassesRest.subscribe({ callback: CacheRest.notification, projection: cacheProjection });
-
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, description: 1, credits: 1, required: 1 };
     for (const rest of [StudentsRest, ProfessorsRest, SchedulesRest]) {

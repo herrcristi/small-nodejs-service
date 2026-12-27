@@ -15,13 +15,15 @@ const Private = {
   /**
    * derive the sign and the encrypt keys of a password (HKDF, the issuer as salt), and the id of the sign key (kid): the
    * start of its hash, it tells nothing of the key; a jwt names the key that signed it
+   * the sign key is a key object: with a buffer, each check of a jwt first tries to read it as a public key, which fails
+   * and takes longer than the check itself
    * returns { sign, encrypt, kid: 'a1b2c3d4e5f60718' }
    */
   deriveKeys: (password, issuer) => {
     const signKey = Buffer.from(crypto.hkdfSync('sha512', password, issuer, 'jwt-sign', 64));
     const encryptKey = Buffer.from(crypto.hkdfSync('sha256', password, issuer, 'jwt-encrypt', 32));
     const kid = crypto.createHash('sha256').update(signKey).digest('hex').slice(0, 16);
-    return { sign: signKey, encrypt: encryptKey, kid };
+    return { sign: crypto.createSecretKey(signKey), encrypt: encryptKey, kid };
   },
 
   /**

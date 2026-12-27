@@ -54,7 +54,7 @@ describe('Db Change Stream Utils Follow', function () {
   after(async function () {});
 
   /**
-   * the changes come after the stream is open, from one minute before the time of the database, with the changed objects
+   * the changes come after the stream is open, from one minute before the time of the database
    */
   it('should give the changes from one minute ago', async () => {
     const stream = getStream([null, { name: 'first' }, { name: 'second' }]);
@@ -68,7 +68,7 @@ describe('Db Change Stream Utils Follow', function () {
     chai.expect(calls).to.deep.equal(['open', 'first', 'second']);
     const [usedPipeline, options] = db.watch.firstCall.args;
     chai.expect(usedPipeline).to.equal(pipeline);
-    chai.expect(options.fullDocument).to.equal('updateLookup');
+    chai.expect(Object.keys(options)).to.deep.equal(['startAtOperationTime']); // not the changed objects
     chai.expect(options.startAtOperationTime.getHighBitsUnsigned()).to.equal(1800000000 - 60);
     chai.expect(db.command.firstCall.args[0]).to.deep.equal({ ping: 1, maxTimeMS: 30000 });
 
@@ -116,7 +116,7 @@ describe('Db Change Stream Utils Follow', function () {
 
       // check
       chai.expect(calls, failure.message).to.deep.equal(['lost', 'open']);
-      chai.expect(db.watch.secondCall.args[1], failure.message).to.deep.equal({ fullDocument: 'updateLookup' });
+      chai.expect(db.watch.secondCall.args[1], failure.message).to.deep.equal({});
       await follower.close();
     }
   }).timeout(10000);

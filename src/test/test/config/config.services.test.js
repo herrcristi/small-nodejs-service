@@ -61,7 +61,6 @@ const ClassesRest = require('../../../services/rest/classes.rest.js');
 const LocationsRest = require('../../../services/rest/locations.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
-const CacheRest = require('../../../services/rest/cache.rest.js');
 
 describe('Config Services', function () {
   // all the services, in the order of their start
@@ -77,7 +76,6 @@ describe('Config Services', function () {
     LocationsConfig,
     GroupsConfig,
     SchedulesConfig,
-    CacheConfig,
   ];
   const names = services.map((service) => service.ServiceName);
 
@@ -93,6 +91,7 @@ describe('Config Services', function () {
       sinon.stub(service, 'init').resolves();
       sinon.stub(service, 'initNotifications').resolves();
     }
+    sinon.stub(CacheConfig, 'init').resolves();
     const stubComms = sinon.stub(RestCommsUtils, 'init').resolves();
 
     await ConfigServices.init(mode, processName);
@@ -150,7 +149,6 @@ describe('Config Services', function () {
       { name: 'events', services: ['events'] },
       { name: 'classes-locations', services: ['classes', 'locations'] },
       { name: 'groups-schedules', services: ['groups', 'schedules'] },
-      { name: 'cache', services: ['cache'] },
     ]);
   }).timeout(10000);
 
@@ -173,7 +171,6 @@ describe('Config Services', function () {
       ['events', 'localhost', firstPort + 1],
       ['classes-locations', 'localhost', firstPort + 2],
       ['groups-schedules', 'localhost', firstPort + 3],
-      ['cache', 'localhost', firstPort + 4],
     ]);
 
     // in containers: each one on the host named after it
@@ -184,7 +181,6 @@ describe('Config Services', function () {
       ['events', 'events', firstPort + 1],
       ['classes-locations', 'classes-locations', firstPort + 2],
       ['groups-schedules', 'groups-schedules', firstPort + 3],
-      ['cache', 'cache', firstPort + 4],
     ]);
     chai.expect(ConfigServices.getProcesses('alllocal')[0].host).to.equal('localhost');
     const allRemote = ConfigServices.getProcesses('allremote');
@@ -216,6 +212,9 @@ describe('Config Services', function () {
     chai.expect(ClassesConfig.init.calledBefore(LocationsConfig.init)).to.equal(true);
     chai.expect(LocationsConfig.init.calledBefore(ClassesConfig.initNotifications)).to.equal(true);
 
+    // check: its own cache, by its services (none of these two has one)
+    chai.expect(CacheConfig.init.args).to.deep.equal([[['classes', 'locations']]]);
+
     // the direct calls: its services
     chai.expect(comms.local).to.deep.equal({
       classes: ClassesService,
@@ -224,14 +223,8 @@ describe('Config Services', function () {
       'locations-internal': LocationsService,
     });
 
-    // the REST calls: every service, on the port of its process (the cache has only internal calls)
-    chai.expect(Object.keys(comms.rest)).to.have.length(names.length * 2 - 1);
-    chai.expect(comms.rest['cache-internal']).to.deep.equal({
-      protocol: 'http',
-      host: 'localhost',
-      port: firstPort + 4,
-      path: '/api/internal_v1/cache',
-    });
+    // the REST calls: every service, on the port of its process
+    chai.expect(Object.keys(comms.rest)).to.have.length(names.length * 2);
     chai.expect(comms.rest.classes).to.deep.equal({
       protocol: 'http',
       host: 'localhost',
@@ -291,6 +284,7 @@ describe('Config Services', function () {
       chai.expect(service.init.callCount, service.ServiceName).to.equal(1);
       chai.expect(service.initNotifications.callCount, service.ServiceName).to.equal(1);
     }
+    chai.expect(CacheConfig.init.args).to.deep.equal([[names]]); // one cache for all of them
 
     // the direct calls: every service (users-auth with signup and invite)
     const localServices = [
@@ -305,13 +299,11 @@ describe('Config Services', function () {
       LocationsService,
       GroupsService,
       SchedulesService,
-      CacheService,
     ];
-    chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2 - 1);
+    chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2);
     names.forEach((name, index) => {
       chai.expect(comms.local[`${name}-internal`], name).to.equal(localServices[index]);
-      // the cache has only internal calls
-      chai.expect(comms.local[name], name).to.equal(name === 'cache' ? undefined : localServices[index]);
+      chai.expect(comms.local[name], name).to.equal(localServices[index]);
     });
 
     // the REST calls: every service on the port of the api
@@ -434,7 +426,6 @@ describe('Config Services', function () {
       { config: LocationsConfig, databases: [LocationsDatabase], service: LocationsService },
       { config: GroupsConfig, databases: [GroupsDatabase], service: GroupsService },
       { config: SchedulesConfig, databases: [SchedulesDatabase], service: SchedulesService },
-      { config: CacheConfig, databases: [CacheDatabase], service: CacheService },
     ];
 
     for (const { config, databases, service } of cases) {
@@ -453,6 +444,13 @@ describe('Config Services', function () {
       chai.expect(stubService.callCount, config.ServiceName).to.equal(1);
       sinon.restore();
     }
+
+    // the cache of the process: its database, then the cache of these services
+    const stubDatabase = sinon.stub(CacheDatabase, 'init').resolves();
+    const stubCache = sinon.stub(CacheService, 'init').resolves();
+    await CacheConfig.init(['users']);
+    chai.expect(stubDatabase.calledBefore(stubCache)).to.equal(true);
+    chai.expect(stubCache.args).to.deep.equal([[['users']]]);
   }).timeout(10000);
 
   /**
@@ -508,9 +506,6 @@ describe('Config Services', function () {
       { config: EventsConfig, rest: EventsRest, subscribers: [], fields: [] },
       { config: AdminsConfig, rest: AdminsRest, subscribers: [], fields: [] },
     ];
-    // the services whose objects are not in the cache: the logins and the sessions, the events
-    const notCached = [UsersAuthConfig, EventsConfig];
-
     for (const { config, rest, subscribers, fields } of cases) {
       // stub
       const stubSubscribe = sinon.stub(rest, 'subscribe').resolves({ status: 200, value: true });
@@ -518,12 +513,12 @@ describe('Config Services', function () {
       // call
       await config.initNotifications();
 
-      // check: the cache first, only with the versions of the objects
+      // check: the cache of the users first, only with their versions
       const subscriptions = stubSubscribe.args.map((args) => args[0]);
-      if (!notCached.includes(config)) {
+      if (config === UsersConfig) {
         chai.expect(subscriptions.shift(), config.ServiceName).to.deep.equal({
-          callback: CacheRest.notification,
-          projection: { id: 1, createdTimestamp: 1, modifiedCount: 1, previousID: 1 },
+          callback: CacheService.notification,
+          projection: { id: 1, createdTimestamp: 1, modifiedCount: 1 },
         });
       }
 

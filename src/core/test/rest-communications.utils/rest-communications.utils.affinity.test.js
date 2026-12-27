@@ -115,21 +115,4 @@ describe('Rest Communications Utils Affinity', function () {
     chai.expect(hosts[1]).to.not.equal(stopped);
     chai.expect(hosts[2]).to.equal(hosts[1]);
   }).timeout(10000);
-
-  /**
-   * a call that is not worth a wait: its own number of attempts and time limit
-   */
-  it('should use the attempts and the time limit of the call', async () => {
-    const failure = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
-    mockAxios.onGet().reply(() => Promise.reject(failure));
-
-    // call
-    const config = { serviceName, method: 'GET', path: '/id1', attempts: 1, timeout: 1000 };
-    const res = await RestCommsUtils.restCall(config, _ctx);
-
-    // check
-    chai.expect(res.status).to.equal(500);
-    chai.expect(mockAxios.history.get).to.have.length(1);
-    chai.expect(mockAxios.history.get[0].timeout).to.equal(1000);
-  }).timeout(10000);
 });
