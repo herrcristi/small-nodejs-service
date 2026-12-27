@@ -22,8 +22,15 @@ const Private = {
   // will be initialized on init
   SiteSalt: null,
 
-  // the passwords that are hashed: only some at the same time (a school that logs in at 8:00), the next ones wait
-  PasswordsQueue: QueueUtils.create({ maxRunning: UsersAuthConstants.PasswordHashLimits.MaxRunning }),
+  // the passwords that are hashed: only some at the same time (a school that logs in at 8:00), the next ones wait: the
+  // new passwords have a high priority, the logins a medium one
+  PasswordsQueue: QueueUtils.create({
+    maxRunning: UsersAuthConstants.PasswordHashLimits.MaxRunning,
+    turns: UsersAuthConstants.PasswordHashLimits.Turns,
+    turnTime: UsersAuthConstants.PasswordHashLimits.TurnTime,
+    maxWait: UsersAuthConstants.PasswordHashLimits.MaxWait,
+    refuseDelay: UsersAuthConstants.PasswordHashLimits.RefuseDelay,
+  }),
 
   /**
    * set config for local auth
@@ -89,13 +96,14 @@ const Private = {
   },
 
   /**
-   * hash a new password with a new salt, when its turn comes; it waits as long as needed: what was done before it (the
-   * emailed link is used, the user of an invite is created) is not lost
+   * hash a new password with a new salt, when its turn comes: a high priority, so it goes before the logins and it is
+   * never refused: what was done before it (the emailed link is used, the user of an invite is created) is not lost
    * returns { salt, password } the fields of the auth record
    */
   hashNewPassword: async (password, _ctx) => {
     const salt = Private.genSalt();
-    const hash = await QueueUtils.run(Private.PasswordsQueue, () => Private.hashPassword(password, salt, _ctx));
+    const hashPassword = () => Private.hashPassword(password, salt, _ctx);
+    const hash = await QueueUtils.run(Private.PasswordsQueue, QueueUtils.Constants.Priority.High, hashPassword);
     return { salt, password: hash };
   },
 
@@ -126,14 +134,14 @@ const Private = {
   },
 
   /**
-   * check the password of an account when its turn comes; one that waited too long is not checked (503)
+   * check the password of an account when its turn comes: a medium priority, so it is not checked (503) when too many
+   * wait already (it is refused after a second) or when its turn came too late
    * objInfo: { username, password }
    * returns { status, value } the auth record (with the password and the salt), or { status, error }
    */
   checkPassword: async (config, objInfo, projection, _ctx) => {
     const checkPasswordNow = () => Private.checkPasswordNow(config, objInfo, projection, _ctx);
-    const options = { maxWait: UsersAuthConstants.PasswordHashLimits.MaxWait };
-    return await QueueUtils.run(Private.PasswordsQueue, checkPasswordNow, options);
+    return await QueueUtils.run(Private.PasswordsQueue, QueueUtils.Constants.Priority.Medium, checkPasswordNow);
   },
 
   /**
@@ -171,7 +179,7 @@ const Public = {
   },
 
   /**
-   * login: the password is checked when its turn comes; a login that waited too long is not checked (503)
+   * login: the password is checked when its turn comes, or not at all when too many logins wait (503)
    * config: { serviceName }
    * objInfo: { username, password }
    * returns { status, value, salt } or { status, error }; salt: the one of this password, for checkSamePassword

@@ -138,13 +138,76 @@ describe('Users Local Auth Service login', function () {
   });
 
   /**
+   * too many logins wait: the next one is refused after a second (503), its account is not read and nothing is hashed for
+   * it; the ones that wait are all checked
+   */
+  it('should refuse a login when too many wait already', async () => {
+    const { MaxRunning, MaxWait, TurnTime, RefuseDelay } = UsersAuthConstants.PasswordHashLimits;
+    const maxWaiting = (MaxWait / TurnTime) * MaxRunning;
+    chai.expect(maxWaiting).to.equal(600);
+
+    // stub: no account, the hashes take no time
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne').returns({ status: 404, error: { message: 'Not found' } });
+    sinon.stub(CommonUtils, 'getHash').resolves('hash');
+    const stubSleep = sinon.stub(CommonUtils, 'sleep').resolves();
+
+    // call: as many as can run and wait, and one more
+    const logins = Array.from({ length: MaxRunning + maxWaiting + 1 }, () =>
+      UsersLocalAuthService.login({ ...config }, objInfo, _ctx)
+    );
+    const res = await Promise.all(logins);
+
+    // check
+    const refused = res.pop();
+    chai.expect(refused.status).to.equal(503);
+    chai.expect(stubSleep.args).to.deep.equal([[RefuseDelay]]);
+    chai.expect(res.every((r) => r.status === 404)).to.equal(true);
+    chai.expect(stubGetOne.callCount).to.equal(MaxRunning + maxWaiting);
+  });
+
+  /**
+   * a new password (an invite, a reset, a change) does not wait for the logins that came before it; a login has its turn
+   * after some new passwords (Turns)
+   */
+  it('should hash a new password before the logins that wait', async () => {
+    const { MaxRunning, Turns } = UsersAuthConstants.PasswordHashLimits;
+    chai.expect(Turns).to.deep.equal({ high: 3, medium: 1 });
+
+    // stub: no account for the logins; the passwords in the order in which they are hashed
+    sinon.stub(DbOpsUtils, 'getOne').returns({ status: 404, error: { message: 'Not found' } });
+    sinon.stub(DbOpsUtils, 'put').returns({ status: 200, value: { id: objInfo.username } });
+    const hashed = [];
+    sinon.stub(CommonUtils, 'getHash').callsFake(async (string, salt) => {
+      if (salt !== process.env.SMALL_API_SALT) {
+        hashed.push(string);
+      }
+      await CommonUtils.sleep(1);
+      return 'hash';
+    });
+
+    // call: the first logins run and two wait, then five new passwords come
+    const calls = Array.from({ length: MaxRunning + 2 }, () =>
+      UsersLocalAuthService.login({ ...config }, { ...objInfo, password: 'login' }, _ctx)
+    );
+    await CommonUtils.sleep(0);
+    for (const password of ['new 1', 'new 2', 'new 3', 'new 4', 'new 5']) {
+      calls.push(UsersLocalAuthService.putResetPassword({ ...config }, objInfo.username, { password }, _ctx));
+    }
+    await Promise.all(calls);
+
+    // check
+    const waited = hashed.slice(MaxRunning);
+    chai.expect(waited).to.deep.equal(['new 1', 'new 2', 'new 3', 'login', 'new 4', 'new 5', 'login']);
+  });
+
+  /**
    * a login that waited too long is not checked (503); a new password is always hashed: its emailed link is used already
    */
   it('should not check a login that waited too long, but hash a new password', async () => {
     const { MaxWait } = UsersAuthConstants.PasswordHashLimits;
 
     // stub: every turn comes too late
-    sinon.stub(CommonUtils, 'getDuration').returns(MaxWait * 1000 + 1);
+    sinon.stub(CommonUtils, 'getDuration').returns(MaxWait + 1);
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
     const stubPut = sinon.stub(DbOpsUtils, 'put').returns({ status: 200, value: { id: objInfo.username } });
     const spyHash = sinon.spy(CommonUtils, 'getHash');
