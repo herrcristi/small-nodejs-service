@@ -3,6 +3,10 @@
 # its port (SMALL_API_PROCESSES_PORT, then the next ones, in the order of the mode). Their images are built from their
 # container files (docker compose -f tools/dockers/docker-compose.allremote.yaml build). Each one tries its setup again
 # while the others start, in any order.
+# The Services have no address of their own (clusterIP: None): the name of a process gives the addresses of its pods, so
+# with more replicas the gateway and the other processes choose the pod themselves: the requests of a user always go to
+# the same one (src/core/utils/affinity.utils.js). A Service that had an address is deleted before this one is applied
+# (kubectl -n small delete service <name>): it can not be changed.
 
 # the process schools (node index.js allremote schools): schools
 # it trusts only the gateway as a proxy (a pod of the cluster)
@@ -81,6 +85,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: schools
   ports:
@@ -165,6 +170,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: users-auth
   ports:
@@ -249,6 +255,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: users
   ports:
@@ -333,6 +340,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: events
   ports:
@@ -417,6 +425,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: admins
   ports:
@@ -501,6 +510,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: students
   ports:
@@ -585,6 +595,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: professors
   ports:
@@ -669,6 +680,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: classes
   ports:
@@ -753,6 +765,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: locations
   ports:
@@ -837,6 +850,7 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: groups
   ports:
@@ -921,9 +935,98 @@ metadata:
     app.kubernetes.io/component: process
     app.kubernetes.io/part-of: small-nodejs-service
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: schedules
   ports:
     - name: http
       port: 8190
+      targetPort: http
+---
+# the process cache (node index.js allremote cache): the last read objects of the services, in its memory: at most 64 MB for
+# each of the 9 services (SMALL_API_CACHE_LIMITS), so it has more memory than the others, and node may use most of it
+# it trusts only the gateway as a proxy (a pod of the cluster)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cache
+  labels:
+    app.kubernetes.io/name: cache
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cache
+        app.kubernetes.io/component: process
+        app.kubernetes.io/part-of: small-nodejs-service
+    spec:
+      automountServiceAccountToken: false
+      # never root: the user node of the image (uid 1000)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cache
+          image: small-allremote/cache:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: small-settings
+            - secretRef:
+                name: small-secrets
+          env:
+            - name: SMALL_API_TRUST_PROXY
+              value: 'loopback, uniquelocal'
+            - name: NODE_OPTIONS
+              value: '--max-old-space-size=832'
+          ports:
+            - name: http
+              containerPort: 8191
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          # a file system it can not change, without the capabilities of the system and without a way to get them
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache
+  labels:
+    app.kubernetes.io/name: cache
+    app.kubernetes.io/component: process
+    app.kubernetes.io/part-of: small-nodejs-service
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: cache
+  ports:
+    - name: http
+      port: 8191
       targetPort: http

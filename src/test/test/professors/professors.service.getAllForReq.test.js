@@ -195,7 +195,7 @@ describe('Professors Service', function () {
     // stub
     const getPerson = (id) => ({ id, user: { name: id, email: `${id}@testdomain.test` } });
     const student = { id: 'user1', schedules: [{ id: 'schedule1' }], groups: [{ id: 'group1' }] };
-    const stubStudents = sinon.stub(StudentsRest, 'getAllByIDs').resolves({ status: 200, value: [student] });
+    const stubStudents = sinon.stub(StudentsRest, 'getOne').resolves({ status: 200, value: student });
     const stubSchedules = sinon
       .stub(SchedulesRest, 'getAll')
       .resolves({ status: 200, value: [{ professors: [{ id: 'user2' }] }] });
@@ -212,7 +212,7 @@ describe('Professors Service', function () {
     const seen = { id: { $in: ['user2'] } };
     chai
       .expect(stubStudents.firstCall.args.slice(0, 2))
-      .to.deep.equal([['user1'], { 'schedules.id': 1, 'groups.id': 1 }]);
+      .to.deep.equal(['user1', { 'schedules.id': 1, 'groups.id': 1 }]);
     const search =
       'filter={"$or":[{"id":{"$in":["schedule1"]}},{"groups.id":{"$in":["group1"]}}]}&projection=professors.id';
     chai.expect(decodeURIComponent(stubSchedules.firstCall.args[0])).to.equal(search);

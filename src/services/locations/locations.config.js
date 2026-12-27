@@ -8,6 +8,7 @@ const LocationsService = require('./locations.service.js');
 const LocationsDatabase = require('./locations.database.js');
 const LocationsRouter = require('./locations.router.js');
 const LocationsRest = require('../rest/locations.rest.js');
+const CacheRest = require('../rest/cache.rest.js');
 
 const SchedulesRest = require('../rest/schedules.rest.js');
 
@@ -35,6 +36,10 @@ const Public = {
    * (in the process of the locations: their service raises the notifications)
    */
   initNotifications: async () => {
+    // the cache keeps the locations: the version of the changed ones
+    const cacheProjection = CacheRest.Constants.NotificationProjection;
+    await LocationsRest.subscribe({ callback: CacheRest.notification, projection: cacheProjection });
+
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, address: 1 };
     for (const rest of [SchedulesRest]) {

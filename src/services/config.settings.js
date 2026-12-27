@@ -5,6 +5,42 @@
  */
 const WebServerUtils = require('../core/web-server/web-server.utils.js');
 
+const CacheConstants = require('./cache/cache.constants.js');
+
+const Private = {
+  /**
+   * the values of a setting that is a list of names: 'connections=16;timeout=30s' -> { connections: '16', timeout: '30s' }
+   * (any of the names, in any order, separated by ';' or ','); an unknown name is logged and ignored
+   */
+  getNamedValues: (settingName, names) => {
+    const values = {};
+    const settings = `${process.env[settingName] || ''}`.split(/[;,]/);
+    for (const setting of settings) {
+      const [name, value = ''] = setting.split('=');
+      const key = name.trim();
+      if (!key) {
+        continue;
+      }
+      if (!names.includes(key)) {
+        console.log(`\n${settingName}: unknown name '${key}' is ignored`);
+        continue;
+      }
+      values[key] = value.trim();
+    }
+    return values;
+  },
+
+  /**
+   * a positive whole number, written with or without its unit; the default for a missing or a wrong value
+   * example: '30s', 's' -> 30; '64MB', 'MB' -> 64; '64', 'MB' -> 64; 'many' or '0' -> the default
+   */
+  getPositiveNumber: (text, unit, defaultValue) => {
+    const value = `${text || ''}`;
+    const number = Number(value.endsWith(unit) ? value.slice(0, -unit.length) : value);
+    return Number.isInteger(number) && number > 0 ? number : defaultValue;
+  },
+};
+
 const Public = {
   // the start log of the debug mode: it is seen in the logs of the process
   DebugWarning:
@@ -76,25 +112,47 @@ const Public = {
    * unknown name is logged and ignored
    */
   getDatabaseLimits: () => {
-    const limits = {};
-    const settings = `${process.env.SMALL_API_DATABASE_LIMITS || ''}`.split(/[;,]/);
-    for (const setting of settings) {
-      const [name, value = ''] = setting.split('=');
-      const key = name.trim();
-      if (!key) {
-        continue;
-      }
-      if (!Object.hasOwn(Public.DatabaseLimitNames, key)) {
-        console.log(`\nSMALL_API_DATABASE_LIMITS: unknown name '${key}' is ignored`);
-        continue;
-      }
+    const names = Object.keys(Public.DatabaseLimitNames);
+    const values = Private.getNamedValues('SMALL_API_DATABASE_LIMITS', names);
 
+    const limits = {};
+    for (const [name, value] of Object.entries(values)) {
       // a time: the seconds, without the unit
-      const isTime = Public.DatabaseLimitTimes.includes(key);
-      const text = value.trim();
-      limits[Public.DatabaseLimitNames[key]] = isTime ? text.replace(/s$/, '') : text;
+      const isTime = Public.DatabaseLimitTimes.includes(name);
+      limits[Public.DatabaseLimitNames[name]] = isTime ? value.replace(/s$/, '') : value;
     }
     return limits;
+  },
+
+  // the most that the cache keeps of the objects of each service, in MB: 64 by default
+  CacheSize: 64,
+
+  // how long the cache keeps an object that is not used, in seconds: 24 hours by default; each use starts this time again
+  // (a changed object is replaced at its change)
+  CacheExpiresIn: 24 * 60 * 60,
+
+  /**
+   * the limits of the cache: SMALL_API_CACHE_LIMITS is 'size=64MB;ttl=86400s;students=128MB' (any of them, in any order,
+   * separated by ';' or ','): size is the limit of each service, a name of a service gives it its own one, ttl is how
+   * long an object that is not used is kept; a missing or a wrong value is the default (64 MB, 24 hours), an unknown
+   * name is logged and ignored
+   * returns { ttl, size, sizes }: ttl in seconds, the sizes in bytes
+   * example: { ttl: 86400, size: 67108864, sizes: { students: 134217728 } }
+   */
+  getCacheLimits: () => {
+    const serviceNames = [...CacheConstants.GlobalServices, ...CacheConstants.SchoolServices];
+    const values = Private.getNamedValues('SMALL_API_CACHE_LIMITS', ['size', 'ttl', ...serviceNames]);
+
+    const megabyte = 1024 * 1024;
+    const size = Private.getPositiveNumber(values.size, 'MB', Public.CacheSize);
+    const ttl = Private.getPositiveNumber(values.ttl, 's', Public.CacheExpiresIn);
+    const sizes = {};
+    for (const serviceName of serviceNames) {
+      if (values[serviceName] !== undefined) {
+        sizes[serviceName] = Private.getPositiveNumber(values[serviceName], 'MB', size) * megabyte;
+      }
+    }
+    return { ttl, size: size * megabyte, sizes };
   },
 
   // how far after the port of the api the processes of the services are, when they run in several (npm run allremote,

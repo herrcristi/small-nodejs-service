@@ -58,6 +58,7 @@ src/
     test/config/               the settings, the modes, the config of each service (config.services.test.js), the
                                containers and the Kubernetes setups that follow the modes (config.containers.test.js)
     test/gateway/              the gateway in front of the processes of the services
+    test/cache/                the cache: the change stream is a stub, its handlers are called by the tests
     test/<service>/            one folder per service
       <service>.all.tests.js   registers the suite of the service
       <service>.controller.all.test.js   routes through the real web server
@@ -68,7 +69,7 @@ src/
 ```
 
 - `tests.js` requires each service's `*.all.tests.js`, and each of those requires its test files. A new test file must be registered in the `*.all.tests.js` of its folder, or it will not run.
-- `hooks.js` is loaded before every test file. Unless the functional tests are on, it replaces the database connection and the mail transport with stubs before the service starts, so no test needs a database or a mail server; then it waits for the start. With the functional tests on, it empties their test database at the start.
+- `hooks.js` is loaded before every test file. Unless the functional tests are on, it replaces the database connection and the mail transport with stubs before the service starts, so no test needs a database or a mail server; then it waits for the start. With the functional tests on, it empties their test database at the start. The cache stays closed in the unit tests, also when both run together; the functional tests open it (`TestsUtils.openCache`).
 - Fixtures are in `test-constants.js`. Clone them (`_.cloneDeep`) before changing them.
 
 ## Writing a test
@@ -127,6 +128,7 @@ describe('Schools Service', function () {
 | A rule or invariant (a status, a role restriction) | The rule holding, and the case that must be refused                                                                                                                                                                                                                                                                                                                                                                 |
 | What a role sees (`roles.permissions.js`)          | The filter of each role and of several roles together; the reads it needs, and none when it does not; what is removed (the emails, the other students by the setting of the school); the search and the sort that are refused; an answer without the fields of the rules (a projection). `roles.permissions.test.js` fills every place of people of the groups and the schedules and fails when one is not filtered |
 | Start-up                                           | A repeated start, and a wrong configuration; a new service in the three modes (`config.services.test.js` checks every mode has every service once) with its init, its subscriptions and its calls                                                                                                                                                                                                                   |
+| A read by id of a service                          | It goes through `CacheRest`: the cache is closed in the unit tests (`hooks.js` stubs the change stream), so the stubs of `DbOpsUtils` answer as before                                                                                                                                                                                                                                                              |
 | A shared utility                                   | Its own folder in `src/core/test/`, including the error branches                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Functional tests with MongoDB
@@ -135,7 +137,7 @@ The functional tests run the real services against a real database.
 
 1. Start MongoDB: `cd src && npm run up` (uses `tools/local/docker-compose.yaml`; set `MONGODB_ROOT_USERNAME` and `MONGODB_ROOT_PASSWORD` in your environment first; the data is kept in a Docker volume, or in the folder named by `MONGODB_DATA_DIR` if you set it).
 2. The tests use the database `Small-Test` of `SMALL_API_DATABASE_URL`, a **dedicated test database**: it is emptied at the start, and the tests create and delete data.
-3. `cd src && npm run testdb`. Besides the operations of the services, `functional.users-auth.test.js` runs the flows of the accounts through the API, with real sessions and cookies (only the emails are captured, and their links followed): login, the validation of each request and logout, signup, invite, the reset of a password, and the routes of each role (what an admin, a professor and a student may do in their school, and the routes of the portal). `functional.events.test.js` checks the removal of the expired events.
+3. `cd src && npm run testdb`. Besides the operations of the services, `functional.users-auth.test.js` runs the flows of the accounts through the API, with real sessions and cookies (only the emails are captured, and their links followed): login, the validation of each request and logout, signup, invite, the reset of a password, and the routes of each role (what an admin, a professor and a student may do in their school, and the routes of the portal). `functional.events.test.js` checks the removal of the expired events, `functional.cache.test.js` the cache with the change stream of the database (it is skipped when the database is not a replica set; the MongoDB of `npm run up` is one).
 
 Never run them against a database that holds data you need.
 

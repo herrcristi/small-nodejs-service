@@ -604,16 +604,27 @@ const Private = {
   },
 
   /**
-   * the user of a session (by email) and its access to the route of the request
+   * the user of a session and its access to the route of the request
    * objInfo: { method, route }
-   * options: { readPreference? } the options of the read of the user (UsersRest.getOneByEmail)
+   * options: { readPreference? } the options of the read of the user: on the primary it is read by its email, otherwise
+   *   by its id (the cache has it)
    * returns { status, value: { user, rr } } or { status, error }; rr: the answer of validateRoute
    */
   getSessionUser: async (email, objInfo, _ctx, options) => {
+    // on the primary by its email; otherwise by its id (the one of its session), as most requests do: the cache has it
     const userProjection = { id: 1, status: 1, name: 1, email: 1, language: 1, schools: 1, agreements: 1 };
-    const rUserDetails = await UsersRest.getOneByEmail(email, userProjection, _ctx, options);
+    const isPrimary = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
+    const rUserDetails = isPrimary
+      ? await UsersRest.getOneByEmail(email, userProjection, _ctx, options)
+      : await UsersRest.getOne(_ctx.userID, userProjection, _ctx);
     if (rUserDetails.error) {
       return { ...rUserDetails, status: 401 };
+    }
+
+    // the session is for this email: a user that has another one now is not the user of the session
+    if (rUserDetails.value.email !== email) {
+      const msg = `Not found ${email}`;
+      return { status: 401, error: { message: msg, error: new Error(msg) } };
     }
 
     // fail if user is disabled (or its account was deleted)
@@ -936,9 +947,9 @@ const Public = {
     }
 
     // a request that changes data is authorized on the primary: a session ended, a role removed or a user disabled by
-    // the request before changes nothing; a read request (most requests) is authorized on a secondary, where a change
-    // is seen after the replication lag, and a refusal there is checked again on the primary (a session, a role or a
-    // school given by the request before: a 401 sends the UI to the login)
+    // the request before changes nothing; a read request (most requests) is authorized with the session of a secondary
+    // and the user of the cache, where a change is seen a little later, and a refusal there is checked again on the
+    // primary (a session, a role or a school given by the request before: a 401 sends the UI to the login)
     const isRead = Private.ReadMethods.includes(objInfo.method);
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const options = isRead ? null : primary;
@@ -954,7 +965,7 @@ const Public = {
     _ctx.userID = rT.value.userID;
 
     ///
-    // get user details (by email) and validate the route
+    // get user details and validate the route
     ///
     const email = rT.value.username;
     let rUser = await Private.getSessionUser(email, objInfo, _ctx, options);

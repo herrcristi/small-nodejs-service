@@ -42,7 +42,8 @@ describe('Users Auth Service', function () {
       status: 'active',
       schools: [{ id: 'school-univ1', name: 'University One', status: 'active', roles: ['student'] }],
     };
-    const stubUser = sinon.stub(UsersRest, 'getOneByEmail').resolves({ status: 200, value: user });
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: user }); // a read: by its id
+    const stubPrimary = sinon.stub(UsersRest, 'getOneByEmail').resolves({ status: 200, value: user }); // on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -99,13 +100,15 @@ describe('Users Auth Service', function () {
     // case: a read on a secondary that does not see the acceptance yet (the replication lag): checked again on the
     // primary, where it is accepted
     stubUser.resetHistory();
-    stubUser.onFirstCall().resolves({ status: 200, value: { ...user, agreements: undefined } });
+    stubPrimary.resetHistory();
+    stubUser.resolves({ status: 200, value: { ...user, agreements: undefined } });
     const accepted = { ...user, agreements: _.cloneDeep(TestConstants.AcceptedAgreements) };
-    stubUser.onSecondCall().resolves({ status: 200, value: accepted });
+    stubPrimary.resolves({ status: 200, value: accepted });
     const resLag = await validate('GET', '/api/v1/schedules', '/api/v1/schedules', user.schools[0].id);
     chai.expect(resLag.status).to.equal(200);
-    chai.expect(stubUser.callCount).to.equal(2);
-    chai.expect(stubUser.secondCall.args[3]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubPrimary.callCount).to.equal(1);
+    chai.expect(stubPrimary.firstCall.args[3]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
   }).timeout(10000);
 
   /**

@@ -17,6 +17,7 @@ require('./common.utils.getSchemaValidationError.test.js');
 require('./common.utils.chunks.test.js');
 require('./common.utils.protectData.test.js');
 require('./common.utils.getProjectedObj.test.js');
+require('./common.utils.applyProjection.test.js');
 require('./common.utils.obj2patch.test.js');
 require('./common.utils.patch2obj.test.js');
 require('./common.utils.hasCommonFields.test.js');

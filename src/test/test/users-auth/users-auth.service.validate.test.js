@@ -63,6 +63,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubToken = sinon.stub(JwtUtils, 'validateJwt').callsFake((jwtToken) => {
       console.log(`\nJwtUtils.validateJwt called for ${JSON.stringify(jwtToken, null, 2)}\n`);
 
@@ -87,7 +90,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(1);
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(0); // accepted: not read on the primary
     chai.expect(stubToken.callCount).to.equal(1);
     chai.expect(stubDecrypt.callCount).to.equal(1);
 
@@ -131,7 +135,8 @@ describe('Users Auth Service', function () {
     ];
 
     // stub: the user and a valid session token
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -186,7 +191,8 @@ describe('Users Auth Service', function () {
     testInfoUser.agreements = _.cloneDeep(TestConstants.AcceptedAgreements); // the current agreements accepted
 
     // stub: the user and a valid session token
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -218,7 +224,8 @@ describe('Users Auth Service', function () {
     testInfoUser.agreements = _.cloneDeep(TestConstants.AcceptedAgreements); // the current agreements accepted
 
     // stub: a user without schools, and a valid session token
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: { ...testInfoUser, schools: [] } });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: { ...testInfoUser, schools: [] } }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: { ...testInfoUser, schools: [] } }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -270,7 +277,8 @@ describe('Users Auth Service', function () {
     ];
 
     // stub: the user and a valid session token
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -370,7 +378,8 @@ describe('Users Auth Service', function () {
     fs.readFileSync.restore();
 
     try {
-      sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+      sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+      sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
       sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
       sinon.stub(UsersLocalAuthService, 'validateToken').returns({
         status: 200,
@@ -409,7 +418,8 @@ describe('Users Auth Service', function () {
     }
 
     // stub: the user (active schools) and a valid session token
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -457,6 +467,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubToken = sinon.stub(JwtUtils, 'validateJwt').callsFake((jwtToken) => {
       console.log(`\nJwtUtils.validateJwt called for ${JSON.stringify(jwtToken, null, 2)}\n`);
 
@@ -481,7 +494,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(1);
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(0); // accepted: not read on the primary
     chai.expect(stubToken.callCount).to.equal(1);
     chai.expect(stubDecrypt.callCount).to.equal(1);
 
@@ -504,8 +518,8 @@ describe('Users Auth Service', function () {
   }).timeout(10000);
 
   /**
-   * a read request is authorized on a secondary (most requests), and a refusal there is checked again on the primary (a
-   * role given by the request before); a request that changes data is authorized on the primary (a role removed by the
+   * a read request is authorized with the user of the cache or of a secondary (most requests: read by its id), and a
+   * refusal there is checked again on the primary (a role given by the request before); a request that changes data is authorized on the primary (a role removed by the
    * request before changes nothing), and its refusal is not read again
    */
   it('should validate a read on a secondary and a change on the primary', async () => {
@@ -518,15 +532,14 @@ describe('Users Auth Service', function () {
     }
     const withoutSchool = { ...testInfoUser, schools: [testInfoUser.schools[0]] };
 
-    // stub: the token; on the secondary the user is not a member of the school yet, on the primary it is
+    // stub: the token; the user read by its id is not a member of the school yet, on the primary it is
     sinon.stub(JwtUtils, 'decrypt').callsFake((data) => ({ status: 200, value: data }));
     sinon.stub(JwtUtils, 'validateJwt').returns({
       status: 200,
       value: { purpose: 'session', username: testAuthUser.id, userID: testInfoUser.id, secret: 'secret1' },
     });
-    const stubUsersGet = sinon.stub(UsersRest, 'getOneByEmail');
-    stubUsersGet.onFirstCall().returns({ status: 200, value: withoutSchool });
-    stubUsersGet.onSecondCall().returns({ status: 200, value: testInfoUser });
+    const stubUser = sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: withoutSchool });
+    const stubUsersGet = sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
 
     // call: a read
     _ctx.tenantID = testInfoUser.schools[1].id; // where is admin
@@ -536,13 +549,28 @@ describe('Users Auth Service', function () {
     const getInfo = { token: 'token', method: 'GET', route: '/api/v1/classes' };
     const res = await UsersAuthService.validate(getInfo, _ctx);
 
-    // check: accepted; the session and the user on a secondary, the refusal read again on the primary
+    // check: accepted; the session on a secondary, the user by its id, the refusal read again on the primary
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     chai.expect(res.status).to.equal(200);
     chai.expect(UsersAuthSessionsService.check.firstCall.args[2]).to.equal(null);
-    chai.expect(stubUsersGet.args.map((args) => args[3])).to.deep.equal([null, primary]);
+    chai.expect(stubUser.args.map((args) => args[0])).to.deep.equal([testInfoUser.id]);
+    chai.expect(stubUsersGet.args.map((args) => args[3])).to.deep.equal([primary]);
 
-    // call: a change, the user is not a member on the primary either
+    // call: a read of a user that is accepted: nothing on the primary
+    stubUsersGet.resetHistory();
+    stubUser.returns({ status: 200, value: testInfoUser });
+    const resAccepted = await UsersAuthService.validate(getInfo, _ctx);
+    chai.expect(resAccepted.status).to.equal(200);
+    chai.expect(stubUsersGet.callCount).to.equal(0);
+
+    // call: a read, the user has another email now: it is not the user of the session, also on the primary
+    stubUser.returns({ status: 200, value: { ...testInfoUser, email: 'jane.smith@testdomain.test' } });
+    stubUsersGet.returns({ status: 404, error: { message: 'Not found', error: new Error('Not found') } });
+    const resEmail = await UsersAuthService.validate(getInfo, _ctx);
+    chai.expect(resEmail.status).to.equal(401);
+
+    // call: a change, the user is not a member on the primary either (it is not read by its id)
+    stubUser.resetHistory();
     stubUsersGet.reset();
     stubUsersGet.returns({ status: 200, value: withoutSchool });
     UsersAuthSessionsService.check.resetHistory();
@@ -553,6 +581,7 @@ describe('Users Auth Service', function () {
     chai.expect(resChange.status).to.equal(403);
     chai.expect(UsersAuthSessionsService.check.firstCall.args[2]).to.deep.equal(primary);
     chai.expect(stubUsersGet.args.map((args) => args[3])).to.deep.equal([primary]);
+    chai.expect(stubUser.callCount).to.equal(0);
   }).timeout(10000);
 
   /**
@@ -581,6 +610,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubToken = sinon.stub(JwtUtils, 'validateJwt').callsFake((jwtToken) => {
       console.log(`\nJwtUtils.validateJwt called for ${JSON.stringify(jwtToken, null, 2)}\n`);
 
@@ -605,7 +637,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(1);
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(0); // accepted: not read on the primary
     chai.expect(stubToken.callCount).to.equal(1);
     chai.expect(stubDecrypt.callCount).to.equal(1);
 
@@ -776,6 +809,11 @@ describe('Users Auth Service', function () {
       return { status: 404, error: { message: 'Test error message', error: new Error('Test error') } };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon
+      .stub(UsersRest, 'getOne')
+      .resolves({ status: 404, error: { message: 'Test error message', error: new Error('Test error') } });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -800,7 +838,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -839,6 +878,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -863,7 +905,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -901,6 +944,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubToken = sinon.stub(JwtUtils, 'validateJwt').callsFake((jwtToken) => {
       console.log(`\nJwtUtils.validateJwt called for ${JSON.stringify(jwtToken, null, 2)}\n`);
 
@@ -925,7 +971,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubToken.callCount).to.equal(1);
     chai.expect(stubDecrypt.callCount).to.equal(1);
 
@@ -1029,6 +1076,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubToken = sinon.stub(JwtUtils, 'validateJwt').callsFake((jwtToken) => {
       console.log(`\nJwtUtils.validateJwt called for ${JSON.stringify(jwtToken, null, 2)}\n`);
 
@@ -1056,7 +1106,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubToken.callCount).to.equal(1);
     chai.expect(stubDecrypt.callCount).to.equal(1);
 
@@ -1095,6 +1146,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -1119,7 +1173,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -1157,6 +1212,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -1184,7 +1242,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -1223,6 +1282,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -1247,7 +1309,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -1286,6 +1349,9 @@ describe('Users Auth Service', function () {
       return { status: 200, value: testInfoUser };
     });
 
+    // stub: the read of the same user by its id (a read request)
+    const stubUser = sinon.stub(UsersRest, 'getOne').resolves({ status: 200, value: testInfoUser });
+
     let stubDecrypt = sinon.stub(JwtUtils, 'decrypt').callsFake((data) => {
       console.log(`\nJwtUtils.decrypt called for ${JSON.stringify(data, null, 2)}\n`);
 
@@ -1310,7 +1376,8 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubUsersGet.callCount).to.equal(2); // a refusal of a read is checked again on the primary
+    chai.expect(stubUser.callCount).to.equal(1);
+    chai.expect(stubUsersGet.callCount).to.equal(1); // a refusal of a read is checked again on the primary
     chai.expect(stubDecrypt.callCount).to.equal(1);
     chai.expect(stubToken.callCount).to.equal(1);
 
@@ -1394,7 +1461,8 @@ describe('Users Auth Service', function () {
       school.name = school.id;
       school.status = SchoolsRest.Constants.Status.Active;
     }
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
@@ -1434,7 +1502,8 @@ describe('Users Auth Service', function () {
       school.name = school.id;
       school.status = SchoolsRest.Constants.Status.Active;
     }
-    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'getOne').returns({ status: 200, value: testInfoUser }); // a read request: by its id
+    sinon.stub(UsersRest, 'getOneByEmail').returns({ status: 200, value: testInfoUser }); // a change: on the primary
     sinon.stub(JwtUtils, 'decrypt').returns({ status: 200, value: 'decoded' });
     sinon.stub(UsersLocalAuthService, 'validateToken').returns({
       status: 200,
