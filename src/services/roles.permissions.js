@@ -15,8 +15,7 @@
  * - getFilter: before the read, the filter of the objects that the caller sees
  * - getHiddenFields: before the read, the fields that a search or a sort can not use (they would tell what is not seen)
  * - filterValues: after the read, removes from the objects what the caller does not see in them
- * the services call them by restrict (before the read of a list) and filterAllowedValues (after the read); the details of
- * one object by isAllowed (its getFilter on the object of the cache) and filterAllowedValues
+ * the services call them by restrict (before the read) and filterAllowedValues (after the read)
  *
  * _ctx.roles is set only by the users-auth middleware (a request of a user): a call of another service, or in the same
  * process, has none and is not restricted
@@ -65,32 +64,6 @@ const Private = {
    */
   getAnyOf: (filters) => {
     return filters.length ? { $or: filters } : Private.Nothing;
-  },
-
-  /**
-   * if an object matches a filter of a list (its getFilter), checked in memory as the database does it
-   * obj: the object with all its fields
-   * only the forms that these filters have: a field with a text, a field with a list of texts ($in), at least one of
-   * several filters ($or); another form is an error, so nothing is allowed by mistake
-   * example: the group A, { $or: [{ 'students.id': 'jane' }, { id: { $in: ['B'] } }] }: true, jane is one of its students
-   * example: the group B, { $or: [{ 'students.id': 'jane' }] }: false
-   */
-  isMatching: (obj, filter) => {
-    return Object.entries(filter).every(([field, expected]) => {
-      if (field === '$or') {
-        return expected.some((oneFilter) => Private.isMatching(obj, oneFilter));
-      }
-
-      // the values of the field in the object, and the ones that match
-      // example: 'students.id' of the group A: ['jane', 'john']
-      const values = CommonUtils.getValues(obj, field);
-      const allowed = typeof expected === 'string' ? [expected] : expected?.$in;
-      if (field.startsWith('$') || !Array.isArray(allowed)) {
-        throw new Error(`The filter of the field ${field} can not be checked in memory`);
-      }
-      const allowedValues = new Set(allowed);
-      return values.some((value) => allowedValues.has(value));
-    });
   },
 
   /**
@@ -525,36 +498,6 @@ const Search = {
 };
 
 const Public = {
-  /**
-   * if what the caller sees is restricted by its roles: not for a call of another service, nor for an admin of the school
-   */
-  isRestricted: (_ctx) => {
-    return Private.isRestricted(_ctx);
-  },
-
-  /**
-   * if an object is allowed for the caller: the same filter as the one of the list (its getFilter), checked in memory, so
-   * an object of the cache is not read again
-   * obj: the object with all its fields (undefined: it does not exist, it is not allowed)
-   * example: jane asks for the group A: true, she is one of its students; for the group B: false
-   * returns { status, value: isAllowed } or { status, error }
-   */
-  isAllowed: async (obj, serviceName, _ctx) => {
-    if (!obj) {
-      return { status: 200, value: false };
-    }
-    if (!Private.isRestricted(_ctx)) {
-      return { status: 200, value: true };
-    }
-
-    const rFilter = await Lists[serviceName].getFilter(_ctx);
-    if (rFilter.error) {
-      return rFilter;
-    }
-    const isAllowed = !rFilter.value || Private.isMatching(obj, rFilter.value); // no filter: all of them
-    return { status: 200, value: isAllowed };
-  },
-
   /**
    * restrict a list to what the caller sees: the filter of the list (its getFilter) is added to the filter of the request;
    * a search or a sort by what the caller does not see is refused (400)

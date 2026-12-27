@@ -17,49 +17,18 @@ describe('Cache Database', function () {
   after(async function () {});
 
   /**
-   * the pipeline of the change stream of a process with these services
+   * the change stream asks only the collections whose objects are cached in the process
    */
-  const getPipeline = (serviceNames) => {
-    DbChangeStreamUtils.follow.resetHistory();
-    CacheDatabase.followChanges(serviceNames, {});
-    return DbChangeStreamUtils.follow.firstCall.args[1];
-  };
+  it('should follow only the collections of the process', async () => {
+    const stubFollow = sinon.stub(DbChangeStreamUtils, 'follow').returns({ close: async () => {} });
 
-  /**
-   * if the change stream asks the changes of a collection
-   */
-  const isFollowed = (pipeline, collectionName) => {
-    return pipeline[0].$match.$or.some(({ 'ns.coll': condition }) => {
-      return condition.$in?.includes(collectionName) || new RegExp(condition.$regex || '^$').test(collectionName);
-    });
-  };
+    // call
+    CacheDatabase.followChanges(['users-auth-sessions', 'users'], {});
+    CacheDatabase.followChanges(['users'], {});
 
-  /**
-   * the change stream asks only the collections of the services of the process whose objects are cached
-   */
-  it('should follow only the collections of the services of the process', async () => {
-    sinon.stub(DbChangeStreamUtils, 'follow').returns({ close: async () => {} });
-
-    // all the services: never the logins, the sessions, the events
-    const all = getPipeline(['users', 'schools', 'students', 'groups', 'schedules']);
-    for (const name of ['users', 'schools', 'students_school1', 'groups_school1', 'schedules_school-univ1']) {
-      chai.expect(isFollowed(all, name), name).to.equal(true);
-    }
-    for (const name of ['users-auth', 'users-auth-sessions', 'users_x', 'events', 'events_school1', 'x_students_y']) {
-      chai.expect(isFollowed(all, name), name).to.equal(false);
-    }
-
-    // one process of several: only its collections
-    const classes = getPipeline(['classes', 'locations']);
-    chai.expect(classes[0].$match.$or).to.have.length(1);
-    chai.expect(isFollowed(classes, 'classes_school1')).to.equal(true);
-    chai.expect(isFollowed(classes, 'locations_school1')).to.equal(true);
-    chai.expect(isFollowed(classes, 'students_school1')).to.equal(false);
-    chai.expect(isFollowed(classes, 'users')).to.equal(false);
-
-    // only the objects of all the schools
-    const users = getPipeline(['users']);
-    chai.expect(users[0].$match.$or).to.deep.equal([{ 'ns.coll': { $in: ['users'] } }]);
+    // check
+    const collections = stubFollow.args.map(([, pipeline]) => pipeline[0].$match['ns.coll']);
+    chai.expect(collections).to.deep.equal([{ $in: ['users-auth-sessions', 'users'] }, { $in: ['users'] }]);
   }).timeout(10000);
 
   /**
@@ -71,7 +40,7 @@ describe('Cache Database', function () {
     const handlers = {};
 
     // call
-    CacheDatabase.followChanges(['students'], handlers);
+    CacheDatabase.followChanges(['users'], handlers);
 
     // check
     const [, pipeline, usedHandlers, options] = stubFollow.firstCall.args;

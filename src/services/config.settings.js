@@ -124,7 +124,7 @@ const Public = {
     return limits;
   },
 
-  // the most that the cache of a process has of the objects of each of its services, in MB: 64 by default
+  // the most that the cache of a process has of the sessions, and of the users, in MB: 64 by default for each
   CacheSize: 64,
 
   // how long an object that is not used stays in the cache, in seconds: 24 hours by default; each use starts this time
@@ -132,24 +132,24 @@ const Public = {
   CacheExpiresIn: 24 * 60 * 60,
 
   /**
-   * the limits of the cache of each process: SMALL_API_CACHE_LIMITS is 'size=64MB;ttl=86400s;students=128MB' (any of them, in any order,
-   * separated by ';' or ','): size is the limit of each service, a name of a service gives it its own one, ttl is how
-   * long an object that is not used is kept; a missing or a wrong value is the default (64 MB, 24 hours), an unknown
-   * name is logged and ignored
+   * the limits of the cache of the sessions and of the users: SMALL_API_CACHE_LIMITS is 'size=64MB;ttl=86400s;users=128MB'
+   * (any of them, in any order, separated by ';' or ','): size is the limit of each of the two, its name (users,
+   * users-auth-sessions) gives one its own limit, ttl is how long an object that is not used is cached; a missing or a
+   * wrong value is the default (64 MB, 24 hours), an unknown name is logged and ignored
    * returns { ttl, size, sizes }: ttl in seconds, the sizes in bytes
-   * example: { ttl: 86400, size: 67108864, sizes: { students: 134217728 } }
+   * example: { ttl: 86400, size: 67108864, sizes: { users: 134217728 } }
    */
   getCacheLimits: () => {
-    const serviceNames = [...CacheConstants.GlobalServices, ...CacheConstants.SchoolServices];
-    const values = Private.getNamedValues('SMALL_API_CACHE_LIMITS', ['size', 'ttl', ...serviceNames]);
+    const collectionNames = Object.values(CacheConstants.Collections);
+    const values = Private.getNamedValues('SMALL_API_CACHE_LIMITS', ['size', 'ttl', ...collectionNames]);
 
     const megabyte = 1024 * 1024;
     const size = Private.getPositiveNumber(values.size, 'MB', Public.CacheSize);
     const ttl = Private.getPositiveNumber(values.ttl, 's', Public.CacheExpiresIn);
     const sizes = {};
-    for (const serviceName of serviceNames) {
-      if (values[serviceName] !== undefined) {
-        sizes[serviceName] = Private.getPositiveNumber(values[serviceName], 'MB', size) * megabyte;
+    for (const collectionName of collectionNames) {
+      if (values[collectionName] !== undefined) {
+        sizes[collectionName] = Private.getPositiveNumber(values[collectionName], 'MB', size) * megabyte;
       }
     }
     return { ttl, size: size * megabyte, sizes };

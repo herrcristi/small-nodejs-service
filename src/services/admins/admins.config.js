@@ -5,8 +5,6 @@ const AdminsConstants = require('./admins.constants.js');
 const AdminsService = require('./admins.service.js');
 const AdminsDatabase = require('./admins.database.js');
 const AdminsRouter = require('./admins.router.js');
-const AdminsRest = require('../rest/admins.rest.js');
-const CacheService = require('../cache/cache.service.js');
 
 const Public = {
   /**
@@ -28,13 +26,9 @@ const Public = {
   },
 
   /**
-   * the services notified of the changes of the admins: only the cache (no service keeps referenced admins)
+   * the services notified of the changes of the admins: none (no service keeps referenced admins)
    */
-  initNotifications: async () => {
-    // the cache of the process: the versions of the changed admins
-    const cacheProjection = CacheService.Constants.NotificationProjection;
-    await AdminsRest.subscribe({ callback: CacheService.notification, projection: cacheProjection });
-  },
+  initNotifications: async () => {},
 
   /**
    * the calls to the service: it adds itself to the direct calls (setupLocal) and the paths of its routes to the REST

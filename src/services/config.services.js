@@ -122,7 +122,7 @@ const Public = {
       await service.init();
     }
 
-    // the cache of this process: the last read objects of its services
+    // the cache of this process: the last read sessions (users-auth) and users (users), when it runs them
     await CacheConfig.init(names);
 
     // the services notified of their changes (a service raises its notifications in its own process)

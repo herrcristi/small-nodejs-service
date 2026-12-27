@@ -10,8 +10,8 @@
 
 # the process accounts (node index.js clusters accounts): schools, users-auth, users, admins, students, professors
 # it trusts only the gateway as a proxy (a pod of the cluster)
-# its cache has the last read objects of 5 services, at most 64 MB for each one (SMALL_API_CACHE_LIMITS): it needs more
-# memory than the others, and node uses only half of the memory of a pod by default (NODE_OPTIONS)
+# it has the cache of the sessions and of the users, at most 64 MB for each (SMALL_API_CACHE_LIMITS): node uses only half
+# of the memory of a pod by default, here it may use more (NODE_OPTIONS)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -53,7 +53,7 @@ spec:
             - name: SMALL_API_TRUST_PROXY
               value: 'loopback, uniquelocal'
             - name: NODE_OPTIONS
-              value: '--max-old-space-size=768'
+              value: '--max-old-space-size=384'
           ports:
             - name: http
               containerPort: 8180
@@ -69,9 +69,9 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 128Mi
             limits:
-              memory: 1Gi
+              memory: 512Mi
           # a file system it can not change, without the capabilities of the system and without a way to get them
           securityContext:
             allowPrivilegeEscalation: false
@@ -184,8 +184,6 @@ spec:
 ---
 # the process classes-locations (node index.js clusters classes-locations): classes, locations
 # it trusts only the gateway as a proxy (a pod of the cluster)
-# its cache has the last read objects of 2 services, at most 64 MB for each one (SMALL_API_CACHE_LIMITS): node uses only
-# half of the memory of a pod by default (NODE_OPTIONS)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -226,8 +224,6 @@ spec:
           env:
             - name: SMALL_API_TRUST_PROXY
               value: 'loopback, uniquelocal'
-            - name: NODE_OPTIONS
-              value: '--max-old-space-size=384'
           ports:
             - name: http
               containerPort: 8182
@@ -273,8 +269,6 @@ spec:
 ---
 # the process groups-schedules (node index.js clusters groups-schedules): groups, schedules
 # it trusts only the gateway as a proxy (a pod of the cluster)
-# its cache has the last read objects of 2 services, at most 64 MB for each one (SMALL_API_CACHE_LIMITS): node uses only
-# half of the memory of a pod by default (NODE_OPTIONS)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -315,8 +309,6 @@ spec:
           env:
             - name: SMALL_API_TRUST_PROXY
               value: 'loopback, uniquelocal'
-            - name: NODE_OPTIONS
-              value: '--max-old-space-size=384'
           ports:
             - name: http
               containerPort: 8183

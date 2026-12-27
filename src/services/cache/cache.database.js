@@ -4,40 +4,18 @@
 const DBMgr = require('../../core/utils/database-manager.utils.js');
 const DbChangeStreamUtils = require('../../core/utils/db-change-stream.utils.js');
 
-const CacheConstants = require('./cache.constants.js');
-
 const Private = {
   DB: null,
 
   /**
-   * the collections of these services: { $or: [ ... ] }
-   * example: ['users', 'admins', 'students'] -> 'users', and the ones that match ^(admins|students)_
-   */
-  getCollectionsFilter: (serviceNames) => {
-    const globalNames = serviceNames.filter((name) => CacheConstants.GlobalServices.includes(name));
-    const schoolNames = serviceNames.filter((name) => CacheConstants.SchoolServices.includes(name));
-
-    const filters = [];
-    if (globalNames.length) {
-      filters.push({ 'ns.coll': { $in: globalNames } });
-    }
-    if (schoolNames.length) {
-      filters.push({ 'ns.coll': { $regex: `^(${schoolNames.join('|')})_` } });
-    }
-    return { $or: filters };
-  },
-
-  /**
    * the changes that are asked: the ones of the objects that may be cached (not the new ones: nobody read them before),
-   * and a collection that was dropped (a deleted school)
-   * only what tells the version of a changed object, never the object: most of the changed objects are not read again
-   * soon (a class with another name changes all its students), and the next read caches it
+   * and a collection that was dropped
+   * only what tells the version of a changed object, never the object: the next read caches it
    */
-  getPipeline: (serviceNames) => {
+  getPipeline: (collectionNames) => {
     const operationType = { $in: ['update', 'replace', 'delete', 'drop'] };
-    const collectionsFilter = Private.getCollectionsFilter(serviceNames);
     const projection = { operationType: 1, ns: 1, documentKey: 1, 'updateDescription.updatedFields.modifiedCount': 1 };
-    return [{ $match: { operationType, ...collectionsFilter } }, { $project: projection }];
+    return [{ $match: { operationType, 'ns.coll': { $in: collectionNames } } }, { $project: projection }];
   },
 };
 
@@ -51,11 +29,11 @@ const Public = {
   },
 
   /**
-   * follow the changes of the objects of these services (DbChangeStreamUtils.follow): handlers { onOpen, onChange,
+   * follow the changes of the objects of these collections (DbChangeStreamUtils.follow): handlers { onOpen, onChange,
    * onLost }
    */
-  followChanges: (serviceNames, handlers) => {
-    const pipeline = Private.getPipeline(serviceNames);
+  followChanges: (collectionNames, handlers) => {
+    const pipeline = Private.getPipeline(collectionNames);
     const options = { maxTimeMS: DBMgr.getMaxTimeMS() };
     return DbChangeStreamUtils.follow(Private.DB, pipeline, handlers, options);
   },

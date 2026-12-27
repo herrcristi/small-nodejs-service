@@ -13,7 +13,6 @@ const CommonUtils = require('../../core/utils/common.utils.js');
 const ReferencesUtils = require('../../core/utils/base-service.references.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
-const CacheService = require('../cache/cache.service.js');
 const EventsRest = require('../rest/events.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
 const ClassesRest = require('../rest/classes.rest.js');
@@ -211,11 +210,11 @@ const Public = {
     }
 
     const config = await Private.getConfig(_ctx); // { serviceName, collection }
-    return await CacheService.getAllByIDs(config, ids, projection, _ctx, options);
+    return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
   /**
-   * get one (from the cache when it has it)
+   * get one
    * returns { status, value } or { status, error }
    */
   getOne: async (objID, projection, _ctx) => {
@@ -224,7 +223,7 @@ const Public = {
     }
 
     const config = await Private.getConfig(_ctx); // { serviceName, collection }
-    return await CacheService.getOne(config, objID, projection, _ctx);
+    return await DbOpsUtils.getOne(config, objID, projection, _ctx);
   },
 
   /**

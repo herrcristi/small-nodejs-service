@@ -951,8 +951,8 @@ const Public = {
     }
 
     // a request that changes data is authorized on the primary: a session ended, a role removed or a user disabled by
-    // the request before changes nothing; a read request (most requests) is authorized with the session of a secondary
-    // and the user of the cache, where a change is seen a little later, and a refusal there is checked again on the
+    // the request before changes nothing; a read request (most requests) is authorized with the session and the user
+    // of the cache, where a change of another pod is seen a little later, and a refusal there is checked again on the
     // primary (a session, a role or a school given by the request before: a 401 sends the UI to the login)
     const isRead = Private.ReadMethods.includes(objInfo.method);
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };

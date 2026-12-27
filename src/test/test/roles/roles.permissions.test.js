@@ -256,67 +256,6 @@ describe('Roles Permissions', function () {
   });
 
   /**
-   * one object (its details): allowed when the list of the same roles has it (the same filter, checked in memory)
-   */
-  it('should allow one object as in the list', async () => {
-    const isAllowed = async (roles, serviceName, obj) => {
-      return await RolesPermissions.isAllowed(obj, serviceName, { ..._ctx, roles });
-    };
-    const ofUser = { id: 'g8', students: [{ id: 'user2' }, { id: 'user1' }] }; // user1 is one of its students
-    const ofOther = { id: 'g9', students: [{ id: 'user2' }] };
-    const ofProfessor = { id: 'g1', students: [{ id: 'user2' }] }; // a group of the schedules of user1
-
-    for (const [roles, serviceName, obj, expected] of [
-      // the groups: where it is a student, the ones of its schedules
-      [['student'], 'groups', ofUser, true],
-      [['student'], 'groups', ofOther, false],
-      [['student'], 'groups', ofProfessor, false],
-      [['student'], 'groups', { id: 'user1' }, false], // without students
-      [['professor'], 'groups', ofProfessor, true],
-      [['professor'], 'groups', ofUser, false],
-      [['student', 'professor'], 'groups', ofUser, true],
-      [['student', 'professor'], 'groups', ofProfessor, true],
-      [['student', 'professor'], 'groups', ofOther, false],
-
-      // the schedules: where it is a student, where one of its groups is, where it is a professor
-      [['student'], 'schedules', { id: 's1', students: [{ id: 'user1' }] }, true],
-      [['student'], 'schedules', { id: 's1', groups: [{ id: 'g1' }, ofUser] }, true],
-      [['student'], 'schedules', { id: 's1', groups: [ofOther], professors: [{ id: 'user1' }] }, false],
-      [['professor'], 'schedules', { id: 's1', professors: [{ id: 'user1' }] }, true],
-      [['professor'], 'schedules', { id: 's1', students: [{ id: 'user1' }] }, false],
-
-      // all the professors for a professor, only the ones of its schedules for a student
-      [['professor'], 'professors', { id: 'user9' }, true],
-      [['student'], 'professors', { id: 'user3' }, true],
-      [['student'], 'professors', { id: 'user9' }, false],
-
-      // an admin and a call of a service: everything; another role: nothing
-      [['admin'], 'groups', ofOther, true],
-      [undefined, 'groups', ofOther, true],
-      [['portal-admin'], 'groups', ofUser, false],
-      [[], 'schedules', { id: 's1', students: [{ id: 'user1' }] }, false],
-
-      // one that does not exist
-      [['student'], 'groups', undefined, false],
-      [['admin'], 'groups', undefined, false],
-    ]) {
-      const res = await isAllowed(roles, serviceName, obj);
-      chai
-        .expect(res, `${roles} ${serviceName} ${JSON.stringify(obj)}`)
-        .to.deep.equal({ status: 200, value: expected });
-    }
-
-    // what it sees can not be read
-    stubSchedules.resolves({ status: 503, error: { message: 'Database failure' } });
-    chai.expect((await isAllowed(['professor'], 'groups', ofProfessor)).status).to.equal(503);
-
-    // a filter that can not be checked in memory (a user without an id): refused, never allowed by mistake
-    const ctxNoUser = { ..._ctx, userID: undefined, roles: ['student'] };
-    const failure = await RolesPermissions.isAllowed(ofUser, 'groups', ctxNoUser).catch((e) => e);
-    chai.expect(failure.message).to.equal('The filter of the field students.id can not be checked in memory');
-  });
-
-  /**
    * a student sees no email but its own: of the professors (in their list and in its schedules), of the other students
    * (in its groups, its schedules and their groups); the class, the locations and the groups of its schedules are seen
    */

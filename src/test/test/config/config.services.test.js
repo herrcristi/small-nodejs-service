@@ -212,7 +212,7 @@ describe('Config Services', function () {
     chai.expect(ClassesConfig.init.calledBefore(LocationsConfig.init)).to.equal(true);
     chai.expect(LocationsConfig.init.calledBefore(ClassesConfig.initNotifications)).to.equal(true);
 
-    // check: its own cache, for its services
+    // check: its own cache, by its services (none of these two has one)
     chai.expect(CacheConfig.init.args).to.deep.equal([[['classes', 'locations']]]);
 
     // the direct calls: its services
@@ -448,9 +448,9 @@ describe('Config Services', function () {
     // the cache of the process: its database, then the cache of these services
     const stubDatabase = sinon.stub(CacheDatabase, 'init').resolves();
     const stubCache = sinon.stub(CacheService, 'init').resolves();
-    await CacheConfig.init(['classes']);
+    await CacheConfig.init(['users']);
     chai.expect(stubDatabase.calledBefore(stubCache)).to.equal(true);
-    chai.expect(stubCache.args).to.deep.equal([[['classes']]]);
+    chai.expect(stubCache.args).to.deep.equal([[['users']]]);
   }).timeout(10000);
 
   /**
@@ -506,9 +506,6 @@ describe('Config Services', function () {
       { config: EventsConfig, rest: EventsRest, subscribers: [], fields: [] },
       { config: AdminsConfig, rest: AdminsRest, subscribers: [], fields: [] },
     ];
-    // the services whose objects are not in the cache: the logins and the sessions, the events
-    const notCached = [UsersAuthConfig, EventsConfig];
-
     for (const { config, rest, subscribers, fields } of cases) {
       // stub
       const stubSubscribe = sinon.stub(rest, 'subscribe').resolves({ status: 200, value: true });
@@ -516,12 +513,12 @@ describe('Config Services', function () {
       // call
       await config.initNotifications();
 
-      // check: the cache first, only with the versions of the objects
+      // check: the cache of the users first, only with their versions
       const subscriptions = stubSubscribe.args.map((args) => args[0]);
-      if (!notCached.includes(config)) {
+      if (config === UsersConfig) {
         chai.expect(subscriptions.shift(), config.ServiceName).to.deep.equal({
           callback: CacheService.notification,
-          projection: { id: 1, createdTimestamp: 1, modifiedCount: 1, previousID: 1 },
+          projection: { id: 1, createdTimestamp: 1, modifiedCount: 1 },
         });
       }
 

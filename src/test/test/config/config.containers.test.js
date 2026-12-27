@@ -143,11 +143,10 @@ describe('Config Containers', function () {
   }).timeout(10000);
 
   /**
-   * the memory of the pods: what node may use has place for the cache of the services of the process when it is full, and
-   * for the process itself (about 100 MB)
+   * the memory of the pods: what node may use has place for the cache of the process when it is full (the sessions, the
+   * users), and for the process itself (about 100 MB)
    */
   it('should give each pod enough memory for its cache', async () => {
-    const cachedNames = [...CacheConstants.GlobalServices, ...CacheConstants.SchoolServices];
     for (const mode of ['clusters', 'allremote']) {
       const documents = read(path.join(tools, `kubernetes/${mode}/processes.yaml`)).split('\n---\n');
       for (const { name, services } of ConfigServices.Constants.Modes[mode]) {
@@ -159,8 +158,8 @@ describe('Config Containers', function () {
         const heap = Number(/--max-old-space-size=(\d+)/.exec(deployment)?.[1] || limit / 2);
         chai.expect(heap, `${mode}: ${name}`).to.be.at.most(limit * 0.75); // node needs memory outside of it too
 
-        // the cached services of the process, 64 MB each
-        const cached = services.filter((service) => cachedNames.includes(service.ServiceName));
+        // what the process caches: 64 MB for the sessions, 64 MB for the users
+        const cached = services.filter((service) => CacheConstants.Collections[service.ServiceName]);
         const cacheSize = cached.length * ConfigSettings.CacheSize;
         chai.expect(heap, `${mode}: ${name}`).to.be.at.least(cacheSize + 100);
       }

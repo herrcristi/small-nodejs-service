@@ -2,16 +2,15 @@
  * Constants file
  */
 const Public = {
-  // the services whose objects are cached, by the place of their objects: one collection for all the schools (users), or
-  // one for each school (students_<school id>)
-  // never here: the sessions and the passwords (users-auth), which are always read in the database, and the events,
-  // which are written by every change and almost never read by their id
-  GlobalServices: ['schools', 'users'],
-  SchoolServices: ['admins', 'students', 'professors', 'classes', 'locations', 'groups', 'schedules'],
+  // the collections whose objects are cached, by the service that reads them: the session (users-auth) and the user
+  // (users) of a request, the two objects that almost every request asks for
+  // never here: the passwords (the collection users-auth), which are always read in the database, and the objects of the
+  // schools, whose lists are read in the database anyway
+  Collections: { 'users-auth': 'users-auth-sessions', users: 'users' },
 
-  // the fields of a notified object that the cache takes: its id, its version (when it was created, its number of
-  // changes), and its previous id when it got another one
-  NotificationProjection: { id: 1, createdTimestamp: 1, modifiedCount: 1, previousID: 1 },
+  // the fields of a changed object that the cache takes: its id and its version (when it was created, its number of
+  // changes)
+  NotificationProjection: { id: 1, createdTimestamp: 1, modifiedCount: 1 },
 
   // the number of changes of an object that was removed: larger than the one of every version read before, so none of
   // them is cached again

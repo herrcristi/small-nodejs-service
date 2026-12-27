@@ -39,7 +39,7 @@ const Public = {
    * (in the process of the users: their service raises the notifications)
    */
   initNotifications: async () => {
-    // the cache of the process: the versions of the changed users
+    // the cache of the process (it has the users): the versions of the changed users
     const cacheProjection = CacheService.Constants.NotificationProjection;
     await UsersRest.subscribe({ callback: CacheService.notification, projection: cacheProjection });
 

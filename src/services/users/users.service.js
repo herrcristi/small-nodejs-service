@@ -801,7 +801,7 @@ const Public = {
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
     const config = await Private.getConfig(_ctx); // { serviceName, collection }
-    return await CacheService.getAllByIDs(config, ids, projection, _ctx, options);
+    return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
   /**

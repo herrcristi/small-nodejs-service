@@ -121,21 +121,6 @@ describe('Cache Utils Create', function () {
   }).timeout(10000);
 
   /**
-   * the entries of one school are deleted by the start of their key
-   */
-  it('should delete the entries by the start of their key', async () => {
-    const cache = CacheUtils.create({ maxSize: 10 * entrySize, ttl: 60 });
-    ['school1/class1', 'school1/class2', 'school10/class1'].forEach((key) => CacheUtils.set(cache, key, 'x'));
-
-    // call
-    chai.expect(CacheUtils.deleteByPrefix(cache, 'school1/')).to.equal(2);
-
-    // check
-    chai.expect(CacheUtils.getInfo(cache, 'school1/class1')).to.equal(undefined);
-    chai.expect(CacheUtils.get(cache, 'school10/class1')).to.deep.equal({ value: 'x', info: undefined });
-  }).timeout(10000);
-
-  /**
    * a text with letters outside Latin-1 takes two bytes for each character
    */
   it('should count the memory of a text', async () => {
