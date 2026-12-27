@@ -7,9 +7,9 @@ const CacheDatabase = require('../../../services/cache/cache.database.js');
 const CacheService = require('../../../services/cache/cache.service.js');
 
 /**
- * the database and its change stream are stubs: a read finds the objects of `database`, and the handlers of the stream
- * (onOpen, onChange, onLost) are called by the tests, as the stream does; a real database and its stream are in
- * functional.cache.test.js
+ * the database and its change stream are stubs: a read finds the objects of `database` (a secondary that is late has the
+ * ones of `lateDatabase`), and the handlers of the stream (onOpen, onChange, onLost) are called by the tests, as the
+ * stream does; a real database and its stream are in functional.cache.test.js
  */
 describe('Cache Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1', userID: 'user1' };
@@ -18,6 +18,7 @@ describe('Cache Service', function () {
   const serviceNames = ['schools', 'users-auth', 'users', 'students', 'events'];
   let stream = null; // the handlers of the change stream
   let database = []; // the objects of the database
+  let lateDatabase = null; // the objects of a secondary that is late, or null (it has every change)
   let stubGetOne = null;
 
   // jane, a user, as her record is in the database
@@ -81,8 +82,11 @@ describe('Cache Service', function () {
 
   beforeEach(async function () {
     database = [jane];
-    stubGetOne = sinon.stub(DbOpsUtils, 'getOne').callsFake(async (usedConfig, id) => {
-      const obj = database.find((item) => item.id === id);
+    lateDatabase = null;
+    stubGetOne = sinon.stub(DbOpsUtils, 'getOne').callsFake(async (usedConfig, id, projection, usedCtx, options) => {
+      const isPrimaryRead = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
+      const objects = isPrimaryRead ? database : lateDatabase || database;
+      const obj = objects.find((item) => item.id === id);
       return obj
         ? { status: 200, value: structuredClone(obj), time: 2 }
         : { status: 404, error: { message: `Not found ${id}` } };
@@ -196,14 +200,9 @@ describe('Cache Service', function () {
     const notified = { id: 'jane', createdTimestamp: jane.createdTimestamp, modifiedCount: 4 };
     chai.expect(await notify('modified', notified)).to.deep.equal({ status: 200, value: true });
 
-    // case: the read of a secondary that does not have the change yet: given, not cached
-    const late = await read();
-    chai.expect(late).to.deep.equal({ obj: withoutDatabaseID(jane), isCached: false });
-    chai.expect(await isCached()).to.equal(false);
-
     // check: the changed object is cached, and stays when the change stream brings the same change
     database = [{ ...jane, modifiedCount: 4 }];
-    await read();
+    chai.expect(await isCached()).to.equal(false);
     stream.onChange(changeOfJane('update', 4));
     const res = await read();
     chai.expect(res.isCached).to.equal(true);
@@ -236,10 +235,59 @@ describe('Cache Service', function () {
   }).timeout(10000);
 
   /**
-   * a change while the object is read: the read has the object before the change, it is given but not cached; also when
-   * the object was not in the cache (the change stream gives only the id of the database)
+   * a secondary that does not have a change yet: its older object is not given, the object is read again on the primary
+   * (once: then it is cached)
    */
-  it('should not cache an object read before its change', async () => {
+  it('should read again on the primary an object that is older than its known version', async () => {
+    const changed = { ...jane, schools: [], modifiedCount: 4 };
+    const cases = {
+      notification: () => notify('modified', withoutDatabaseID(changed)),
+      stream: () => stream.onChange(changeOfJane('update', 4)),
+    };
+    for (const [name, change] of Object.entries(cases)) {
+      reopen();
+      database = [jane];
+      await read();
+
+      // call
+      database = [changed];
+      lateDatabase = [jane];
+      await change();
+      stubGetOne.resetHistory();
+      const res = await CacheService.getOne(config, 'jane', { _id: 0, schools: 1 }, _ctx);
+
+      // check: the secondary, then the primary, with all the fields; the answer has the fields of the read
+      chai.expect(res, name).to.deep.equal({ status: 200, value: { schools: [] }, time: 2 });
+      chai.expect(stubGetOne.args, name).to.deep.equal([
+        [config, 'jane', {}, _ctx, null],
+        [config, 'jane', {}, _ctx, primary],
+      ]);
+
+      // check: cached, the late secondary is not asked anymore
+      chai.expect(await read(), name).to.deep.equal({ obj: withoutDatabaseID(changed), isCached: true });
+    }
+
+    // case: removed, and a secondary still has it: not found
+    await notify('removed', withoutDatabaseID(changed));
+    database = [];
+    chai.expect((await CacheService.getOne(config, 'jane', {}, _ctx)).status).to.equal(404);
+
+    // case: the primary does not answer: its error, not the older object
+    stubGetOne.withArgs(config, 'jane', {}, _ctx, primary).resolves({ status: 503, error: { message: 'No primary' } });
+    const failed = await CacheService.getOne(config, 'jane', {}, _ctx);
+    chai.expect(failed).to.deep.equal({ status: 503, error: { message: 'No primary' } });
+
+    // case: the change stream is lost: the versions are not known, the answer of the secondary as without the cache
+    stream.onLost();
+    chai.expect((await read()).obj.modifiedCount).to.equal(3);
+    chai.expect(stubGetOne.callCount).to.equal(1);
+  }).timeout(10000);
+
+  /**
+   * a change while the object is read: the read has the object before the change, it is read again; also when the object
+   * was not in the cache (the change stream gives only the id of the database)
+   */
+  it('should not give an object read before its change', async () => {
     // stub: the first read ends only when the test ends it, with jane as she was at its start
     let endRead = null;
     const isCachedAfter = async () => {
@@ -258,13 +306,12 @@ describe('Cache Service', function () {
     // call: the change comes during the read
     waitRead();
     const reading = CacheService.getOne(config, 'jane', { modifiedCount: 1 }, _ctx);
+    database = [{ ...jane, modifiedCount: 4 }];
     stream.onChange(changeOfJane('update', 4));
     endRead();
-    chai.expect((await reading).value).to.deep.equal({ modifiedCount: 3 });
 
-    // check: not cached; with the change it is
-    database = [{ ...jane, modifiedCount: 4 }];
-    chai.expect(await isCachedAfter()).to.equal(false);
+    // check: the changed object is given, and cached
+    chai.expect((await reading).value).to.deep.equal({ modifiedCount: 4 });
     chai.expect(await isCachedAfter()).to.equal(true);
 
     // case: the change stream is lost during the read: its changes are not known, not cached
@@ -273,7 +320,7 @@ describe('Cache Service', function () {
     const readingLost = CacheService.getOne(config, 'jane', { modifiedCount: 1 }, _ctx);
     stream.onLost();
     endRead();
-    await readingLost;
+    chai.expect((await readingLost).value).to.deep.equal({ modifiedCount: 3 });
     stream.onOpen();
     chai.expect(await isCachedAfter()).to.equal(false);
   }).timeout(10000);
@@ -322,8 +369,8 @@ describe('Cache Service', function () {
   }).timeout(10000);
 
   /**
-   * a removed object is not given, and a read that started before does not bring it back; the same id created again is
-   * another object
+   * a removed object is not given, and a secondary that still has it does not bring it back; the same id created again
+   * is another object
    */
   it('should not bring back a removed object', async () => {
     const cases = {
@@ -335,19 +382,24 @@ describe('Cache Service', function () {
       for (const isRead of [true, false]) {
         reopen();
         database = [jane];
+        lateDatabase = null;
         if (isRead) {
           await read();
         }
 
         // call
+        database = [];
+        lateDatabase = [jane];
         await remove();
 
-        // check: the reads that started before still find it, it is not cached
-        chai.expect(await isCached(), name).to.equal(false);
-        chai.expect(await isCached(), name).to.equal(false);
+        // check: the secondary still has it, it is not given and not cached
+        for (let i = 1; i <= 2; i++) {
+          chai.expect(await read(), name).to.deep.equal({ obj: undefined, isCached: false });
+        }
       }
 
       // case: created again (another id of the database)
+      lateDatabase = null;
       database = [{ ...jane, _id: 'database-jane2', createdTimestamp: '2026-11-01T08:00:00.000Z', modifiedCount: 1 }];
       await read();
       const again = await read();
@@ -392,12 +444,10 @@ describe('Cache Service', function () {
     // call: another change before the next read
     stream.onChange(changeOfJane('update', 5));
 
-    // check: the object with 4 changes (a secondary that is late) is not cached, the one with 5 is
-    database = [{ ...jane, modifiedCount: 4 }];
-    await read();
-    chai.expect(await isCached()).to.equal(false);
+    // check: the object with 4 changes (a secondary that is late) is not given, the one with 5 is, and it is cached
     database = [{ ...jane, modifiedCount: 5 }];
-    await read();
+    lateDatabase = [{ ...jane, modifiedCount: 4 }];
+    chai.expect((await read()).obj.modifiedCount).to.equal(5);
     chai.expect(await isCached()).to.equal(true);
   }).timeout(10000);
 

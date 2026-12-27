@@ -11,7 +11,8 @@
  *   changed the object, and the change stream of the database, which gives every change whoever made it (a request,
  *   another pod, a timer, an update of many objects)
  * - a read that started before a change, or on a secondary that does not have it yet, does not bring the older object
- *   back: the version of a changed object is remembered (createdTimestamp, modifiedCount), an older one is not cached
+ *   back: the version of a changed object is remembered (createdTimestamp, modifiedCount); an older one is not cached and
+ *   not given, the object is read again on the primary
  * - a process with several pods: a change made by another pod is seen when the change stream brings it, a little later;
  *   meanwhile the older object may be given, as a secondary may give it. What decides a write is read on the primary,
  *   never here
@@ -126,6 +127,29 @@ const Private = {
   },
 
   /**
+   * if an object read in the database is older than what is known of it: it was changed or removed after it was read, or
+   * it was read on a secondary that does not have the change yet
+   * example: jane was read with 3 changes, the notification or the change stream brought that she has 4
+   */
+  isOutdated: (collectionName, obj) => {
+    // the change stream was lost during the read: its changes are not known
+    if (!Private.IsOpen) {
+      return false;
+    }
+    const version = Private.getVersion(obj);
+
+    // the changes of the change stream, by the id of the database
+    const changed = CacheUtils.getInfo(Private.Changed, `${obj._id || ''}`);
+    if (changed && version.modifiedCount < changed.modifiedCount) {
+      return true;
+    }
+
+    // the version that is known by its id
+    const info = CacheUtils.getInfo(Private.Caches[collectionName], obj.id);
+    return !!info && Private.compareVersions(version, info.version) < 0;
+  },
+
+  /**
    * cache an object read in the database with all its fields, unless a newer version of it is known
    * returns true when it was cached
    */
@@ -134,23 +158,16 @@ const Private = {
     if (!Private.IsOpen) {
       return false;
     }
+    if (Private.isOutdated(collectionName, obj)) {
+      return false;
+    }
     const databaseID = `${obj._id || ''}`;
     const version = Private.getVersion(obj);
 
-    // it was changed or removed after it was read
-    // example: jane was read with 3 changes, the change stream brought meanwhile that she has 4
-    const changed = CacheUtils.getInfo(Private.Changed, databaseID);
-    if (changed && version.modifiedCount < changed.modifiedCount) {
-      return false;
-    }
-
-    // what is known of it: a newer version, or this one is cached already
+    // this version is cached already
     const info = CacheUtils.getInfo(Private.Caches[collectionName], obj.id);
-    if (info) {
-      const compared = Private.compareVersions(version, info.version);
-      if (compared < 0 || (compared === 0 && info.hasObject)) {
-        return false;
-      }
+    if (info?.hasObject && Private.compareVersions(version, info.version) === 0) {
+      return false;
     }
 
     // its fields, without the id of the database (which is never given)
@@ -277,7 +294,8 @@ const Public = {
   },
 
   /**
-   * get one object, from the cache or from the database (as DbOpsUtils.getOne)
+   * get one object, from the cache or from the database (as DbOpsUtils.getOne); never one older than the version that is
+   * known in this process
    * config: { serviceName, collection, maxTimeMS } the config of the service that reads its object (its serviceName is the
    *   name of its collection: 'users', 'users-auth-sessions')
    * options: { readPreference? } the options of the read; on the primary only the database is read
@@ -296,7 +314,17 @@ const Public = {
     }
 
     // not cached: read with all its fields, for the next reads (each one with its own projection)
-    const r = await DbOpsUtils.getOne(config, objID, {} /*all the fields*/, _ctx, options);
+    const allFields = {};
+    let r = await DbOpsUtils.getOne(config, objID, allFields, _ctx, options);
+
+    // older than what is known (a secondary that is late): read again on the primary. Only a read just after a change
+    // costs this one more
+    // example: jane logged out, a secondary still has her session: 404 on the primary
+    if (!r.error && Private.isOutdated(config.serviceName, r.value)) {
+      console.log(`\nCache: ${config.serviceName} ${objID} is outdated, read again on the primary`);
+      const primary = { ...options, readPreference: DbOpsUtils.Constants.ReadPrimary };
+      r = await DbOpsUtils.getOne(config, objID, allFields, _ctx, primary);
+    }
     if (r.error) {
       return r;
     }

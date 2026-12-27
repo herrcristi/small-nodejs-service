@@ -144,6 +144,40 @@ describe('Cache Functional', function () {
   }).timeout(20000);
 
   /**
+   * a secondary that does not have a change yet: an ended session is refused and a changed user is given as it is now
+   * (the test database has one member, so the late secondary is a stub: it answers what it had before the change)
+   */
+  it('should not use the older object of a late secondary', async () => {
+    const { id, secret } = await openSession();
+    await readUser();
+    const { getOne } = DbOpsUtils;
+    const session = (await getOne({ collection: sessions }, id, {}, _ctx)).value;
+    const user = (await getOne({ collection: users }, jane.userID, {}, _ctx)).value;
+    const lateSecondary = async (config, objID, projection, usedCtx, options) => {
+      const isPrimaryRead = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
+      return isPrimaryRead
+        ? await getOne(config, objID, projection, usedCtx, options)
+        : { status: 200, value: { ...(objID === id ? session : user) } };
+    };
+    chai.expect(user.name).to.not.equal('Jane Late');
+
+    // call: a changed user, then a logout
+    await UsersService.patch(jane.userID, { set: { name: 'Jane Late' } }, _ctx);
+    await UsersAuthSessionsService.end(id, _ctx);
+    sinon.stub(DbOpsUtils, 'getOne').callsFake(lateSecondary);
+
+    // check: just after the notification, and after the change stream brought the same changes
+    const tokenData = { purpose: 'session', username: jane.username, secret };
+    for (const time of [0, 500]) {
+      await new Promise((resolve) => setTimeout(resolve, time));
+      const resUser = await UsersService.getOne(jane.userID, { _id: 0 }, _ctx);
+      chai.expect(resUser.value.name, `after ${time} ms`).to.equal('Jane Late');
+      const resSession = await UsersAuthSessionsService.check(tokenData, _ctx);
+      chai.expect(resSession.status, `after ${time} ms`).to.equal(401);
+    }
+  }).timeout(20000);
+
+  /**
    * the last use of a session is saved: the next request has it, so it is not saved again
    */
   it('should save the last use of a session once', async () => {
