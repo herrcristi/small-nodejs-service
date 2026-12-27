@@ -71,37 +71,52 @@ describe('Groups Service', function () {
   }).timeout(10000);
 
   /**
-   * the details: read as the list, so only one where it is a student (another one: 404, as one that does not exist)
+   * the details: only one where it is a student (another one: 404, as one that does not exist), read once by its id with
+   * all its fields (the cache can have it), then only the fields of the answer
    */
   it('should getOneForReq only one of the student', async () => {
     // stub
-    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').callsFake(async () => ({ status: 200, value: [getObj()] }));
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne').callsFake(async () => ({ status: 200, value: getObj() }));
     const stubSettings = sinon
       .stub(SchoolsRest, 'getSettings')
       .resolves({ status: 200, value: { classmates: 'show' } });
 
     // call
-    const res = await GroupsService.getOneForReq('g1', { students: 1 }, { ..._ctx });
+    const res = await GroupsService.getOneForReq('g1', { _id: 0, students: 1 }, { ..._ctx });
 
-    // check: one read
-    chai.expect(res).to.deep.equal({ status: 200, value: { id: 'g1', name: 'Name', students: [itself, other] } });
-    chai.expect(stubGetAll.callCount).to.equal(1);
-    chai
-      .expect(stubGetAll.firstCall.args[1])
-      .to.deep.equal({ filter: { $and: [{ id: 'g1' }, seen] }, projection: { students: 1 }, limit: 1 });
+    // check: one read, by its id
+    chai.expect(res).to.deep.equal({ status: 200, value: { students: [itself, other] } });
+    chai.expect(stubGetAll.callCount).to.equal(0);
+    chai.expect(stubGetOne.callCount).to.equal(1);
+    chai.expect(stubGetOne.firstCall.args.slice(1, 3)).to.deep.equal(['g1', {}]);
 
-    // case: the setting can not be read, the read fails, one where it is not a student
+    // case: without the students in the answer: it is still one of its groups
+    const resName = await GroupsService.getOneForReq('g1', { _id: 0, name: 1 }, { ..._ctx });
+    chai.expect(resName.value).to.deep.equal({ name: 'Name' });
+
+    // case: one where it is not a student, and one that does not exist: the same answer
+    const notStudent = { ...getObj(), students: [{ id: 'user2' }] };
+    for (const answer of [
+      { status: 200, value: notStudent },
+      { status: 404, error: { message: 'Not found g1' } },
+    ]) {
+      stubGetOne.callsFake(async () => answer);
+      const resOther = await GroupsService.getOneForReq('g1', null, { ..._ctx });
+      chai.expect(resOther.status).to.equal(404);
+      chai.expect(resOther.error.message).to.equal('Not found');
+    }
+
+    // case: the setting can not be read, the read fails
     stubSettings.resolves({ status: 500, error: { message: 'Database failure' } });
+    stubGetOne.callsFake(async () => ({ status: 200, value: getObj() }));
     chai.expect((await GroupsService.getOneForReq('g1', null, { ..._ctx })).status).to.equal(500);
-    stubGetAll.callsFake(async () => ({ status: 503, error: { message: 'Database failure' } }));
+    stubGetOne.callsFake(async () => ({ status: 503, error: { message: 'Database failure' } }));
     chai.expect((await GroupsService.getOneForReq('g1', null, { ..._ctx })).status).to.equal(503);
-    stubGetAll.callsFake(async () => ({ status: 200, value: [] }));
-    const resOther = await GroupsService.getOneForReq('g1', null, { ..._ctx });
-    chai.expect(resOther.status).to.equal(404);
-    chai.expect(resOther.error.message).to.equal('Not found');
 
     // case: what it sees can not be read
-    sinon.stub(RolesPermissions, 'restrict').resolves({ status: 500, error: { message: 'Database failure' } });
+    stubGetOne.callsFake(async () => ({ status: 200, value: getObj() }));
+    sinon.stub(RolesPermissions, 'isAllowed').resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await GroupsService.getOneForReq('g1', null, { ..._ctx })).status).to.equal(500);
   }).timeout(10000);
 

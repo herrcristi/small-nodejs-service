@@ -453,31 +453,34 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getOneForReq: async (objID, projection, _ctx) => {
-    const filter = { filter: { id: objID }, projection, limit: 1 };
-    const rRestrict = await RolesPermissions.restrict(filter, GroupsConstants.ServiceName, _ctx);
-    if (rRestrict.error) {
-      return rRestrict;
-    }
-
-    // not restricted (an admin, a call of another service)
-    if (!rRestrict.value) {
+    // not restricted (an admin, a call of another service): only the fields of the answer
+    if (!RolesPermissions.isRestricted(_ctx)) {
       return await Public.getOne(objID, projection, _ctx);
     }
 
-    const r = await Public.getAll(filter, _ctx);
-    if (r.error) {
+    // the group with all its fields (from the cache when it has it): the rules need fields that the answer may not have
+    const r = await Public.getOne(objID, {} /*all the fields*/, _ctx);
+    if (r.error && r.status !== 404) {
       return r;
     }
-    if (!r.value.length) {
+
+    // only one that is allowed for the caller; another one is answered as one that does not exist
+    const rIsAllowed = await RolesPermissions.isAllowed(r.value, GroupsConstants.ServiceName, _ctx);
+    if (rIsAllowed.error) {
+      return rIsAllowed;
+    }
+    if (!rIsAllowed.value) {
       const msg = 'Not found';
       return { status: 404, error: { message: msg, error: new Error(msg) } };
     }
 
-    const rAllowed = await RolesPermissions.filterAllowedValues(r.value, GroupsConstants.ServiceName, _ctx);
+    // the fields of the answer, without the values that the caller does not see in them
+    const value = CommonUtils.applyProjection(r.value, projection);
+    const rAllowed = await RolesPermissions.filterAllowedValues([value], GroupsConstants.ServiceName, _ctx);
     if (rAllowed.error) {
       return rAllowed;
     }
-    return { status: 200, value: r.value[0] };
+    return { status: 200, value };
   },
 
   /**

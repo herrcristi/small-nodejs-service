@@ -116,7 +116,7 @@ Each process has its own cache (`src/services/cache/`), only for the services th
 
 A route that is not listed for the user's role in the selected school is refused.
 
-What a route shows is decided after it, in `src/services/roles.permissions.js`: one object for each list (students, professors, groups, schedules) with the filter of what the roles of the caller see (added to the read itself), the fields that a search or a sort can not use, and what is removed from the answer (the emails of the others for a student, the other students by the setting of the school). An admin and a call of another service are not restricted. The rules are in [the detailed README](../README.details.md#memberships-and-roles).
+What a route shows is decided after it, in `src/services/roles.permissions.js`: one object for each list (students, professors, groups, schedules) with the filter of what the roles of the caller see (added to the read of a list, checked in memory on one object read by its id), the fields that a search or a sort can not use, and what is removed from the answer (the emails of the others for a student, the other students by the setting of the school). An admin and a call of another service are not restricted. The rules are in [the detailed README](../README.details.md#memberships-and-roles).
 
 ## Writes: the usual sequence
 
