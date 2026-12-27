@@ -4,7 +4,7 @@
 # container files (docker compose -f tools/dockers/docker-compose.clusters.yaml build). Each one tries its setup again
 # while the others start, in any order.
 # The Services have no address of their own (clusterIP: None): the name of a process gives the addresses of its pods, so
-# with more replicas the gateway and the other processes choose the pod themselves: the requests of a user always go to
+# with more replicas the gateway and the other processes choose the pod themselves: the requests of a session go to
 # the same one (src/core/utils/affinity.utils.js). A Service that had an address is deleted before this one is applied
 # (kubectl -n small delete service <name>): it can not be changed.
 

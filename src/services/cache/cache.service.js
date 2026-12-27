@@ -16,8 +16,8 @@
  * - a process with several pods: a change made by another pod is seen when the change stream brings it, a little later;
  *   meanwhile the older object may be given, as a secondary may give it. What decides a write is read on the primary,
  *   never here
- * - without the change stream (it is lost, or the database is not a replica set) nothing is cached: the objects are read
- *   in the database
+ * - without the change stream (it is disconnected, or the database is not a replica set) nothing is cached: the whole
+ *   cache is emptied, and the objects are read in the database
  *
  * the examples are about jane, a user: her record is in the collection users with the id 'jane'
  */

@@ -27,7 +27,7 @@
   "license": "ISC",
   "dependencies": {
     "api-query-params": "6.1.0",
-    "axios": "1.22.0",
+    "axios": "1.23.0",
     "body-parser": "2.4.0",
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",

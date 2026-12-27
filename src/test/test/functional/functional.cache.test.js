@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
+const DbChangeStreamUtils = require('../../../core/utils/db-change-stream.utils.js');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
 const CacheService = require('../../../services/cache/cache.service.js');
@@ -175,6 +176,27 @@ describe('Cache Functional', function () {
       const resSession = await UsersAuthSessionsService.check(tokenData, _ctx);
       chai.expect(resSession.status, `after ${time} ms`).to.equal(401);
     }
+  }).timeout(20000);
+
+  /**
+   * a change stream that is disconnected (its cursor is ended on the server): the application is told, so the cache is
+   * emptied; the driver opens such a stream again by itself when it can, and would tell nobody
+   */
+  it('should know that the change stream is lost', async () => {
+    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
+    const calls = [];
+    const handlers = { onOpen: () => calls.push('open'), onChange: () => {}, onLost: () => calls.push('lost') };
+    const spyOpen = sinon.spy(db, 'aggregate');
+    const follower = DbChangeStreamUtils.follow(db, [], handlers, { maxTimeMS: 5000 });
+    await waitUntil(() => calls.length === 1, 'the open stream');
+
+    // call
+    await db.command({ killCursors: '$cmd.aggregate', cursors: [spyOpen.firstCall.returnValue.id] });
+    await waitUntil(() => calls.length === 3, 'the stream opened again');
+    await follower.close();
+
+    // check
+    chai.expect(calls).to.deep.equal(['open', 'lost', 'open']);
   }).timeout(20000);
 
   /**

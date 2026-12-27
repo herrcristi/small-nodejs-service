@@ -2,9 +2,10 @@
  * Database change stream utils: follow the changes of a database (the change streams of MongoDB, only on a replica set)
  *
  * a stream that is lost is opened again after a pause; the changes made meanwhile are not known, so the application is
- * told when it is open (from then on it is given every change) and when it is lost
+ * told when it is open (from then on it is given every change) and when it is lost: any disconnection, also a database
+ * that does not answer anymore
  */
-const { MongoRuntimeError, Timestamp } = require('mongodb');
+const { Timestamp } = require('mongodb');
 
 const CommonUtils = require('./common.utils.js');
 
@@ -12,6 +13,10 @@ const Constants = {
   // a stream is opened this much in the past, in seconds: a secondary may still answer an object as it was before the
   // opening, and the change that made it older is then given too
   PastTime: 60,
+
+  // an open stream has an answer every second (the changes, or that there is none); without one for this long, in
+  // seconds, it is lost: the network or the server stopped without closing the connection
+  AnswerTime: 5,
 
   // the pause before a lost stream is opened again (in ms): it doubles after each failure, up to MaxDelay
   Retry: {
@@ -39,18 +44,58 @@ const Private = {
   },
 
   /**
+   * open the stream: a cursor of the stage $changeStream
+   * not db.watch: after a disconnection the driver opens such a stream again by itself and tells nobody, so the
+   * application would not know that the changes are missing meanwhile
+   */
+  openStream: async (follower) => {
+    const { db, pipeline, options } = follower;
+    const stage = {};
+    if (follower.isFromPast) {
+      stage.startAtOperationTime = await Private.getPastTime(db, options);
+    }
+    follower.stream = db.aggregate([{ $changeStream: stage }, ...pipeline]);
+  },
+
+  /**
+   * the next change of the stream, or null (no change for a second); an error when the stream is lost: disconnected,
+   * without an answer for AnswerTime, or ended by the server
+   */
+  getNextChange: async (stream) => {
+    // the seconds are counted one by one: when this process was busy (hashing passwords), an answer that waits is not
+    // taken for a missing one
+    let timer = null;
+    const noAnswer = new Promise((resolve, reject) => {
+      let seconds = 0;
+      timer = setInterval(() => {
+        seconds += 1;
+        if (seconds >= Constants.AnswerTime) {
+          reject(new Error(`No answer from the database for ${seconds} s`));
+        }
+      }, 1000);
+      timer.unref();
+    });
+
+    try {
+      const change = await Promise.race([stream.tryNext(), noAnswer]);
+      if (!change && stream.closed) {
+        throw Object.assign(new Error('The database ended the stream'), { isEndedByServer: true });
+      }
+      return change;
+    } finally {
+      clearInterval(timer);
+    }
+  },
+
+  /**
    * open the stream and give its changes one after the other; it ends only with an error (the stream was lost or closed)
    */
   readChanges: async (follower) => {
-    const { db, pipeline, handlers, options } = follower;
+    const { handlers } = follower;
 
     // open it: its first read (null: no change yet)
-    const streamOptions = {};
-    if (follower.isFromPast) {
-      streamOptions.startAtOperationTime = await Private.getPastTime(db, options);
-    }
-    follower.stream = db.watch(pipeline, streamOptions);
-    let change = await follower.stream.tryNext();
+    await Private.openStream(follower);
+    let change = await Private.getNextChange(follower.stream);
     console.log('\nDB change stream: open');
     follower.failures = 0;
     handlers.onOpen();
@@ -60,7 +105,7 @@ const Private = {
       if (change) {
         handlers.onChange(change);
       }
-      change = await follower.stream.next();
+      change = await Private.getNextChange(follower.stream);
     }
   },
 
@@ -71,8 +116,7 @@ const Private = {
    */
   isReopenedFromPast: (e) => {
     const isHistoryLost = e?.code === Constants.HistoryLostCode;
-    const isEndedByServer = e instanceof MongoRuntimeError;
-    return !isHistoryLost && !isEndedByServer;
+    return !isHistoryLost && !e?.isEndedByServer;
   },
 
   /**
@@ -103,9 +147,10 @@ const Private = {
         follower.isFromPast = Private.isReopenedFromPast(e);
       }
 
-      // lost: the application is told before anything else, then it is opened again
+      // lost: the application is told before anything else, then it is opened again (its close is not waited for: a
+      // database that does not answer would not answer it either)
       follower.handlers.onLost();
-      await Private.closeStream(follower);
+      Private.closeStream(follower);
       await Private.pause(follower);
     }
   },
@@ -114,12 +159,13 @@ const Private = {
    * close the current stream (a stream that failed may be closed already)
    */
   closeStream: async (follower) => {
+    const { stream } = follower;
+    follower.stream = null;
     try {
-      await follower.stream?.close();
+      await stream?.close();
     } catch (e) {
       console.log(`\nDB change stream: failed to close. Error: ${CommonUtils.getLogError(e)}`);
     }
-    follower.stream = null;
   },
 };
 
@@ -133,7 +179,7 @@ const Public = {
    *   onOpen(): every change is given from now on, and the ones of the last minute (PastTime)
    *   onChange(change): a change { operationType, ns: { coll }, documentKey: { _id }, updateDescription?:
    *     { updatedFields } }; an updated object is not in it, only its fields that changed
-   *   onLost(): the changes are not known anymore, until the next onOpen
+   *   onLost(): disconnected, the changes are not known anymore, until the next onOpen
    * }
    * options: { maxTimeMS } the time limit of a database call
    * returns { close }: close() ends it
