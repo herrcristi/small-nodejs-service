@@ -64,6 +64,17 @@ const Public = {
     TouchInterval: 5 * 60, // seconds: the last use is saved at most this often (a write), so the idle time is this precise
     MaxPerUser: 10, // open sessions of a user: a new login ends the oldest ones
   },
+
+  // the limits of the hashes of the passwords in a process (each password takes about 60 ms of the processor)
+  PasswordHashLimits: {
+    // passwords hashed at the same time, the next ones wait: node has 4 threads for this work, and they also find the
+    // address of a host, so one stays free
+    MaxRunning: 3,
+
+    // seconds: a login that waited longer is not checked (503, try again later); less than the time limit of a call
+    // between two services (30 seconds), so the caller has the answer
+    MaxWait: 20,
+  },
 };
 
 module.exports = { ...Public };

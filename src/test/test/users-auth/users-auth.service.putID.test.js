@@ -329,4 +329,38 @@ describe('Users Auth Service', function () {
       error: { message: 'Test error message', error: new Error('Test error') },
     });
   }).timeout(10000);
+
+  /**
+   * the email is changed only while the password that was given is the one of the account; a new email that is already
+   * used keeps its own reason
+   */
+  it('should putID fail when the password was changed meanwhile, or the new email is used', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersAuth)[0];
+    const putReq = { username: 'new.email@testdomain.test', password: testUser._test_data.origPassword };
+    const isUsed = '"id" is already used';
+    _ctx.userID = testUser.userID;
+    _ctx.username = testUser.id;
+
+    // the account after the refused write: another password (another salt), or the same one
+    const cases = [
+      { salt: 'another salt', message: 'The current password is not correct' },
+      { salt: testUser.salt, message: isUsed },
+    ];
+    for (const { salt, message } of cases) {
+      const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
+      stubGetOne.onFirstCall().returns({ status: 200, value: { ...testUser } });
+      stubGetOne.onSecondCall().returns({ status: 200, value: { id: testUser.id, salt } });
+      const stubPut = sinon.stub(DbOpsUtils, 'put').returns({ status: 409, error: { message: isUsed } });
+
+      // call
+      const res = await UsersAuthService.putID(putReq, _ctx);
+
+      // check
+      chai.expect(stubPut.firstCall.args[5]).to.deep.equal({ filter: { salt: testUser.salt } });
+      chai.expect(res.status).to.equal(409);
+      chai.expect(res.error.message).to.equal(message);
+      stubGetOne.restore();
+      stubPut.restore();
+    }
+  }).timeout(10000);
 });

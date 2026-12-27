@@ -36,14 +36,16 @@ describe('Rate limiter middleware', function () {
   after(async function () {});
 
   /**
-   * a small app with the login and reset password limits; the password 'right' logs in, any other fails
+   * a small app with the login and reset password limits; the password 'right' logs in, 'busy' is answered 503 (too many
+   * logins now), any other fails
    */
   const getApp = () => {
     const app = express();
     app.set('trust proxy', WebServerUtils.getTrustProxy('1'));
     app.use(express.json());
     const login = [rateLimit(RateLimiterMiddleware.loginLimiter), rateLimit(RateLimiterMiddleware.loginAccountLimiter)];
-    app.post('/login', ...login, (req, res) => res.status(req.body.password === 'right' ? 200 : 401).end());
+    const statuses = { right: 200, busy: 503 };
+    app.post('/login', ...login, (req, res) => res.status(statuses[req.body.password] || 401).end());
     app.post('/reset', rateLimit(RateLimiterMiddleware.resetPasswordLimiter), (req, res) => res.status(200).end());
     return app;
   };
@@ -92,6 +94,24 @@ describe('Rate limiter middleware', function () {
     // other accounts from the same address, and the same account from another address, still log in
     chai.expect((await login(app, 'other@testdomain.test', 'right', '203.0.113.1')).status).to.equal(200);
     chai.expect((await login(app, 'user@testdomain.test', 'right', '203.0.113.2')).status).to.equal(200);
+  });
+
+  /**
+   * a login that the server could not check is not a failed one: who tries again as asked is not blocked
+   */
+  it('should not count the logins answered with a server error', async () => {
+    const app = getApp();
+
+    // more than the limit of both (2 from one address, 3 from all)
+    for (let i = 0; i < 4; i++) {
+      chai.expect((await login(app, 'user@testdomain.test', 'busy', '203.0.113.5')).status).to.equal(503);
+    }
+    chai.expect((await login(app, 'user@testdomain.test', 'right', '203.0.113.5')).status).to.equal(200);
+
+    // the wrong passwords are still counted
+    chai.expect((await login(app, 'user@testdomain.test', 'wrong', '203.0.113.5')).status).to.equal(401);
+    chai.expect((await login(app, 'user@testdomain.test', 'wrong', '203.0.113.5')).status).to.equal(401);
+    chai.expect((await login(app, 'user@testdomain.test', 'wrong', '203.0.113.5')).status).to.equal(429);
   });
 
   /**

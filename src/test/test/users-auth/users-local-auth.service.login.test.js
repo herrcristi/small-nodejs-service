@@ -65,7 +65,8 @@ describe('Users Local Auth Service login', function () {
   it('should accept the right password', async () => {
     // the stored hash of the right password, as post computes it; no write is expected
     const salt = 'salt1';
-    const stored = CommonUtils.getHash(CommonUtils.getHash(objInfo.password, salt), process.env.SMALL_API_SALT);
+    const userHash = await CommonUtils.getHash(objInfo.password, salt);
+    const stored = await CommonUtils.getHash(userHash, process.env.SMALL_API_SALT);
     sinon.stub(DbOpsUtils, 'getOne').returns({ status: 200, value: { id: objInfo.username, salt, password: stored } });
     const stubPut = sinon.stub(DbOpsUtils, 'put');
 
@@ -77,5 +78,90 @@ describe('Users Local Auth Service login', function () {
     chai.expect(res.value.id).to.equal(objInfo.username);
     chai.expect(res.value).to.not.have.any.keys('password', 'salt');
     chai.expect(stubPut.callCount).to.equal(0);
+  });
+
+  /**
+   * many logins at once: only some passwords are hashed at the same time, the next ones wait, and all are answered
+   */
+  it('should hash only some passwords at the same time', async () => {
+    const { MaxRunning } = UsersAuthConstants.PasswordHashLimits;
+
+    // stub: count the hashes that run at the same time
+    sinon.stub(DbOpsUtils, 'getOne').returns({ status: 404, error: { message: 'Not found' } });
+    let running = 0;
+    let maxRunning = 0;
+    const stubHash = sinon.stub(CommonUtils, 'getHash').callsFake(async () => {
+      running += 1;
+      maxRunning = Math.max(maxRunning, running);
+      await CommonUtils.sleep(1);
+      running -= 1;
+      return 'hash';
+    });
+
+    // call
+    const logins = Array.from({ length: 10 }, () => UsersLocalAuthService.login({ ...config }, objInfo, _ctx));
+    const res = await Promise.all(logins);
+
+    // check: two hashes for each login
+    chai.expect(res.map((r) => r.status)).to.deep.equal(new Array(10).fill(404));
+    chai.expect(stubHash.callCount).to.equal(20);
+    chai.expect(maxRunning).to.equal(MaxRunning);
+  });
+
+  /**
+   * the account is read when the turn of the login comes: an old password does not log in when it was changed while the
+   * login waited
+   */
+  it('should check the password that the account has when the turn of the login comes', async () => {
+    const { MaxRunning } = UsersAuthConstants.PasswordHashLimits;
+
+    // stub: the stored hash is the one of the password, until it is changed
+    sinon.stub(CommonUtils, 'getHash').callsFake(async (string) => {
+      await CommonUtils.sleep(5);
+      return `hash ${string}`;
+    });
+    let password = `hash hash ${objInfo.password}`;
+    sinon.stub(DbOpsUtils, 'getOne').callsFake(async () => {
+      return { status: 200, value: { id: objInfo.username, salt: 'salt1', password } };
+    });
+
+    // call: the first logins run, the last one waits; the password is changed meanwhile
+    const logins = Array.from({ length: MaxRunning + 1 }, () =>
+      UsersLocalAuthService.login({ ...config }, objInfo, _ctx)
+    );
+    await CommonUtils.sleep(1);
+    password = 'hash hash NewPassword1!';
+    const res = await Promise.all(logins);
+
+    // check
+    chai.expect(res.map((r) => r.status)).to.deep.equal([...new Array(MaxRunning).fill(200), 401]);
+  });
+
+  /**
+   * a login that waited too long is not checked (503); a new password is always hashed: its emailed link is used already
+   */
+  it('should not check a login that waited too long, but hash a new password', async () => {
+    const { MaxWait } = UsersAuthConstants.PasswordHashLimits;
+
+    // stub: every turn comes too late
+    sinon.stub(CommonUtils, 'getDuration').returns(MaxWait * 1000 + 1);
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
+    const stubPut = sinon.stub(DbOpsUtils, 'put').returns({ status: 200, value: { id: objInfo.username } });
+    const spyHash = sinon.spy(CommonUtils, 'getHash');
+
+    // call: the login, the same for an account that exists or not (it is not read)
+    const rLogin = await UsersLocalAuthService.login({ ...config }, objInfo, _ctx);
+    chai.expect(rLogin.status).to.equal(503);
+    chai.expect(stubGetOne.callCount).to.equal(0);
+    chai.expect(spyHash.callCount).to.equal(0);
+
+    // call: the new password of an emailed link
+    const newPassword = { password: 'NewPassword1!' };
+    const rPut = await UsersLocalAuthService.putResetPassword({ ...config }, objInfo.username, newPassword, _ctx);
+    chai.expect(rPut.status).to.equal(200);
+    chai.expect(spyHash.callCount).to.equal(2);
+    const put = stubPut.args[0][2];
+    chai.expect(put).to.have.all.keys('salt', 'password');
+    chai.expect(put.password).to.match(/^[0-9a-f]{128}$/);
   });
 });

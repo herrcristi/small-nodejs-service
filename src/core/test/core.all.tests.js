@@ -9,6 +9,7 @@ require('./jwt.utils/jwt.utils.all.tests.js');
 
 require('./affinity.utils/affinity.utils.all.tests.js');
 require('./cache.utils/cache.utils.all.tests.js');
+require('./queue.utils/queue.utils.all.tests.js');
 
 require('./rest-api.utils/rest-api.utils.all.tests.js');
 require('./rest-messages.utils/rest-messages.utils.all.tests.js');

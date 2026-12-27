@@ -120,7 +120,7 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubBase.callCount).to.equal(1);
+    chai.expect(stubBase.callCount).to.equal(2); // the password, and that it is still the same after the session is created
     chai.expect(stubUsersGet.callCount).to.equal(1);
     chai.expect(stubUsersActive.callCount).to.equal(0);
     chai.expect(stubSchoolsActive.callCount).to.equal(0);
@@ -252,7 +252,7 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    chai.expect(stubBase.callCount).to.equal(1);
+    chai.expect(stubBase.callCount).to.equal(2); // the password, and that it is still the same after the session is created
     chai.expect(stubUsersGet.callCount).to.equal(1);
     chai.expect(stubUsersActive.callCount).to.equal(1);
     chai.expect(stubSchoolsActive.callCount).to.equal(2);
@@ -740,7 +740,7 @@ describe('Users Auth Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check: logged in, every pending school was tried and stays pending
-    chai.expect(stubBase.callCount).to.equal(1);
+    chai.expect(stubBase.callCount).to.equal(2); // the password, and that it is still the same after the session is created
     chai.expect(stubUsersGet.callCount).to.equal(1);
     chai.expect(stubSchoolsActive.callCount).to.equal(testInfoUser.schools.length);
     chai.expect(res.status).to.equal(200);
@@ -808,5 +808,49 @@ describe('Users Auth Service', function () {
         error: new Error('Failed to get token'),
       },
     });
+  }).timeout(10000);
+
+  /**
+   * the password is changed while the login runs: the change may have ended the sessions before the one of this login was
+   * created, so the login is refused and its session ended
+   */
+  it('should login fail when the password was changed while the login runs', async () => {
+    const testAuthUser = _.cloneDeep(TestConstants.UsersAuth)[0];
+    const testInfoUser = _.cloneDeep(TestConstants.Users)[0];
+    const { origPassword } = testAuthUser._test_data;
+    const login = { username: testAuthUser.id, password: origPassword };
+
+    // stub: the account; after the password was checked it has another one (each new password has a new salt)
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
+    const stubEnd = sinon.stub(UsersAuthSessionsService, 'end').resolves({ status: 200, value: {} });
+    sinon.stub(UsersRest, 'getOneByEmail').resolves({ status: 200, value: testInfoUser });
+    sinon.stub(UsersRest, 'activate').resolves({ status: 200, value: { status: 'active' } });
+    sinon.stub(SchoolsRest, 'activate').resolves({ status: 200, value: {} });
+    const stubEvents = sinon.stub(EventsRest, 'raiseEventForObject').resolves({ status: 200, value: {} });
+    stubGetOne.onFirstCall().resolves({ status: 200, value: { ...testAuthUser } });
+    stubGetOne.onSecondCall().resolves({ status: 200, value: { id: testAuthUser.id, salt: 'another salt' } });
+
+    // call
+    const res = await UsersAuthService.login(login, { ..._ctx });
+
+    // check: refused as a wrong password, without a token; its session is ended, no event
+    chai.expect(res.status).to.equal(401);
+    chai.expect(res.error.message).to.equal('Invalid username/password');
+    chai.expect(res.token).to.equal(undefined);
+    chai.expect(stubEnd.callCount).to.equal(1);
+    chai.expect(stubEnd.firstCall.args[0]).to.equal(session.id);
+    chai.expect(stubEvents.callCount).to.equal(0);
+
+    // check: read on the primary, only the salt
+    chai.expect(stubGetOne.secondCall.args[2]).to.deep.equal({ _id: 0, id: 1, salt: 1 });
+    chai.expect(stubGetOne.secondCall.args[4]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
+
+    // case: the account can not be read: the error, no token
+    stubGetOne.onThirdCall().resolves({ status: 200, value: { ...testAuthUser } });
+    stubGetOne.onCall(3).resolves({ status: 503, error: { message: 'Database busy' } });
+    const resFailed = await UsersAuthService.login(login, { ..._ctx });
+    chai.expect(resFailed.status).to.equal(503);
+    chai.expect(resFailed.token).to.equal(undefined);
+    chai.expect(stubEnd.callCount).to.equal(2);
   }).timeout(10000);
 });
