@@ -5,6 +5,7 @@ const _ = require('lodash');
 
 const TestConstants = require('./test-constants.js');
 
+const CacheConfig = require('../services/cache/cache.config.js');
 const EventsDatabase = require('../services/events/events.database.js');
 const SchoolsDatabase = require('../services/schools/schools.database.js');
 const UsersDatabase = require('../services/users/users.database.js');
@@ -16,7 +17,24 @@ const LocationsDatabase = require('../services/locations/locations.database.js')
 const GroupsDatabase = require('../services/groups/groups.database.js');
 const SchedulesDatabase = require('../services/schedules/schedules.database.js');
 
+const Private = {
+  // the cache was opened for the functional tests
+  IsCacheOpened: false,
+};
+
 const Public = {
+  /**
+   * open the cache for the functional tests, once: it follows the changes of the database, as when the service runs (it
+   * is closed in the unit tests, see hooks.js); with a database that is not a replica set it stays closed
+   */
+  openCache: async () => {
+    if (Private.IsCacheOpened) {
+      return;
+    }
+    Private.IsCacheOpened = true;
+    await CacheConfig.init();
+  },
+
   /**
    * init database
    */

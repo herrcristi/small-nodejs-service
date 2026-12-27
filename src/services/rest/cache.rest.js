@@ -57,7 +57,7 @@ const Private = {
    * the objects with these ids that the cache has
    * returns { isOpen, objects }; isOpen: false when the cache can not be used now
    */
-  getKept: async (serviceName, ids, projection, _ctx) => {
+  getFromCache: async (serviceName, ids, projection, _ctx) => {
     const objInfo = { ids, projection };
     const config = {
       method: 'POST',
@@ -73,7 +73,7 @@ const Private = {
    * give the cache the objects read in the database (with all their fields); a failure is logged: they are read again in
    * the database the next time
    */
-  keep: async (serviceName, objects, _ctx) => {
+  putInCache: async (serviceName, objects, _ctx) => {
     for (const chunk of CommonUtils.getChunks(objects, CacheConstants.ChunkSize)) {
       const objInfo = { objects: chunk };
       const config = {
@@ -111,7 +111,7 @@ const Public = {
     }
 
     const time = CommonUtils.getStartTime();
-    const { isOpen, objects } = await Private.getKept(config.serviceName, [objID], projection, _ctx);
+    const { isOpen, objects } = await Private.getFromCache(config.serviceName, [objID], projection, _ctx);
     if (!isOpen) {
       return await DbOpsUtils.getOne(config, objID, projection, _ctx, options);
     }
@@ -119,13 +119,13 @@ const Public = {
       return { status: 200, value: objects[0], time: CommonUtils.getDuration(time) };
     }
 
-    // not kept: read with all its fields, for the next reads (each one with its own projection)
+    // not cached: read with all its fields, for the next reads (each one with its own projection)
     const r = await DbOpsUtils.getOne(config, objID, {} /*all the fields*/, _ctx, options);
     if (r.error) {
       return r;
     }
-    await Private.keep(config.serviceName, [r.value], _ctx);
-    const value = CommonUtils.getObjAsRead(r.value, projection);
+    await Private.putInCache(config.serviceName, [r.value], _ctx);
+    const value = CommonUtils.applyProjection(r.value, projection);
     return { ...r, value };
   },
 
@@ -143,12 +143,12 @@ const Public = {
     // the ids are needed to know the ones that are missing
     // example: ids jane, john; projection { name: 1 } -> the cache answers [{ id: 'jane', name: 'Jane' }]
     const time = CommonUtils.getStartTime();
-    const { isOpen, objects } = await Private.getKept(config.serviceName, ids, {} /*all the fields*/, _ctx);
+    const { isOpen, objects } = await Private.getFromCache(config.serviceName, ids, {} /*all the fields*/, _ctx);
     if (!isOpen) {
       return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
     }
-    const keptIDs = new Set(objects.map((obj) => obj.id));
-    const missingIDs = ids.filter((id) => !keptIDs.has(id));
+    const cachedIDs = new Set(objects.map((obj) => obj.id));
+    const missingIDs = ids.filter((id) => !cachedIDs.has(id));
 
     // the others: read with all their fields, for the next reads
     let readObjects = [];
@@ -158,10 +158,10 @@ const Public = {
         return r;
       }
       readObjects = r.value;
-      await Private.keep(config.serviceName, readObjects, _ctx);
+      await Private.putInCache(config.serviceName, readObjects, _ctx);
     }
 
-    const value = [...objects, ...readObjects].map((obj) => CommonUtils.getObjAsRead(obj, projection));
+    const value = [...objects, ...readObjects].map((obj) => CommonUtils.applyProjection(obj, projection));
     return { status: 200, value, time: CommonUtils.getDuration(time) };
   },
 

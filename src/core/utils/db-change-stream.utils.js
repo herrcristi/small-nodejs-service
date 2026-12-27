@@ -1,5 +1,5 @@
 /**
- * Change stream utils: follow the changes of a database (the change streams of MongoDB, only on a replica set)
+ * Database change stream utils: follow the changes of a database (the change streams of MongoDB, only on a replica set)
  *
  * a stream that is lost is opened again after a pause; the changes made meanwhile are not known, so the application is
  * told when it is open (from then on it is given every change) and when it is lost
@@ -51,7 +51,7 @@ const Private = {
     }
     follower.stream = db.watch(pipeline, streamOptions);
     let change = await follower.stream.tryNext();
-    console.log('\nChange stream: open');
+    console.log('\nDB change stream: open');
     follower.failures = 0;
     handlers.onOpen();
 
@@ -81,7 +81,7 @@ const Private = {
   pause: async (follower) => {
     const delay = Math.min(Constants.Retry.MaxDelay, Constants.Retry.Delay * 2 ** follower.failures);
     follower.failures += 1;
-    console.log(`\nChange stream: opened again in ${delay} ms`);
+    console.log(`\nDB change stream: opened again in ${delay} ms`);
     await new Promise((resolve) => {
       const timer = setTimeout(resolve, delay);
       timer.unref();
@@ -99,7 +99,7 @@ const Private = {
         if (follower.isClosed) {
           return;
         }
-        console.log(`\nChange stream: lost. Error: ${CommonUtils.getLogError(e)}`);
+        console.log(`\nDB change stream: lost. Error: ${CommonUtils.getLogError(e)}`);
         follower.isFromPast = Private.isReopenedFromPast(e);
       }
 
@@ -117,7 +117,7 @@ const Private = {
     try {
       await follower.stream?.close();
     } catch (e) {
-      console.log(`\nChange stream: failed to close. Error: ${CommonUtils.getLogError(e)}`);
+      console.log(`\nDB change stream: failed to close. Error: ${CommonUtils.getLogError(e)}`);
     }
     follower.stream = null;
   },

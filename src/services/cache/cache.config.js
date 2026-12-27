@@ -26,7 +26,7 @@ const Public = {
   },
 
   /**
-   * the services notified of its changes: none (the services whose objects are kept notify it, each in its own config)
+   * the services notified of its changes: none (the services whose objects are cached notify it, each in its own config)
    */
   initNotifications: async () => {},
 

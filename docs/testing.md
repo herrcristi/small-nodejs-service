@@ -69,7 +69,7 @@ src/
 ```
 
 - `tests.js` requires each service's `*.all.tests.js`, and each of those requires its test files. A new test file must be registered in the `*.all.tests.js` of its folder, or it will not run.
-- `hooks.js` is loaded before every test file. Unless the functional tests are on, it replaces the database connection and the mail transport with stubs before the service starts, so no test needs a database or a mail server; then it waits for the start. With the functional tests on, it empties their test database at the start.
+- `hooks.js` is loaded before every test file. Unless the functional tests are on, it replaces the database connection and the mail transport with stubs before the service starts, so no test needs a database or a mail server; then it waits for the start. With the functional tests on, it empties their test database at the start. The cache stays closed in the unit tests, also when both run together; the functional tests open it (`TestsUtils.openCache`).
 - Fixtures are in `test-constants.js`. Clone them (`_.cloneDeep`) before changing them.
 
 ## Writing a test

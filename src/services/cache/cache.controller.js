@@ -12,7 +12,7 @@ const CacheService = require('./cache.service.js');
  */
 const Public = {
   /**
-   * get the objects with these ids that are kept
+   * get the cached objects with these ids
    */
   getAllByIDs: async (req, res, next) => {
     let _ctx = req._ctx;
@@ -44,7 +44,7 @@ const Public = {
   },
 
   /**
-   * put: keep the objects read by a service
+   * put: cache the objects read by a service
    */
   put: async (req, res, next) => {
     let _ctx = req._ctx;

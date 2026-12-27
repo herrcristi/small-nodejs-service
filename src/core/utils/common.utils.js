@@ -299,7 +299,7 @@ const Public = {
   },
 
   /**
-   * the object as a read of the database with this projection answers it, for an object that is already in memory; unlike
+   * apply a projection to an object in memory, with the same result as a read of the database with this projection; unlike
    * getProjectedObj, a projection without a field to keep gives the whole object, without the fields it leaves out
    * example: { id: 'p1', name: 'Jane', user: { id: 'u1', email: 'e' } }
    *   { _id: 0, id: 1 } -> { id: 'p1' }
@@ -307,7 +307,7 @@ const Public = {
    *   {} or null -> the whole object
    * the object may be changed (the fields left out are removed from it): the caller gives its own one
    */
-  getObjAsRead: (obj, projection) => {
+  applyProjection: (obj, projection) => {
     const fields = Object.keys(projection || {});
     const hasFieldToKeep = fields.some((field) => projection[field]);
     if (hasFieldToKeep) {

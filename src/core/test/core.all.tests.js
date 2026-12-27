@@ -22,7 +22,7 @@ require('./translations.utils/translations.utils.all.tests.js');
 
 require('./db-ops.utils/db-ops.utils.all.tests.js');
 require('./database-manager.utils/database-manager.utils.all.tests.js');
-require('./change-stream.utils/change-stream.utils.all.tests.js');
+require('./db-change-stream.utils/db-change-stream.utils.all.tests.js');
 
 require('./emails.utils/emails.utils.all.test.js');
 require('./web-server.utils/web-server.utils.all.tests.js');

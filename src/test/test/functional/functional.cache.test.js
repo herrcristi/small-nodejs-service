@@ -36,7 +36,7 @@ describe('Cache Functional', function () {
   /**
    * what the cache has of a class (undefined: nothing)
    */
-  const getKept = async (id) => {
+  const getFromCache = async (id) => {
     const r = await CacheService.getAllByIDs('classes', { ids: [id] }, _ctx);
     return r.value.objects[0];
   };
@@ -55,16 +55,17 @@ describe('Cache Functional', function () {
   };
 
   /**
-   * a class created by the api, kept by the cache
+   * a class created by the api, which is then in the cache
    */
   const createClass = async (name) => {
     const res = await send('post', '', { name, status: 'active', credits: 5, required: 'required' });
     chai.expect(res.status).to.equal(201);
-    await waitUntil(async () => (await getKept(res.body.id))?.name === name, 'the created class');
+    await waitUntil(async () => (await getFromCache(res.body.id))?.name === name, 'the created class');
     return res.body.id;
   };
 
   before(async function () {
+    await TestsUtils.openCache(); // when only this file is run
     collection = await ClassesDatabase.collection(_ctx);
     const database = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
     const hello = await database.command({ hello: 1 });
@@ -97,7 +98,7 @@ describe('Cache Functional', function () {
   it('should read an object without the database', async () => {
     const id = await createClass('Physics');
     const inDatabase = await collection.findOne({ id }, { projection: { _id: 0 } });
-    chai.expect(await getKept(id)).to.deep.equal(inDatabase);
+    chai.expect(await getFromCache(id)).to.deep.equal(inDatabase);
 
     // call
     const spyRead = sinon.spy(DbOpsUtils, 'getOne');
@@ -139,13 +140,13 @@ describe('Cache Functional', function () {
 
     // call: changed in the database, with and without counting the change
     await collection.updateOne({ id }, { $set: { name: 'Physics 1' }, $inc: { modifiedCount: 1 } });
-    await waitUntil(async () => (await getKept(id))?.name === 'Physics 1', 'a counted change');
+    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 1', 'a counted change');
     await collection.updateOne({ id }, { $set: { name: 'Physics 2' } });
-    await waitUntil(async () => (await getKept(id))?.name === 'Physics 2', 'a change by hand');
+    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 2', 'a change by hand');
 
     // call: removed
     await collection.deleteOne({ id });
-    await waitUntil(async () => !(await getKept(id)), 'the removed class');
+    await waitUntil(async () => !(await getFromCache(id)), 'the removed class');
     chai.expect((await ClassesService.getOne(id, {}, _ctx)).status).to.equal(404);
     chai.expect(stubNotification.callCount).to.equal(0);
   }).timeout(20000);
@@ -160,7 +161,7 @@ describe('Cache Functional', function () {
     await collection.drop();
 
     // check
-    await waitUntil(async () => !(await getKept(id)), 'the dropped collection');
+    await waitUntil(async () => !(await getFromCache(id)), 'the dropped collection');
     chai.expect((await send('get', `/${id}`)).status).to.equal(404);
   }).timeout(20000);
 });

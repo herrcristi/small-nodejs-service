@@ -60,13 +60,13 @@ describe('Cache Service', function () {
   after(async function () {});
 
   /**
-   * an object read by a service is kept and given with the projection of each read, without the id of the database
+   * an object read by a service is cached and given with the projection of each read, without the id of the database
    */
-  it('should keep and give the objects of a service', async () => {
+  it('should cache and give the objects of a service', async () => {
     // call
     const res = await CacheService.put('students', { objects: [jane] }, _ctx);
 
-    // check: all its fields, some of them, or without some of them; john is not kept
+    // check: all its fields, some of them, or without some of them; john is not cached
     chai.expect(res).to.deep.equal({ status: 200, value: 1 });
     chai.expect(await get('students', ['jane', 'john'])).to.deep.equal([janeFields]);
     chai
@@ -117,7 +117,7 @@ describe('Cache Service', function () {
     chai.expect(res).to.deep.equal({ status: 200, value: true });
     chai.expect(await get('students', ['jane'])).to.deep.equal([]);
 
-    // case: a read that started before the change (or on a secondary that does not have it yet): not kept
+    // case: a read that started before the change (or on a secondary that does not have it yet): not cached
     chai.expect((await CacheService.put('students', { objects: [jane] }, _ctx)).value).to.equal(0);
     chai.expect(await get('students', ['jane'])).to.deep.equal([]);
 
@@ -163,7 +163,7 @@ describe('Cache Service', function () {
       stream: () => stream.onChange(changeOfJane('delete')),
     };
     for (const [name, remove] of Object.entries(cases)) {
-      // both when the object is kept and when it is not (a stream gives only the id of the database)
+      // both when the object is cached and when it is not (a stream gives only the id of the database)
       for (const objects of [[jane], []]) {
         stream.onLost();
         stream.onOpen();
@@ -196,7 +196,7 @@ describe('Cache Service', function () {
     stream.onChange(changeOfJane('update', linked));
     chai.expect(await get('students', ['jane', 'jane2'], { id: 1 })).to.deep.equal([{ id: 'jane2' }]);
 
-    // case: a read that started before: the previous id is not kept again
+    // case: a read that started before: the previous id is not cached again
     chai.expect((await CacheService.put('students', { objects: [jane] }, _ctx)).value).to.equal(0);
     chai.expect(await get('students', ['jane', 'jane2'], { id: 1 })).to.deep.equal([{ id: 'jane2' }]);
 
@@ -225,7 +225,7 @@ describe('Cache Service', function () {
   }).timeout(10000);
 
   /**
-   * without the change stream nothing is kept or given: the changes are not known
+   * without the change stream nothing is cached or given: the changes are not known
    */
   it('should be closed and empty while the change stream is lost', async () => {
     await CacheService.put('students', { objects: [jane] }, _ctx);
@@ -245,7 +245,7 @@ describe('Cache Service', function () {
   }).timeout(10000);
 
   /**
-   * the limits: each service has its own size, and an object is not given after its time to live
+   * the limits: each service has its own size, and an object that was not used for its time to live is not given
    */
   it('should limit the objects of each service', async () => {
     const clock = sinon.useFakeTimers({ toFake: ['performance'] });
@@ -269,13 +269,17 @@ describe('Cache Service', function () {
     chai.expect((await get('locations', ids, { id: 1 })).map((obj) => obj.id)).to.deep.equal(ids.slice(5));
     chai.expect(await get('classes', ids, { id: 1 })).to.have.length(10);
 
-    // check: after their time to live
+    // check: a class that is used stays after the time to live of the others, until it is not used for this long
+    clock.tick(59 * 1000);
+    chai.expect(await get('classes', ['id0'], { id: 1 })).to.deep.equal([{ id: 'id0' }]);
+    clock.tick(59 * 1000);
+    chai.expect(await get('classes', ids, { id: 1 })).to.deep.equal([{ id: 'id0' }]);
     clock.tick(60 * 1000);
     chai.expect(await get('classes', ids, { id: 1 })).to.deep.equal([]);
   }).timeout(10000);
 
   /**
-   * a wrong call is refused: a service that is not kept (the logins and the sessions, the events), wrong values
+   * a wrong call is refused: a service that is not cached (the logins and the sessions, the events), wrong values
    */
   it('should refuse a wrong call', async () => {
     for (const serviceName of ['users-auth', 'events', 'constructor']) {
@@ -287,7 +291,7 @@ describe('Cache Service', function () {
     chai.expect((await CacheService.put('students', { objects: [{ name: 'Jane' }] }, _ctx)).status).to.equal(400);
     chai.expect((await CacheService.notification({ modified: [] }, _ctx)).status).to.equal(400);
 
-    // case: a notified object without its version: what is kept can be older, it is removed
+    // case: a notified object without its version: the cached object can be older, it is removed
     await CacheService.put('students', { objects: [jane] }, _ctx);
     await CacheService.notification({ serviceName: 'students', modified: [{ id: 'jane' }] }, _ctx);
     chai.expect(await get('students', ['jane'])).to.deep.equal([]);

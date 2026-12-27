@@ -11,7 +11,7 @@ const Public = {
   ServiceName: 'cache',
   ServiceNameInternal: 'cache-internal',
 
-  // the services whose objects are kept, by the place of their objects: one collection for all the schools (users), or
+  // the services whose objects are cached, by the place of their objects: one collection for all the schools (users), or
   // one for each school (students_<school id>)
   // never here: the sessions and the passwords (users-auth), which are always read in the database, and the events,
   // which are written by every change and almost never read by their id
@@ -23,7 +23,7 @@ const Public = {
   NotificationProjection: { id: 1, createdTimestamp: 1, modifiedCount: 1, previousID: 1 },
 
   // the number of changes of an object that was removed: larger than the one of every version read before, so none of
-  // them is kept again
+  // them is cached again
   RemovedCount: Number.MAX_SAFE_INTEGER,
 
   // the removed objects known only by the id of the database (the change stream gives nothing else): how long they are

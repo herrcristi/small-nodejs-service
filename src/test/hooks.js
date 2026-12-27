@@ -19,10 +19,6 @@ if (!process.env.IS_TEST_DB) {
     return { collection: () => null };
   });
 
-  // no change stream without a database: the cache stays closed (the objects are read from the stubs of the tests)
-  const ChangeStreamUtils = require('../core/utils/change-stream.utils.js');
-  sinon.stub(ChangeStreamUtils, 'follow').returns({ close: async () => {} });
-
   const SchoolsRest = require('../services/rest/schools.rest.js');
   sinon.stub(SchoolsRest, 'getOne').resolves({
     status: 200,
@@ -33,6 +29,11 @@ if (!process.env.IS_TEST_DB) {
     },
   });
 }
+
+// the cache follows no changes at the start, so it stays closed and the objects are read from the stubs of the tests;
+// the functional tests open it when they begin (TestsUtils.openCache), after the unit tests of the same run
+const DbChangeStreamUtils = require('../core/utils/db-change-stream.utils.js');
+sinon.stub(DbChangeStreamUtils, 'follow').returns({ close: async () => {} });
 
 // the functional tests (IS_TEST_DB) start with an empty test database (TestConstants.Database.Db): nothing left by an
 // earlier run or an earlier version (data, or an index the code does not create anymore); it is dropped once, at the

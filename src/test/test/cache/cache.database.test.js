@@ -1,7 +1,7 @@
 const chai = require('chai');
 const sinon = require('sinon');
 
-const ChangeStreamUtils = require('../../../core/utils/change-stream.utils.js');
+const DbChangeStreamUtils = require('../../../core/utils/db-change-stream.utils.js');
 
 const CacheDatabase = require('../../../services/cache/cache.database.js');
 
@@ -17,10 +17,10 @@ describe('Cache Database', function () {
   after(async function () {});
 
   /**
-   * the change stream asks only the collections whose objects are kept: never the logins, the sessions, the events
+   * the change stream asks only the collections whose objects are cached: never the logins, the sessions, the events
    */
-  it('should follow only the collections of the kept objects', async () => {
-    const stubFollow = sinon.stub(ChangeStreamUtils, 'follow').returns({ close: async () => {} });
+  it('should follow only the collections of the cached objects', async () => {
+    const stubFollow = sinon.stub(DbChangeStreamUtils, 'follow').returns({ close: async () => {} });
     const handlers = {};
 
     // call

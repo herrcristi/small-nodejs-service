@@ -1,24 +1,38 @@
 /**
- * Controllers tests
+ * Functional tests, with the database
  *
  * include them in order
  */
+const TestsUtils = require('../../tests.utils.js');
 
-require('./functional.database.test.js');
+describe('Functional', function () {
+  before(async function () {
+    // the services read through the cache, as when the service runs
+    await TestsUtils.openCache();
+  });
 
-require('./functional.schools.test.js');
+  beforeEach(async function () {});
 
-require('./functional.events.test.js');
+  afterEach(async function () {});
 
-require('./functional.users.test.js');
+  after(async function () {});
 
-require('./functional.classes.test.js');
-require('./functional.locations.test.js');
-require('./functional.groups.test.js');
-require('./functional.schedules.test.js');
+  require('./functional.database.test.js');
 
-// the flows of the accounts: signup, invite, login, validate, logout, reset password, the routes of each role
-require('./functional.users-auth.test.js');
+  require('./functional.schools.test.js');
 
-// the cache with the change stream of the database
-require('./functional.cache.test.js');
+  require('./functional.events.test.js');
+
+  require('./functional.users.test.js');
+
+  require('./functional.classes.test.js');
+  require('./functional.locations.test.js');
+  require('./functional.groups.test.js');
+  require('./functional.schedules.test.js');
+
+  // the flows of the accounts: signup, invite, login, validate, logout, reset password, the routes of each role
+  require('./functional.users-auth.test.js');
+
+  // the cache with the change stream of the database
+  require('./functional.cache.test.js');
+});

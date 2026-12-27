@@ -2,13 +2,13 @@ const chai = require('chai');
 const sinon = require('sinon');
 const { MongoRuntimeError, Timestamp } = require('mongodb');
 
-const ChangeStreamUtils = require('../../utils/change-stream.utils.js');
+const DbChangeStreamUtils = require('../../utils/db-change-stream.utils.js');
 
 /**
  * the stream is a stub here (how it opens, gives its changes and is lost); the change streams of a real database are in
  * the functional tests of the cache (functional.cache.test.js)
  */
-describe('Change Stream Utils Follow', function () {
+describe('Db Change Stream Utils Follow', function () {
   const now = new Timestamp({ t: 1800000000, i: 5 });
   const pipeline = [{ $match: { operationType: 'insert' } }];
   let follower = null;
@@ -42,7 +42,7 @@ describe('Change Stream Utils Follow', function () {
 
   beforeEach(async function () {
     calls = [];
-    sinon.stub(ChangeStreamUtils.Constants.Retry, 'Delay').value(1);
+    sinon.stub(DbChangeStreamUtils.Constants.Retry, 'Delay').value(1);
   });
 
   afterEach(async function () {
@@ -61,7 +61,7 @@ describe('Change Stream Utils Follow', function () {
     const db = { command: sinon.stub().resolves({ operationTime: now }), watch: sinon.stub().returns(stream) };
 
     // call
-    follower = ChangeStreamUtils.follow(db, pipeline, handlers, { maxTimeMS: 30000 });
+    follower = DbChangeStreamUtils.follow(db, pipeline, handlers, { maxTimeMS: 30000 });
     await waitFor(3);
 
     // check
@@ -88,7 +88,7 @@ describe('Change Stream Utils Follow', function () {
     db.watch.onSecondCall().returns(getStream([{ name: 'first' }, { name: 'second' }]));
 
     // call
-    follower = ChangeStreamUtils.follow(db, pipeline, handlers, {});
+    follower = DbChangeStreamUtils.follow(db, pipeline, handlers, {});
     await waitFor(6);
 
     // check
@@ -111,7 +111,7 @@ describe('Change Stream Utils Follow', function () {
       db.watch.onSecondCall().returns(getStream([null]));
 
       // call
-      follower = ChangeStreamUtils.follow(db, pipeline, handlers, {});
+      follower = DbChangeStreamUtils.follow(db, pipeline, handlers, {});
       await waitFor(2);
 
       // check
@@ -128,7 +128,7 @@ describe('Change Stream Utils Follow', function () {
     const db = { command: sinon.stub().resolves({ ok: 1 }), watch: sinon.stub() };
 
     // call
-    follower = ChangeStreamUtils.follow(db, pipeline, handlers, {});
+    follower = DbChangeStreamUtils.follow(db, pipeline, handlers, {});
     await waitFor(2);
 
     // check

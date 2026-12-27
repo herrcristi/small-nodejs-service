@@ -13,15 +13,15 @@ describe('Cache Rest', function () {
   const art = { _id: 'database-art', id: 'art', name: 'Art', credits: 2, modifiedCount: 1 };
   let clock = null;
   let stubCall = null; // the calls to the cache
-  let kept = null; // the answer of the cache
+  let cached = null; // the answer of the cache
 
   before(async function () {});
 
   beforeEach(async function () {
     clock = sinon.useFakeTimers({ toFake: ['performance'], now: 1000 * 1000 });
-    kept = { isOpen: true, objects: [] };
+    cached = { isOpen: true, objects: [] };
     stubCall = sinon.stub(RestCommsUtils, 'call').callsFake(async (callConfig) => {
-      return { status: 200, value: callConfig.localCall.fn === 'getAllByIDs' ? kept : 1 };
+      return { status: 200, value: callConfig.localCall.fn === 'getAllByIDs' ? cached : 1 };
     });
   });
 
@@ -39,7 +39,7 @@ describe('Cache Rest', function () {
    * an object of the cache is not read in the database
    */
   it('should give an object of the cache', async () => {
-    kept.objects = [{ id: 'math', name: 'Math' }];
+    cached.objects = [{ id: 'math', name: 'Math' }];
     const stubRead = sinon.stub(DbOpsUtils, 'getOne');
 
     // call
@@ -58,9 +58,9 @@ describe('Cache Rest', function () {
   }).timeout(10000);
 
   /**
-   * an object that the cache does not have: read with all its fields, kept, and given with the projection of the read
+   * an object that the cache does not have: read with all its fields, cached, and given with the projection of the read
    */
-  it('should read and keep an object that is not in the cache', async () => {
+  it('should read and cache an object that is not in the cache', async () => {
     const stubRead = sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: { ...math }, time: 2 });
 
     // call
@@ -72,7 +72,7 @@ describe('Cache Rest', function () {
     chai.expect(stubCall.secondCall.args[0].path).to.equal('/classes');
     chai.expect(stubCall.secondCall.args[0].body.objects).to.deep.equal([math]);
 
-    // case: it does not exist: the answer of the database, nothing is kept
+    // case: it does not exist: the answer of the database, nothing is cached
     stubCall.resetHistory();
     stubRead.resolves({ status: 404, error: { message: 'Not found math' } });
     chai.expect((await CacheRest.getOne(config, 'math', {}, _ctx)).status).to.equal(404);
@@ -83,7 +83,7 @@ describe('Cache Rest', function () {
    * several objects: the ones of the cache, and only the others from the database
    */
   it('should read only the objects that are not in the cache', async () => {
-    kept.objects = [{ id: 'math', name: 'Math', credits: 5 }];
+    cached.objects = [{ id: 'math', name: 'Math', credits: 5 }];
     const stubRead = sinon.stub(DbOpsUtils, 'getAllByIDs').resolves({ status: 200, value: [{ ...art }] });
 
     // call
@@ -128,7 +128,7 @@ describe('Cache Rest', function () {
    */
   it('should read in the database without the cache', async () => {
     const stubRead = sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: { id: 'math' } });
-    kept.isOpen = false;
+    cached.isOpen = false;
 
     // case: closed
     await CacheRest.getOne(config, 'math', { id: 1 }, _ctx);

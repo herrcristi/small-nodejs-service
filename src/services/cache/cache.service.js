@@ -5,11 +5,11 @@
  * - what it has comes from a read of a service (put) and from the change stream of the database, which gives every
  *   changed object, whoever changed it: a request, another pod, a timer, an update of many objects
  * - a notification of a service comes first most of the time, but it has only the fields that the other services
- *   reference: it tells that there is a newer version, and the object kept before is not given anymore
- * - the first of the two is used, the second one changes nothing: a version is kept only when it is newer than the one
- *   known (createdTimestamp, modifiedCount), so a late notification or a late read does not bring an older object back
- * - without the change stream (it is lost, or the database is not a replica set) nothing is kept: the services read in
- *   the database, as without a cache
+ *   reference: it tells that there is a newer version, and the object cached before is not given anymore
+ * - the first of the two is used, the second one changes nothing: a version is cached only when it is newer than the
+ *   one known (createdTimestamp, modifiedCount), so a late notification or a late read does not bring an older object back
+ * - without the change stream (it is lost, or the database is not a replica set) nothing is cached: the services read
+ *   in the database, as without a cache
  *
  * the examples are about jane, a student of the school A: her record is in the collection students_A with the id 'jane'
  */
@@ -39,7 +39,7 @@ const Validators = {
     projection: Joi.object().allow(null),
   }),
 
-  // the objects to keep, with all their fields
+  // the objects to cache, with all their fields
   Put: Joi.object().keys({
     objects: Joi.array()
       .items(
@@ -52,7 +52,7 @@ const Validators = {
 };
 
 const Private = {
-  // the change stream is open: the objects are kept and given only then
+  // the change stream is open: the objects are cached and given only then
   IsOpen: false,
 
   // the objects of each service: { students: <cache>, users: <cache>, ... } (CacheUtils)
@@ -60,11 +60,11 @@ const Private = {
   //   { databaseID, version: { createdTimestamp, modifiedCount } }
   Caches: {},
 
-  // the key of each object that is kept by the id of the database (_id), the only id that the change stream gives for a
+  // the key of each cached object by the id of the database (_id), the only id that the change stream gives for a
   // removed object: { students: Map { '66f1...' -> 'A/jane' } }
   Keys: {},
 
-  // the ids of the database of the objects removed a short time ago (a cache too: their number and their age are limited)
+  // the ids of the database of the objects removed a short time ago (a cache too: their number and their time are limited)
   RemovedIDs: null,
 
   /**
@@ -126,12 +126,12 @@ const Private = {
   },
 
   /**
-   * keep an object with all its fields, when it is newer than what is known of it
-   * isFromStream: an object of the change stream, the last one of the database: it is kept also when it has the version
-   *   of the one kept (a change made by hand in the database does not count its changes)
-   * returns true when it was kept
+   * cache an object with all its fields, when it is newer than what is known of it
+   * isFromStream: an object of the change stream, the last one of the database: it is cached also when it has the
+   *   version of the cached one (a change made by hand in the database does not count its changes)
+   * returns true when it was cached
    */
-  keepObject: (serviceName, tenantID, obj, isFromStream) => {
+  cacheObject: (serviceName, tenantID, obj, isFromStream) => {
     const cache = Private.Caches[serviceName];
     const keys = Private.Keys[serviceName];
     const key = Private.getKey(serviceName, tenantID, obj.id);
@@ -139,26 +139,26 @@ const Private = {
     const version = Private.getVersion(obj);
 
     // it was removed after it was read
-    if (Private.RemovedIDs.getInfo(databaseID)) {
+    if (CacheUtils.getInfo(Private.RemovedIDs, databaseID)) {
       return false;
     }
 
     // the same object under another id (jane was invited again: her record got the id of her new user)
     const previousKey = keys.get(databaseID); // undefined for an object without an id of the database
     if (previousKey && previousKey !== key) {
-      const previousInfo = cache.getInfo(previousKey);
+      const previousInfo = CacheUtils.getInfo(cache, previousKey);
       if (previousInfo && Private.compareVersions(version, previousInfo.version) <= 0) {
         return false;
       }
-      cache.delete(previousKey);
+      CacheUtils.delete(cache, previousKey);
     }
 
-    // what is known of it: a newer version, or this one is kept already
-    const info = cache.getInfo(key);
+    // what is known of it: a newer version, or this one is cached already
+    const info = CacheUtils.getInfo(cache, key);
     if (info) {
       const compared = Private.compareVersions(version, info.version);
-      const isSameKept = compared === 0 && info.hasObject && !isFromStream;
-      if (compared < 0 || isSameKept) {
+      const isSameCached = compared === 0 && info.hasObject && !isFromStream;
+      if (compared < 0 || isSameCached) {
         return false;
       }
     }
@@ -166,26 +166,27 @@ const Private = {
     // its fields, without the id of the database (which is never given)
     const fields = { ...obj };
     delete fields._id;
-    const isKept = cache.set(key, JSON.stringify(fields), { databaseID, version, hasObject: true });
-    if (isKept && databaseID) {
+    const value = JSON.stringify(fields);
+    const isCached = CacheUtils.set(cache, key, value, { databaseID, version, hasObject: true });
+    if (isCached && databaseID) {
       keys.set(databaseID, key);
     }
-    return isKept;
+    return isCached;
   },
 
   /**
-   * a newer version of an object is known, without its fields: the object kept before is not given anymore, and an older
-   * one is not kept again
+   * a newer version of an object is known, without its fields: the object cached before is not given anymore, and an
+   * older one is not cached again
    * example: jane has 3 changes in the cache, the notification has 4: jane is read again in the database
    * returns true when it was newer than what is known
    */
-  keepVersion: (serviceName, key, version) => {
+  cacheVersion: (serviceName, key, version) => {
     const cache = Private.Caches[serviceName];
-    const info = cache.getInfo(key);
+    const info = CacheUtils.getInfo(cache, key);
     if (info && Private.compareVersions(version, info.version) <= 0) {
       return false;
     }
-    cache.set(key, '', { databaseID: '', version, hasObject: false });
+    CacheUtils.set(cache, key, '', { databaseID: '', version, hasObject: false });
     return true;
   },
 
@@ -194,38 +195,39 @@ const Private = {
    * returns true when it changed what is known of the object
    */
   onNotifiedObject: (serviceName, type, obj, _ctx) => {
+    const cache = Private.Caches[serviceName];
     const key = Private.getKey(serviceName, _ctx.tenantID, obj.id);
 
     // it got another id: nothing has the previous one anymore
     if (obj.previousID) {
       const previousKey = Private.getKey(serviceName, _ctx.tenantID, obj.previousID);
-      Private.Caches[serviceName].delete(previousKey);
+      CacheUtils.delete(cache, previousKey);
     }
 
-    // without its version it can not be compared: what is kept may be older
+    // without its version it can not be compared: the cached object may be older
     if (!obj.createdTimestamp || !obj.modifiedCount) {
-      return Private.Caches[serviceName].delete(key);
+      return CacheUtils.delete(cache, key);
     }
 
     const version = Private.getVersion(obj);
     if (type === NotificationsUtils.Constants.Notification.Removed) {
       version.modifiedCount = CacheConstants.RemovedCount;
     }
-    return Private.keepVersion(serviceName, key, version);
+    return Private.cacheVersion(serviceName, key, version);
   },
 
   /**
    * an object removed from the database: only its id of the database is known
    */
   onRemovedObject: (serviceName, databaseID) => {
-    Private.RemovedIDs.set(databaseID, '', { databaseID });
+    CacheUtils.set(Private.RemovedIDs, databaseID, '', { databaseID });
     const key = Private.Keys[serviceName].get(databaseID);
     if (!key) {
       return;
     }
-    const { version } = Private.Caches[serviceName].getInfo(key) || {};
-    if (version) {
-      Private.keepVersion(serviceName, key, { ...version, modifiedCount: CacheConstants.RemovedCount });
+    const info = CacheUtils.getInfo(Private.Caches[serviceName], key);
+    if (info) {
+      Private.cacheVersion(serviceName, key, { ...info.version, modifiedCount: CacheConstants.RemovedCount });
     }
   },
 
@@ -239,7 +241,7 @@ const Private = {
 
     // the collection was dropped (a deleted school): all its objects
     if (change.operationType === 'drop') {
-      const count = Private.Caches[serviceName].deleteByPrefix(`${tenantID}/`);
+      const count = CacheUtils.deleteByPrefix(Private.Caches[serviceName], `${tenantID}/`);
       console.log(`\nCache: ${change.ns.coll} was dropped, ${count} objects removed`);
       return;
     }
@@ -254,10 +256,10 @@ const Private = {
     if (!change.fullDocument) {
       return;
     }
-    const isKept = Private.keepObject(serviceName, tenantID, change.fullDocument, true /*isFromStream*/);
+    const isCached = Private.cacheObject(serviceName, tenantID, change.fullDocument, true /*isFromStream*/);
     console.log(
       `\nCache: change stream ${change.ns.coll} ${change.operationType} ${change.fullDocument.id} ` +
-        `(${change.fullDocument.modifiedCount} changes): ${isKept ? 'kept' : 'a newer one is known'}`
+        `(${change.fullDocument.modifiedCount} changes): ${isCached ? 'cached' : 'a newer one is known'}`
     );
   },
 
@@ -270,7 +272,7 @@ const Private = {
   },
 
   /**
-   * the change stream is lost: the changes are not known anymore, so nothing is kept until it is open again
+   * the change stream is lost: the changes are not known anymore, so nothing is cached until it is open again
    */
   onLost: () => {
     Private.IsOpen = false;
@@ -320,11 +322,11 @@ const Public = {
   },
 
   /**
-   * get the objects with these ids that are kept
+   * get the cached objects with these ids
    * objInfo: { ids, projection } projection: as for a read of the database (none: all the fields)
    * example: students, { ids: ['jane', 'john'], projection: { id: 1 } } -> { isOpen: true, objects: [{ id: 'jane' }] }
-   *   (john is not kept)
-   * returns { status, value: { isOpen, objects } } or { status, error }; isOpen: false when nothing is kept now
+   *   (john is not cached)
+   * returns { status, value: { isOpen, objects } } or { status, error }; isOpen: false when nothing is cached now
    */
   getAllByIDs: async (serviceName, objInfo, _ctx) => {
     const v = Private.validate(serviceName, Validators.Read, objInfo, _ctx);
@@ -339,10 +341,10 @@ const Public = {
     const objects = [];
     for (const id of new Set(ids)) {
       const key = Private.getKey(serviceName, _ctx.tenantID, id);
-      const entry = Private.Caches[serviceName].get(key);
+      const entry = CacheUtils.get(Private.Caches[serviceName], key);
       if (entry?.value) {
         const obj = JSON.parse(entry.value);
-        const projectedObj = CommonUtils.getObjAsRead(obj, projection);
+        const projectedObj = CommonUtils.applyProjection(obj, projection);
         objects.push(projectedObj);
       }
     }
@@ -351,10 +353,10 @@ const Public = {
   },
 
   /**
-   * keep the objects that a service has read in its database, with all their fields; an older version than the one known
-   * is not kept
+   * cache the objects that a service has read in its database, with all their fields; an older version than the one
+   * known is not cached
    * objInfo: { objects: [ { _id, id, ... } ] }
-   * returns { status, value: how many were kept } or { status, error }
+   * returns { status, value: how many were cached } or { status, error }
    */
   put: async (serviceName, objInfo, _ctx) => {
     const v = Private.validate(serviceName, Validators.Put, objInfo, _ctx);
@@ -365,14 +367,16 @@ const Public = {
       return { status: 200, value: 0 };
     }
 
-    const kept = v.value.objects.filter((obj) => Private.keepObject(serviceName, _ctx.tenantID, obj, false));
-    const { count, size } = Private.Caches[serviceName].getUsage();
-    console.log(`\nCache: ${serviceName} kept ${kept.length} objects, now ${count} objects of ${size} bytes`);
-    return { status: 200, value: kept.length };
+    const cachedObjects = v.value.objects.filter((obj) => Private.cacheObject(serviceName, _ctx.tenantID, obj, false));
+    const { count, size } = CacheUtils.getUsage(Private.Caches[serviceName]);
+    console.log(
+      `\nCache: ${serviceName} cached ${cachedObjects.length} objects, now ${count} objects of ${size} bytes`
+    );
+    return { status: 200, value: cachedObjects.length };
   },
 
   /**
-   * notification of a service whose objects are kept
+   * notification of a service whose objects are cached
    * notification: { serviceName, added: [ { id, createdTimestamp, modifiedCount } ], removed, modified }
    * returns { status, value: true when it changed what is known } or { status, error }
    */
@@ -396,7 +400,7 @@ const Public = {
         isChanged ||= isNewer;
         console.log(
           `\nCache: notification ${serviceName} ${type} ${obj.id} (${obj.modifiedCount} changes): ` +
-            `${isNewer ? 'the object kept is not given anymore' : 'already known'}`
+            `${isNewer ? 'the cached object is not given anymore' : 'already known'}`
         );
       }
     }

@@ -1,11 +1,17 @@
 /**
- * Cache utils: entries kept in the memory of the process, limited by their size and by their age
+ * Cache utils: entries in the memory of the process, limited by their size and by the time since their last use
  *
- * - by their size: when a new entry does not fit, the entries that were not used for the longest time are removed (LRU)
- * - by their age: an entry older than the time to live is not given anymore, however often it is used (TTL)
+ * - by their size: when a new entry does not fit, the entries that were not used for the longest time are deleted (LRU)
+ * - by their time to live: an entry that was not used for this long is not given anymore; each use starts its time again,
+ *   so an entry that is used often enough stays (TTL)
  *
+ * a cache is made by create and given to the other functions, as the config of DbOpsUtils
  * the value of an entry is a text (the JSON of an object): its size is known, and each reader builds its own object
+ *
+ * the examples are about a cache of students with a time to live of 24 hours: the key 'A/jane' is jane of the school A
  */
+const CommonUtils = require('./common.utils.js');
+
 const Constants = {
   // what an entry takes besides its key and its value: its object and its place in the map (in bytes, approximate)
   EntrySize: 200,
@@ -21,6 +27,80 @@ const Private = {
     const bytes = Buffer.byteLength(text);
     return bytes === text.length ? bytes : text.length * 2;
   },
+
+  /**
+   * the memory of an entry, in bytes
+   * example: 'A/jane', '{"id":"jane"}' -> 6 + 13 + 200 = 219
+   */
+  getEntrySize: (key, value) => {
+    const keySize = Private.getTextSize(key);
+    const valueSize = Private.getTextSize(value);
+    return keySize + valueSize + Constants.EntrySize;
+  },
+
+  /**
+   * if an entry was not used for the time to live of the cache
+   * example: jane was last used yesterday at 10:00 -> false today at 9:59, true from 10:00
+   */
+  isExpired: (cache, entry) => {
+    const unusedTime = CommonUtils.getDuration(entry.lastUsedAt);
+    return unusedTime >= cache.ttl * 1000;
+  },
+
+  /**
+   * the entry of a key, or undefined; an expired one is deleted
+   */
+  getEntry: (cache, key) => {
+    const entry = cache.entries.get(key);
+    if (!entry) {
+      return undefined;
+    }
+    if (Private.isExpired(cache, entry)) {
+      Private.deleteEntry(cache, key);
+      return undefined;
+    }
+    return entry;
+  },
+
+  /**
+   * an entry is used now: its time to live starts again, and it is the last one to be deleted when a place is needed
+   * example: the entries jane, john; jane is used -> john, jane
+   */
+  setLastUsed: (cache, key, entry) => {
+    entry.lastUsedAt = CommonUtils.getStartTime();
+
+    // a map keeps the order in which its keys were added: added again, the key is the last one
+    cache.entries.delete(key);
+    cache.entries.set(key, entry);
+  },
+
+  /**
+   * delete the entry of a key
+   * returns true when it was there
+   */
+  deleteEntry: (cache, key) => {
+    const entry = cache.entries.get(key);
+    if (!entry) {
+      return false;
+    }
+    cache.entries.delete(key);
+    cache.size -= entry.size;
+    cache.onDeleted(key, entry.info);
+    return true;
+  },
+
+  /**
+   * delete the entries that were not used for the longest time (the first ones), until a new entry of this size fits
+   * example: the cache is full with john, jane (jane was used after john) -> john is deleted
+   */
+  makePlace: (cache, size) => {
+    for (const key of cache.entries.keys()) {
+      if (cache.size + size <= cache.maxSize) {
+        return;
+      }
+      Private.deleteEntry(cache, key);
+    }
+  },
 };
 
 const Public = {
@@ -28,119 +108,97 @@ const Public = {
 
   /**
    * a new cache
-   * limits: { maxSize, ttl }: maxSize the most that its entries take (in bytes), ttl how long an entry is kept (in
-   *   seconds)
-   * onRemoved(key, info): called for each entry that leaves the cache (removed, replaced, too old, no more place)
+   * limits: { maxSize, ttl }: maxSize the most that its entries take (in bytes), ttl how long an entry that is not used
+   *   stays (in seconds)
+   * onDeleted(key, info): called for each entry that leaves the cache (deleted, replaced, expired, no more place)
    * example: create({ maxSize: 64 * 1024 * 1024, ttl: 24 * 60 * 60 })
    */
-  create: (limits, onRemoved = () => {}) => {
-    const { maxSize, ttl } = limits;
-
-    // key -> { value, info, size, storedAt }; a map keeps the order of its keys: the first one was not used for the
-    // longest time (an entry that is used is put again at the end)
-    const entries = new Map();
-    let totalSize = 0;
-
-    /**
-     * remove an entry
-     * returns true when it was there
-     */
-    const remove = (key) => {
-      const entry = entries.get(key);
-      if (!entry) {
-        return false;
-      }
-      entries.delete(key);
-      totalSize -= entry.size;
-      onRemoved(key, entry.info);
-      return true;
-    };
-
-    /**
-     * an entry that is not too old; one that is too old is removed (the time does not follow the clock of the machine)
-     */
-    const find = (key) => {
-      const entry = entries.get(key);
-      if (!entry) {
-        return undefined;
-      }
-      if (performance.now() - entry.storedAt >= ttl * 1000) {
-        remove(key);
-        return undefined;
-      }
-      return entry;
-    };
-
+  create: (limits, onDeleted = () => {}) => {
     return {
-      /**
-       * the entry of a key, which is now the last used one: { value, info }, or undefined
-       */
-      get: (key) => {
-        const entry = find(key);
-        if (!entry) {
-          return undefined;
-        }
-        entries.delete(key);
-        entries.set(key, entry);
-        return { value: entry.value, info: entry.info };
-      },
+      maxSize: limits.maxSize,
+      ttl: limits.ttl,
+      onDeleted,
 
-      /**
-       * the info of the entry of a key (its place does not change), or undefined
-       */
-      getInfo: (key) => {
-        return find(key)?.info;
-      },
+      // key -> { value, info, size, lastUsedAt }, in the order of their last use: the first one was not used for the
+      // longest time
+      entries: new Map(),
 
-      /**
-       * keep a value (a text) and its info under a key, instead of the one before; the entries that were not used for
-       * the longest time are removed until it fits
-       * returns false when the value alone is larger than the cache (nothing is kept under the key)
-       */
-      set: (key, value, info) => {
-        remove(key);
-        const size = Private.getTextSize(key) + Private.getTextSize(value) + Constants.EntrySize;
-        if (size > maxSize) {
-          return false;
-        }
-
-        while (totalSize + size > maxSize) {
-          const [oldestKey] = entries.keys();
-          remove(oldestKey);
-        }
-        entries.set(key, { value, info, size, storedAt: performance.now() });
-        totalSize += size;
-        return true;
-      },
-
-      /**
-       * remove the entry of a key; returns true when it was there
-       */
-      delete: remove,
-
-      /**
-       * remove the entries whose key starts with a text: 'school1/' -> school1/class1, school1/class2
-       * returns how many were removed
-       */
-      deleteByPrefix: (prefix) => {
-        const keys = [...entries.keys()].filter((key) => key.startsWith(prefix));
-        keys.forEach(remove);
-        return keys.length;
-      },
-
-      /**
-       * remove all the entries
-       */
-      clear: () => {
-        const keys = [...entries.keys()];
-        keys.forEach(remove);
-      },
-
-      /**
-       * how many entries it has and what they take: { count, size } (size in bytes)
-       */
-      getUsage: () => ({ count: entries.size, size: totalSize }),
+      // what all the entries take, in bytes
+      size: 0,
     };
+  },
+
+  /**
+   * get the entry of a key: { value, info }, or undefined; it is a use of the entry (its time to live starts again)
+   */
+  get: (cache, key) => {
+    const entry = Private.getEntry(cache, key);
+    if (!entry) {
+      return undefined;
+    }
+    Private.setLastUsed(cache, key, entry);
+    return { value: entry.value, info: entry.info };
+  },
+
+  /**
+   * get only the info of the entry of a key, or undefined; it is not a use of the entry
+   */
+  getInfo: (cache, key) => {
+    const entry = Private.getEntry(cache, key);
+    return entry?.info;
+  },
+
+  /**
+   * set the value (a text) and the info of a key, instead of the ones before; it is the first use of the entry
+   * returns false when the entry alone is larger than the cache (then the key has no entry)
+   */
+  set: (cache, key, value, info) => {
+    Private.deleteEntry(cache, key);
+
+    const size = Private.getEntrySize(key, value);
+    if (size > cache.maxSize) {
+      return false;
+    }
+    Private.makePlace(cache, size);
+
+    const entry = { value, info, size };
+    Private.setLastUsed(cache, key, entry);
+    cache.size += size;
+    return true;
+  },
+
+  /**
+   * delete the entry of a key
+   * returns true when it was there
+   */
+  delete: (cache, key) => {
+    return Private.deleteEntry(cache, key);
+  },
+
+  /**
+   * delete the entries whose key starts with a text
+   * example: 'A/' -> A/jane and A/john are deleted, B/emily stays
+   * returns how many were deleted
+   */
+  deleteByPrefix: (cache, prefix) => {
+    const keys = [...cache.entries.keys()].filter((key) => key.startsWith(prefix));
+    keys.forEach((key) => Private.deleteEntry(cache, key));
+    return keys.length;
+  },
+
+  /**
+   * delete all the entries
+   */
+  deleteAll: (cache) => {
+    const keys = [...cache.entries.keys()];
+    keys.forEach((key) => Private.deleteEntry(cache, key));
+  },
+
+  /**
+   * how many entries the cache has and what they take: { count, size } (size in bytes)
+   */
+  getUsage: (cache) => {
+    return { count: cache.entries.size, size: cache.size };
   },
 };
 

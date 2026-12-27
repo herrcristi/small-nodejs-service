@@ -1,8 +1,8 @@
 /**
- * Database: the changes of the collections whose objects are kept (the cache has no collection of its own)
+ * Database: the changes of the collections whose objects are cached (the cache has no collection of its own)
  */
-const ChangeStreamUtils = require('../../core/utils/change-stream.utils.js');
 const DBMgr = require('../../core/utils/database-manager.utils.js');
+const DbChangeStreamUtils = require('../../core/utils/db-change-stream.utils.js');
 
 const CacheConstants = require('./cache.constants.js');
 
@@ -11,7 +11,7 @@ const Private = {
 
   /**
    * the changes that are asked: the ones of the objects (and a collection that was dropped: a deleted school), in the
-   * collections of the services that are kept: 'users', 'schools', 'students_<school id>', ...
+   * collections of the cached services: 'users', 'schools', 'students_<school id>', ...
    */
   getPipeline: () => {
     const schoolCollections = `^(${CacheConstants.SchoolServices.join('|')})_`; // ^(admins|students|...)_
@@ -38,11 +38,12 @@ const Public = {
   },
 
   /**
-   * follow the changes of the objects (ChangeStreamUtils.follow): handlers { onOpen, onChange, onLost }
+   * follow the changes of the objects (DbChangeStreamUtils.follow): handlers { onOpen, onChange, onLost }
    */
   followChanges: (handlers) => {
+    const pipeline = Private.getPipeline();
     const options = { maxTimeMS: DBMgr.getMaxTimeMS() };
-    return ChangeStreamUtils.follow(Private.DB, Private.getPipeline(), handlers, options);
+    return DbChangeStreamUtils.follow(Private.DB, pipeline, handlers, options);
   },
 };
 
