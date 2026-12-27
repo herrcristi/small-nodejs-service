@@ -15,8 +15,8 @@ services:
     volumes:
       # a named volume by default; set MONGODB_DATA_DIR to a folder (absolute path) to keep the data there instead
       - '${MONGODB_DATA_DIR:-mongodb_data}:/data/db'
-    # a replica set of one member: the cache service follows the changes of the database, and only a replica set gives them.
-    # With --auth the members need a key file: one member, so a new one is made at each start
+    # a replica set of one member: the cache of the services follows the changes of the database, and only a replica set
+    # gives them. With --auth the members need a key file: one member, so a new one is made at each start
     entrypoint:
       - bash
       - -c

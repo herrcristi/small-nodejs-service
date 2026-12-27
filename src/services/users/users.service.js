@@ -15,7 +15,7 @@ const ValidationUtils = require('../../core/utils/validation.utils.js');
 const ReferencesUtils = require('../../core/utils/base-service.references.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
-const CacheRest = require('../rest/cache.rest.js');
+const CacheService = require('../cache/cache.service.js');
 const UsersRest = require('../rest/users.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
 const EventsRest = require('../rest/events.rest.js');
@@ -384,7 +384,7 @@ const Private = {
       return notMember();
     }
 
-    const r = await CacheRest.getOne(config, objID, { id: 1, schools: 1 }, _ctx);
+    const r = await CacheService.getOne(config, objID, { id: 1, schools: 1 }, _ctx);
     if (r.error) {
       return r;
     }
@@ -801,7 +801,7 @@ const Public = {
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
     const config = await Private.getConfig(_ctx); // { serviceName, collection }
-    return await CacheRest.getAllByIDs(config, ids, projection, _ctx, options);
+    return await CacheService.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
   /**
@@ -817,7 +817,7 @@ const Public = {
     const access = rAccess.value;
 
     const accessProjection = Private.getProjectionForAccess(projection, access);
-    const r = await CacheRest.getOne(config, objID, accessProjection, _ctx);
+    const r = await CacheService.getOne(config, objID, accessProjection, _ctx);
     return Private.getResponseForAccess(r, access, _ctx);
   },
 

@@ -1,71 +1,50 @@
 /**
- * Cache service: the last read objects of the services, in the memory of this process, so that an object read by its id
+ * Cache service: the last read objects of the services of this process, in its memory, so that an object read by its id
  * is not asked again from the database
  *
- * - what it has comes from a read of a service (put) and from the change stream of the database, which gives every
- *   changed object, whoever changed it: a request, another pod, a timer, an update of many objects
- * - a notification of a service comes first most of the time, but it has only the fields that the other services
- *   reference: it tells that there is a newer version, and the object cached before is not given anymore
- * - the first of the two is used, the second one changes nothing: a version is cached only when it is newer than the
- *   one known (createdTimestamp, modifiedCount), so a late notification or a late read does not bring an older object back
- * - without the change stream (it is lost, or the database is not a replica set) nothing is cached: the services read
- *   in the database, as without a cache
+ * each process has its own cache, only for the services that run in it: a service reads its objects with getOne and
+ * getAllByIDs, as with DbOpsUtils (the same parameters and the same answers); the database operations know nothing about
+ * the cache
+ *
+ * - an object is cached when a service reads it, and leaves the cache when it changes: the next read caches it again
+ * - two sources tell the changes, and the first one is used: the notification of the service, inside the request that
+ *   changed the object, and the change stream of the database, which gives every change whoever made it (a request,
+ *   another pod, a timer, an update of many objects)
+ * - a read that started before a change, or on a secondary that does not have it yet, does not bring the older object
+ *   back: the version of a changed object is remembered (createdTimestamp, modifiedCount), an older one is not cached
+ * - a process with several pods: a change made by another pod is seen when the change stream brings it, a little later;
+ *   meanwhile the older object may be given, as a secondary may give it. What decides a write is read on the primary,
+ *   never here
+ * - without the change stream (it is lost, or the database is not a replica set) nothing is cached: the services read in
+ *   the database
  *
  * the examples are about jane, a student of the school A: her record is in the collection students_A with the id 'jane'
  */
-const Joi = require('joi');
-
 const CacheUtils = require('../../core/utils/cache.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
+const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
 const ConfigSettings = require('../config.settings.js');
 const CacheConstants = require('./cache.constants.js');
 const CacheDatabase = require('./cache.database.js');
 
-/**
- * validation
- */
-const ServiceNames = [...CacheConstants.GlobalServices, ...CacheConstants.SchoolServices];
-
-const Validators = {
-  ServiceName: Joi.string()
-    .valid(...ServiceNames)
-    .required(),
-
-  // the objects to get
-  Read: Joi.object().keys({
-    ids: Joi.array().items(Joi.string().min(1)).required(),
-    projection: Joi.object().allow(null),
-  }),
-
-  // the objects to cache, with all their fields
-  Put: Joi.object().keys({
-    objects: Joi.array()
-      .items(
-        Joi.object()
-          .keys({ id: Joi.string().min(1).required() })
-          .unknown(true)
-      )
-      .required(),
-  }),
-};
-
 const Private = {
   // the change stream is open: the objects are cached and given only then
   IsOpen: false,
 
-  // the objects of each service: { students: <cache>, users: <cache>, ... } (CacheUtils)
+  // the objects of each service of this process: { students: <cache>, users: <cache>, ... } (CacheUtils)
   // the key 'A/jane' -> the value (the JSON of the object, or '' when only its version is known) and its info
-  //   { databaseID, version: { createdTimestamp, modifiedCount } }
+  //   { databaseID, version: { createdTimestamp, modifiedCount }, hasObject }
   Caches: {},
 
-  // the key of each cached object by the id of the database (_id), the only id that the change stream gives for a
-  // removed object: { students: Map { '66f1...' -> 'A/jane' } }
+  // the key of each cached object by the id of the database (_id), the id that the change stream gives:
+  // { students: Map { '66f1...' -> 'A/jane' } }
   Keys: {},
 
-  // the ids of the database of the objects removed a short time ago (a cache too: their number and their time are limited)
-  RemovedIDs: null,
+  // the objects changed a short time ago, by the id of the database: '66f1...' -> its info { modifiedCount }
+  // (a cache too: their number and their time are limited)
+  Changed: null,
 
   /**
    * the key of an object: its school and its id, or only its id for the objects of all the schools
@@ -106,9 +85,11 @@ const Private = {
   /**
    * new empty caches, one for each service with its own limit
    */
-  createCaches: () => {
+  createCaches: (serviceNames) => {
     const { ttl, size, sizes } = ConfigSettings.getCacheLimits();
-    for (const serviceName of ServiceNames) {
+    Private.Caches = {};
+    Private.Keys = {};
+    for (const serviceName of serviceNames) {
       const keys = new Map();
       const limits = { maxSize: sizes[serviceName] || size, ttl };
       Private.Keys[serviceName] = keys;
@@ -119,35 +100,85 @@ const Private = {
         }
       });
     }
-    Private.RemovedIDs = CacheUtils.create({
-      maxSize: CacheConstants.RemovedSize,
-      ttl: CacheConstants.RemovedExpiresIn,
+    Private.Changed = CacheUtils.create({
+      maxSize: CacheConstants.ChangedSize,
+      ttl: CacheConstants.ChangedExpiresIn,
     });
   },
 
   /**
-   * cache an object with all its fields, when it is newer than what is known of it
-   * isFromStream: an object of the change stream, the last one of the database: it is cached also when it has the
-   *   version of the cached one (a change made by hand in the database does not count its changes)
+   * if the objects of a service are cached here: it runs in this process, and the school is known (not needed for the
+   * objects of all the schools)
+   */
+  isCached: (serviceName, _ctx) => {
+    const isGlobal = CacheConstants.GlobalServices.includes(serviceName);
+    return !!Private.Caches[serviceName] && (isGlobal || !!_ctx.tenantID);
+  },
+
+  /**
+   * if a read is answered with the cache: its objects are cached here, the cache is open, and the read does not ask the
+   * primary (a read that must see the writes just done is never answered by the cache)
+   */
+  isUsedFor: (config, _ctx, options) => {
+    const isPrimaryRead = options?.readPreference === DbOpsUtils.Constants.ReadPrimary;
+    return Private.IsOpen && !isPrimaryRead && Private.isCached(config.serviceName, _ctx);
+  },
+
+  /**
+   * the cached object with this id, with the fields of a projection, or undefined
+   */
+  getObject: (serviceName, objID, projection, _ctx) => {
+    const cache = Private.Caches[serviceName];
+    const key = Private.getKey(serviceName, _ctx.tenantID, objID);
+
+    // only its version is known: this read is not a use of it, so it does not stay longer
+    if (!CacheUtils.getInfo(cache, key)?.hasObject) {
+      return undefined;
+    }
+
+    const entry = CacheUtils.get(cache, key);
+    const obj = JSON.parse(entry.value);
+    return CommonUtils.applyProjection(obj, projection);
+  },
+
+  /**
+   * set the entry of an object: its value and its info
+   * returns false when it does not fit in the cache
+   */
+  setEntry: (serviceName, key, value, info) => {
+    const isSet = CacheUtils.set(Private.Caches[serviceName], key, value, info);
+    if (isSet && info.databaseID) {
+      Private.Keys[serviceName].set(info.databaseID, key);
+    }
+    return isSet;
+  },
+
+  /**
+   * cache an object read in the database with all its fields, unless a newer version of it is known
    * returns true when it was cached
    */
-  cacheObject: (serviceName, tenantID, obj, isFromStream) => {
+  cacheObject: (serviceName, obj, _ctx) => {
+    // the change stream was lost during the read: its changes are not known
+    if (!Private.IsOpen) {
+      return false;
+    }
     const cache = Private.Caches[serviceName];
-    const keys = Private.Keys[serviceName];
-    const key = Private.getKey(serviceName, tenantID, obj.id);
+    const key = Private.getKey(serviceName, _ctx.tenantID, obj.id);
     const databaseID = `${obj._id || ''}`;
     const version = Private.getVersion(obj);
 
-    // it was removed after it was read
-    if (CacheUtils.getInfo(Private.RemovedIDs, databaseID)) {
+    // it was changed or removed after it was read
+    // example: jane was read with 3 changes, the change stream told meanwhile that she has 4
+    const changed = CacheUtils.getInfo(Private.Changed, databaseID);
+    if (changed && version.modifiedCount < changed.modifiedCount) {
       return false;
     }
 
     // the same object under another id (jane was invited again: her record got the id of her new user)
-    const previousKey = keys.get(databaseID); // undefined for an object without an id of the database
+    const previousKey = Private.Keys[serviceName].get(databaseID); // undefined for an object without an id of the database
     if (previousKey && previousKey !== key) {
       const previousInfo = CacheUtils.getInfo(cache, previousKey);
-      if (previousInfo && Private.compareVersions(version, previousInfo.version) <= 0) {
+      if (previousInfo && Private.compareVersions(version, previousInfo.version) < 0) {
         return false;
       }
       CacheUtils.delete(cache, previousKey);
@@ -157,8 +188,7 @@ const Private = {
     const info = CacheUtils.getInfo(cache, key);
     if (info) {
       const compared = Private.compareVersions(version, info.version);
-      const isSameCached = compared === 0 && info.hasObject && !isFromStream;
-      if (compared < 0 || isSameCached) {
+      if (compared < 0 || (compared === 0 && info.hasObject)) {
         return false;
       }
     }
@@ -167,11 +197,7 @@ const Private = {
     const fields = { ...obj };
     delete fields._id;
     const value = JSON.stringify(fields);
-    const isCached = CacheUtils.set(cache, key, value, { databaseID, version, hasObject: true });
-    if (isCached && databaseID) {
-      keys.set(databaseID, key);
-    }
-    return isCached;
+    return Private.setEntry(serviceName, key, value, { databaseID, version, hasObject: true });
   },
 
   /**
@@ -181,12 +207,15 @@ const Private = {
    * returns true when it was newer than what is known
    */
   cacheVersion: (serviceName, key, version) => {
-    const cache = Private.Caches[serviceName];
-    const info = CacheUtils.getInfo(cache, key);
+    const info = CacheUtils.getInfo(Private.Caches[serviceName], key);
     if (info && Private.compareVersions(version, info.version) <= 0) {
       return false;
     }
-    CacheUtils.set(cache, key, '', { databaseID: '', version, hasObject: false });
+
+    // its id of the database, so the next changes of the stream find it (not the one of an object created again)
+    const isSameObject = info?.version.createdTimestamp === version.createdTimestamp;
+    const databaseID = isSameObject ? info.databaseID : '';
+    Private.setEntry(serviceName, key, '', { databaseID, version, hasObject: false });
     return true;
   },
 
@@ -217,49 +246,44 @@ const Private = {
   },
 
   /**
-   * an object removed from the database: only its id of the database is known
-   */
-  onRemovedObject: (serviceName, databaseID) => {
-    CacheUtils.set(Private.RemovedIDs, databaseID, '', { databaseID });
-    const key = Private.Keys[serviceName].get(databaseID);
-    if (!key) {
-      return;
-    }
-    const info = CacheUtils.getInfo(Private.Caches[serviceName], key);
-    if (info) {
-      Private.cacheVersion(serviceName, key, { ...info.version, modifiedCount: CacheConstants.RemovedCount });
-    }
-  },
-
-  /**
-   * a change of the change stream
-   * example: { operationType: 'update', ns: { coll: 'students_A' }, documentKey: { _id }, fullDocument: { id: 'jane' } }
+   * a change of the change stream: the changed object is not in it, only its id of the database and its number of
+   * changes
+   * example: { operationType: 'update', ns: { coll: 'students_A' }, documentKey: { _id: '66f1...' },
+   *   updateDescription: { updatedFields: { modifiedCount: 4 } } }
    */
   onChange: (change) => {
     const { serviceName, tenantID } = Private.getCollectionInfo(change.ns.coll);
-    const databaseID = `${change.documentKey?._id || ''}`;
+    const cache = Private.Caches[serviceName];
 
     // the collection was dropped (a deleted school): all its objects
     if (change.operationType === 'drop') {
-      const count = CacheUtils.deleteByPrefix(Private.Caches[serviceName], `${tenantID}/`);
+      const count = CacheUtils.deleteByPrefix(cache, `${tenantID}/`);
       console.log(`\nCache: ${change.ns.coll} was dropped, ${count} objects removed`);
       return;
     }
 
-    if (change.operationType === 'delete') {
-      Private.onRemovedObject(serviceName, databaseID);
-      console.log(`\nCache: change stream ${change.ns.coll} delete ${databaseID}`);
-      return;
-    }
+    // remembered for a while: a read that started before does not cache an older one. An object that was removed, or
+    // changed without counting the change (its versions can not be compared), is not cached at all meanwhile
+    // example: a patch of jane (DbOpsUtils.patch) writes her fields, then counts: she can be cached again after the
+    // second write, which comes just after the first one; a change by hand may never count
+    const databaseID = `${change.documentKey._id}`;
+    const changedCount = change.updateDescription?.updatedFields?.modifiedCount;
+    const modifiedCount = changedCount || CacheConstants.RemovedCount;
+    CacheUtils.set(Private.Changed, databaseID, '', { modifiedCount });
 
-    // removed since its change: its delete is one of the next changes
-    if (!change.fullDocument) {
+    // the cached object, when there is one: only its version stays (the object with this change may be cached already),
+    // and nothing of an object that was removed or changed by hand
+    const key = Private.Keys[serviceName].get(databaseID);
+    const info = key && CacheUtils.getInfo(cache, key);
+    if (!info) {
       return;
     }
-    const isCached = Private.cacheObject(serviceName, tenantID, change.fullDocument, true /*isFromStream*/);
+    const isOlder = changedCount
+      ? Private.cacheVersion(serviceName, key, { ...info.version, modifiedCount })
+      : CacheUtils.delete(cache, key);
     console.log(
-      `\nCache: change stream ${change.ns.coll} ${change.operationType} ${change.fullDocument.id} ` +
-        `(${change.fullDocument.modifiedCount} changes): ${isCached ? 'cached' : 'a newer one is known'}`
+      `\nCache: change stream ${change.ns.coll} ${change.operationType} ${key}: ` +
+        `${isOlder ? 'the cached object is not given anymore' : 'already known'}`
     );
   },
 
@@ -276,120 +300,108 @@ const Private = {
    */
   onLost: () => {
     Private.IsOpen = false;
-    Private.createCaches();
+    Private.createCaches(Object.keys(Private.Caches));
     console.log('\nCache: closed and emptied, the objects are read in the database');
-  },
-
-  /**
-   * the error of a call for the objects of a school without a school
-   */
-  errorNoTenant: () => {
-    const msg = 'Missing tenant';
-    return { status: 400, error: { message: msg, error: new Error(msg) } };
-  },
-
-  /**
-   * check a call: its service, its school (for the objects of a school) and its values
-   * returns { status, value } or { status, error }
-   */
-  validate: (serviceName, validator, objInfo, _ctx) => {
-    const vName = Validators.ServiceName.validate(serviceName);
-    if (vName.error) {
-      return CommonUtils.getSchemaValidationError(vName, { serviceName }, _ctx);
-    }
-    if (CacheConstants.SchoolServices.includes(serviceName) && !_ctx.tenantID) {
-      return Private.errorNoTenant();
-    }
-    const v = validator.validate(objInfo);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
-    }
-    return { status: 200, value: v.value };
   },
 };
 
 const Public = {
   /**
-   * init: the caches are empty, and closed until the change stream is open (in the background: the service starts
-   * without it)
+   * init: the caches of the services of this process, empty, and closed until the change stream is open (in the
+   * background: the process starts without it)
+   * serviceNames: the services of this process; the ones whose objects are not cached (users-auth, events) are left out
+   * example: ['classes', 'locations'] in the process classes-locations of the clusters
    */
-  init: async () => {
+  init: async (serviceNames) => {
+    const { GlobalServices, SchoolServices } = CacheConstants;
+    const cachedNames = [...GlobalServices, ...SchoolServices].filter((name) => serviceNames.includes(name));
     Private.IsOpen = false;
-    Private.createCaches();
+    Private.createCaches(cachedNames);
+    if (!cachedNames.length) {
+      return;
+    }
 
     const handlers = { onOpen: Private.onOpen, onChange: Private.onChange, onLost: Private.onLost };
-    CacheDatabase.followChanges(handlers);
+    CacheDatabase.followChanges(cachedNames, handlers);
   },
 
   /**
-   * get the cached objects with these ids
-   * objInfo: { ids, projection } projection: as for a read of the database (none: all the fields)
-   * example: students, { ids: ['jane', 'john'], projection: { id: 1 } } -> { isOpen: true, objects: [{ id: 'jane' }] }
-   *   (john is not cached)
-   * returns { status, value: { isOpen, objects } } or { status, error }; isOpen: false when nothing is cached now
+   * get one object of a service, from the cache or from its database (as DbOpsUtils.getOne)
+   * config: { serviceName, collection, maxTimeMS } the config of the service that reads its object
+   * options: { readPreference? } the options of the read; on the primary only the database is read
+   * returns { status, value } or { status, error }
    */
-  getAllByIDs: async (serviceName, objInfo, _ctx) => {
-    const v = Private.validate(serviceName, Validators.Read, objInfo, _ctx);
-    if (v.error) {
-      return v;
-    }
-    if (!Private.IsOpen) {
-      return { status: 200, value: { isOpen: false, objects: [] } };
+  getOne: async (config, objID, projection, _ctx, options = null) => {
+    if (!Private.isUsedFor(config, _ctx, options)) {
+      return await DbOpsUtils.getOne(config, objID, projection, _ctx, options);
     }
 
-    const { ids, projection } = v.value;
+    const time = CommonUtils.getStartTime();
+    const cachedObj = Private.getObject(config.serviceName, objID, projection, _ctx);
+    if (cachedObj) {
+      console.log(`\nCache: ${config.serviceName} has ${objID}`);
+      return { status: 200, value: cachedObj, time: CommonUtils.getDuration(time) };
+    }
+
+    // not cached: read with all its fields, for the next reads (each one with its own projection)
+    const r = await DbOpsUtils.getOne(config, objID, {} /*all the fields*/, _ctx, options);
+    if (r.error) {
+      return r;
+    }
+    Private.cacheObject(config.serviceName, r.value, _ctx);
+    return { ...r, value: CommonUtils.applyProjection(r.value, projection) };
+  },
+
+  /**
+   * get the objects of a service with these ids: the cached ones from the cache, and only the others from its database
+   * (as DbOpsUtils.getAllByIDs: in any order)
+   * config, options: see getOne
+   * example: ids jane, john, mary; jane is cached -> one read of the database, for john and mary
+   * returns { status, value: [ objects ] } or { status, error }
+   */
+  getAllByIDs: async (config, ids, projection, _ctx, options = null) => {
+    if (!Private.isUsedFor(config, _ctx, options)) {
+      return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
+    }
+
+    // the cached ones
+    const time = CommonUtils.getStartTime();
     const objects = [];
+    const missingIDs = [];
     for (const id of new Set(ids)) {
-      const key = Private.getKey(serviceName, _ctx.tenantID, id);
-      const entry = CacheUtils.get(Private.Caches[serviceName], key);
-      if (entry?.value) {
-        const obj = JSON.parse(entry.value);
-        const projectedObj = CommonUtils.applyProjection(obj, projection);
-        objects.push(projectedObj);
+      const cachedObj = Private.getObject(config.serviceName, id, projection, _ctx);
+      if (cachedObj) {
+        objects.push(cachedObj);
+      } else {
+        missingIDs.push(id);
       }
     }
-    console.log(`\nCache: ${serviceName} has ${objects.length} of ${ids.length} asked objects`);
-    return { status: 200, value: { isOpen: true, objects } };
+    console.log(`\nCache: ${config.serviceName} has ${objects.length} objects, ${missingIDs.length} are not cached`);
+    if (!missingIDs.length) {
+      return { status: 200, value: objects, time: CommonUtils.getDuration(time) };
+    }
+
+    // the others: read with all their fields, for the next reads
+    const r = await DbOpsUtils.getAllByIDs(config, missingIDs, {} /*all the fields*/, _ctx, options);
+    if (r.error) {
+      return r;
+    }
+    for (const obj of r.value) {
+      Private.cacheObject(config.serviceName, obj, _ctx);
+      objects.push(CommonUtils.applyProjection(obj, projection));
+    }
+    return { status: 200, value: objects, time: CommonUtils.getDuration(time) };
   },
 
   /**
-   * cache the objects that a service has read in its database, with all their fields; an older version than the one
-   * known is not cached
-   * objInfo: { objects: [ { _id, id, ... } ] }
-   * returns { status, value: how many were cached } or { status, error }
-   */
-  put: async (serviceName, objInfo, _ctx) => {
-    const v = Private.validate(serviceName, Validators.Put, objInfo, _ctx);
-    if (v.error) {
-      return v;
-    }
-    if (!Private.IsOpen) {
-      return { status: 200, value: 0 };
-    }
-
-    const cachedObjects = v.value.objects.filter((obj) => Private.cacheObject(serviceName, _ctx.tenantID, obj, false));
-    const { count, size } = CacheUtils.getUsage(Private.Caches[serviceName]);
-    console.log(
-      `\nCache: ${serviceName} cached ${cachedObjects.length} objects, now ${count} objects of ${size} bytes`
-    );
-    return { status: 200, value: cachedObjects.length };
-  },
-
-  /**
-   * notification of a service whose objects are cached
+   * notification of a service whose objects are cached: the versions of its changed objects
    * notification: { serviceName, added: [ { id, createdTimestamp, modifiedCount } ], removed, modified }
-   * returns { status, value: true when it changed what is known } or { status, error }
+   * returns { status, value: true when it changed what is known }
    */
   notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    const { serviceName, ...objectsByType } = v.value;
-    const vService = Private.validate(serviceName, Joi.any(), undefined, _ctx);
-    if (vService.error) {
-      return vService;
+    const { serviceName, ...objectsByType } = notification;
+    if (!Private.isCached(serviceName, _ctx)) {
+      return { status: 200, value: false };
     }
 
     // the version of each object
@@ -408,4 +420,4 @@ const Public = {
   },
 };
 
-module.exports = { ...Public, Validators, Constants: CacheConstants };
+module.exports = { ...Public, Constants: CacheConstants };

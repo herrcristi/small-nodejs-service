@@ -15,6 +15,9 @@ describe('Rest Communications Utils', function () {
   let mockAxios = null;
   let clock = null;
 
+  // a request with a service token, as the web server gives it to the validation
+  const getReq = (s2sToken, ctx) => ({ headers: { 'x-s2s-token': s2sToken }, _ctx: ctx });
+
   before(async function () {});
 
   beforeEach(async function () {
@@ -97,7 +100,7 @@ describe('Rest Communications Utils', function () {
 
     // the receiving request: the same method and path
     const ctx = { ..._ctx, reqMethod: 'PATCH', reqPath: '/api/v1/service/id1' };
-    const rv = RestCommsUtils.restValidation(s2sToken, ctx);
+    const rv = RestCommsUtils.restValidation(getReq(s2sToken, ctx));
     console.log(`\ns2s validation returned: ${JSON.stringify(rv, null, 2)}`);
     chai.expect(rv).to.deep.equal({
       status: 200,
@@ -172,7 +175,7 @@ describe('Rest Communications Utils', function () {
 
     // check: the called route gets the options
     const ctx = { ..._ctx, reqMethod: 'GET', reqPath: '/api/v1/service' };
-    const rv = RestCommsUtils.restValidation(s2sToken, ctx);
+    const rv = RestCommsUtils.restValidation(getReq(s2sToken, ctx));
     chai.expect(rv.status).to.equal(200);
     chai.expect(rv.value.options).to.deep.equal(options);
   }).timeout(10000);
@@ -220,9 +223,54 @@ describe('Rest Communications Utils', function () {
     chai.expect(RestCommsUtils.isS2SRequest({ ...req, headers: { 'x-s2s-token': 'not-a-token' } })).to.equal(false);
 
     // case: used by its route (once): not anymore
-    const rv = RestCommsUtils.restValidation(s2sToken, { ..._ctx, reqMethod: 'GET', reqPath: '/api/v1/service' });
+    const rv = RestCommsUtils.restValidation(
+      getReq(s2sToken, { ..._ctx, reqMethod: 'GET', reqPath: '/api/v1/service' })
+    );
     chai.expect(rv.status).to.equal(200);
     chai.expect(RestCommsUtils.isS2SRequest(req)).to.equal(false);
+  }).timeout(10000);
+
+  /**
+   * the checks of a request (https, the rate limits, the validation of its route) need its token: it is decrypted once,
+   * and each check still compares it with the request
+   */
+  it('should decrypt the service token of a request once', async () => {
+    // config
+    const issuer = 'test-issuer';
+    const s2sPass = process.env.SMALL_API_S2SPASS;
+    await RestCommsUtils.init({ issuer, s2sPass, rest: {} });
+    const data = {
+      _ctx: { ..._ctx },
+      method: 'GET',
+      url: 'http://localhost:8080/api/v1/service',
+      timestamp: new Date().toISOString(),
+      jti: 'jti-once',
+    };
+    const s2sToken = JwtUtils.encrypt(data, issuer, _ctx, s2sPass).value;
+    const spyDecrypt = sinon.spy(JwtUtils, 'decrypt');
+
+    // call: the checks of one request
+    const path = '/api/v1/service';
+    const req = { ...getReq(s2sToken, { ..._ctx, reqMethod: 'GET', reqPath: path }), method: 'GET', path };
+    chai.expect(RestCommsUtils.isS2SRequest(req)).to.equal(true);
+    chai.expect(RestCommsUtils.isS2SRequest(req)).to.equal(true);
+    chai.expect(RestCommsUtils.restValidation(req).status).to.equal(200);
+
+    // check: decrypted once; used now, and refused the second time
+    chai.expect(spyDecrypt.callCount).to.equal(1);
+    chai.expect(RestCommsUtils.isS2SRequest(req)).to.equal(false);
+    chai.expect(RestCommsUtils.restValidation(req).error.message).to.equal('Token was already used');
+
+    // case: the same request later, or for another path: the decrypted token is compared again
+    chai.expect(RestCommsUtils.isS2SRequest(Object.assign(req, { path: '/api/v1/other' }))).to.equal(false);
+    clock.tick(61 * 1000);
+    chai.expect(RestCommsUtils.restValidation(req).error.message).to.equal('Token is expired');
+    chai.expect(spyDecrypt.callCount).to.equal(1);
+
+    // case: another request with the same token is decrypted again (its own request), and refused
+    const replayed = { ...req };
+    chai.expect(RestCommsUtils.restValidation(replayed).status).to.equal(401);
+    chai.expect(spyDecrypt.callCount).to.equal(2);
   }).timeout(10000);
 
   /**
@@ -242,7 +290,7 @@ describe('Rest Communications Utils', function () {
     await RestCommsUtils.init(restConfig);
 
     // call
-    const res = RestCommsUtils.restValidation('token', _ctx);
+    const res = RestCommsUtils.restValidation(getReq('token', _ctx));
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     chai.expect(res).to.deep.equal({
@@ -322,7 +370,7 @@ describe('Rest Communications Utils', function () {
     console.log(`\nElapsed time: ${new Date() - time}`);
 
     const ctx = { ..._ctx };
-    const rv = RestCommsUtils.restValidation(s2sToken, ctx);
+    const rv = RestCommsUtils.restValidation(getReq(s2sToken, ctx));
     console.log(`\ns2s validation returned: ${JSON.stringify(rv, null, 2)}`);
 
     chai.expect(rv).to.deep.equal({
@@ -357,7 +405,7 @@ describe('Rest Communications Utils', function () {
         _ctx,
         process.env.SMALL_API_S2SPASS
       ).value;
-    const validate = (s2sToken, ctx = receiver) => RestCommsUtils.restValidation(s2sToken, { ...ctx });
+    const validate = (s2sToken, ctx = receiver) => RestCommsUtils.restValidation(getReq(s2sToken, { ...ctx }));
 
     beforeEach(async function () {
       await RestCommsUtils.init({ issuer, s2sPass: process.env.SMALL_API_S2SPASS, rest: {} });
@@ -416,7 +464,23 @@ describe('Rest Communications Utils', function () {
     });
 
     /**
-     * the used ids are kept only while their tokens are valid
+     * the used ids are remembered while their tokens are valid: the expired ones are forgotten, the others stay used
+     */
+    it('should still refuse the used tokens after the expired ones are forgotten', () => {
+      // two tokens used one after the other: at 0 s and at 40 s
+      chai.expect(validate(token()).status).to.equal(200);
+      clock.tick(40 * 1000);
+      const second = token();
+      chai.expect(validate(second).status).to.equal(200);
+
+      // at 70 s another one is used: the id of the first one is forgotten (65 s), the second one is still used
+      clock.tick(30 * 1000);
+      chai.expect(validate(token()).status).to.equal(200);
+      chai.expect(validate(second).error.message).to.equal('Token was already used');
+    });
+
+    /**
+     * a token that is expired is refused by its time, its id is not needed anymore
      */
     it('should forget the ids of the expired tokens', () => {
       // a first token is used

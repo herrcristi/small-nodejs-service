@@ -36,7 +36,7 @@ const Public = {
     }
 
     try {
-      const r = RestCommsUtils.restValidation(s2sToken, _ctx);
+      const r = RestCommsUtils.restValidation(req);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error.error, _ctx);
         res.status(r.status).json(message);

@@ -124,15 +124,15 @@ const Public = {
     return limits;
   },
 
-  // the most that the cache keeps of the objects of each service, in MB: 64 by default
+  // the most that the cache of a process has of the objects of each of its services, in MB: 64 by default
   CacheSize: 64,
 
-  // how long the cache keeps an object that is not used, in seconds: 24 hours by default; each use starts this time again
-  // (a changed object is replaced at its change)
+  // how long an object that is not used stays in the cache, in seconds: 24 hours by default; each use starts this time
+  // again (a changed object leaves the cache at its change)
   CacheExpiresIn: 24 * 60 * 60,
 
   /**
-   * the limits of the cache: SMALL_API_CACHE_LIMITS is 'size=64MB;ttl=86400s;students=128MB' (any of them, in any order,
+   * the limits of the cache of each process: SMALL_API_CACHE_LIMITS is 'size=64MB;ttl=86400s;students=128MB' (any of them, in any order,
    * separated by ';' or ','): size is the limit of each service, a name of a service gives it its own one, ttl is how
    * long an object that is not used is kept; a missing or a wrong value is the default (64 MB, 24 hours), an unknown
    * name is logged and ignored

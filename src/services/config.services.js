@@ -12,6 +12,7 @@ const ConfigSettings = require('./config.settings.js');
 const AllLocal = require('./config.services.alllocal.js');
 const AllRemote = require('./config.services.allremote.js');
 const Clusters = require('./config.services.clusters.js');
+const CacheConfig = require('./cache/cache.config.js');
 
 const UsersAuthMiddleware = require('./users-auth/users-auth.middleware.js');
 const Service2ServiceAuthMiddleware = require('./users-auth/service2service-auth.middleware.js');
@@ -120,6 +121,9 @@ const Public = {
     for (const service of current.services) {
       await service.init();
     }
+
+    // the cache of this process: the last read objects of its services
+    await CacheConfig.init(names);
 
     // the services notified of their changes (a service raises its notifications in its own process)
     for (const service of current.services) {

@@ -180,10 +180,10 @@ describe('Users Functional', function () {
     const testUsers = _.cloneDeep(TestConstants.Users);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -244,10 +244,10 @@ describe('Users Functional', function () {
     };
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -285,10 +285,10 @@ describe('Users Functional', function () {
     await checkSchoolsBefore(testUser, _ctx);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -386,10 +386,10 @@ describe('Users Functional', function () {
     console.log(`\nEvents count before: ${eventsCountBefore}\n`);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -499,10 +499,10 @@ describe('Users Functional', function () {
     await checkSchoolsBefore({ name, email, schools }, _ctx);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 
@@ -627,10 +627,10 @@ describe('Users Functional', function () {
     await checkSchoolsBefore({ name, email, schools }, _ctx);
 
     // stub: a valid service token; it carries the user of the call (headers never set it)
-    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((s2sToken, ctx) => {
+    sinon.stub(RestCommunicationsUtils, 'restValidation').callsFake((req) => {
       console.log(`\nRestCommunicationsUtils.restValidation called`);
-      ctx.userID = 'user.id';
-      ctx.username = 'user.email';
+      req._ctx.userID = 'user.id';
+      req._ctx.username = 'user.email';
       return { status: 200, value: {} };
     });
 

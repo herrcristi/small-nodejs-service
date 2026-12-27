@@ -5,6 +5,7 @@ const _ = require('lodash');
 
 const TestConstants = require('./test-constants.js');
 
+const ConfigServices = require('../services/config.services.js');
 const CacheConfig = require('../services/cache/cache.config.js');
 const EventsDatabase = require('../services/events/events.database.js');
 const SchoolsDatabase = require('../services/schools/schools.database.js');
@@ -32,7 +33,8 @@ const Public = {
       return;
     }
     Private.IsCacheOpened = true;
-    await CacheConfig.init();
+    const services = ConfigServices.Constants.Modes.alllocal[0].services;
+    await CacheConfig.init(services.map((service) => service.ServiceName));
   },
 
   /**

@@ -34,11 +34,15 @@ describe('Cache Functional', function () {
   };
 
   /**
-   * what the cache has of a class (undefined: nothing)
+   * read a class: { obj, isCached } the class (undefined: it does not exist), and if the cache gave it, without a read
+   * of the database (a read caches it, when it can be cached)
    */
-  const getFromCache = async (id) => {
-    const r = await CacheService.getAllByIDs('classes', { ids: [id] }, _ctx);
-    return r.value.objects[0];
+  const readClass = async (id) => {
+    const spyRead = sinon.spy(DbOpsUtils, 'getAllByIDs');
+    const r = await ClassesService.getAllByIDs([id], { _id: 0 }, _ctx);
+    const isCached = !spyRead.callCount;
+    spyRead.restore();
+    return { obj: r.value[0], isCached };
   };
 
   /**
@@ -55,12 +59,12 @@ describe('Cache Functional', function () {
   };
 
   /**
-   * a class created by the api, which is then in the cache
+   * a class created by the api, then read, so it is in the cache
    */
   const createClass = async (name) => {
     const res = await send('post', '', { name, status: 'active', credits: 5, required: 'required' });
     chai.expect(res.status).to.equal(201);
-    await waitUntil(async () => (await getFromCache(res.body.id))?.name === name, 'the created class');
+    await waitUntil(async () => (await readClass(res.body.id)).isCached, 'the created class');
     return res.body.id;
   };
 
@@ -81,8 +85,6 @@ describe('Cache Functional', function () {
     const session = { userID: 'user.id', username: 'user.email', tenantVerified: true, schools };
     sinon.stub(UsersAuthRest, 'validate').resolves({ status: 200, value: session });
     await TestsUtils.initDatabase(_ctx);
-    const isOpen = async () => (await CacheService.getAllByIDs('classes', { ids: [] }, _ctx)).value.isOpen;
-    await waitUntil(isOpen, 'the change stream');
   });
 
   afterEach(async function () {
@@ -93,12 +95,12 @@ describe('Cache Functional', function () {
   after(async function () {});
 
   /**
-   * a created class comes from the change stream: it is read without the database, with the same answer
+   * a class that was read is read again without the database, with the same answer
    */
   it('should read an object without the database', async () => {
     const id = await createClass('Physics');
     const inDatabase = await collection.findOne({ id }, { projection: { _id: 0 } });
-    chai.expect(await getFromCache(id)).to.deep.equal(inDatabase);
+    chai.expect(await readClass(id)).to.deep.equal({ obj: inDatabase, isCached: true });
 
     // call
     const spyRead = sinon.spy(DbOpsUtils, 'getOne');
@@ -131,8 +133,32 @@ describe('Cache Functional', function () {
   }).timeout(20000);
 
   /**
-   * a change that no notification tells (another process whose notification was lost, a change by hand): the change
-   * stream brings it
+   * some of the objects are cached, some are not: only the others are read in the database
+   */
+  it('should read in the database only the objects that are not cached', async () => {
+    const cachedIDs = [await createClass('Physics'), await createClass('Chemistry')];
+    const otherID = TestConstants.Classes[1].id;
+
+    // call
+    const spyFind = sinon.spy(DbOpsUtils, 'getAllByIDs');
+    const ids = [cachedIDs[0], otherID, cachedIDs[1]];
+    const res = await ClassesService.getAllByIDs(ids, { _id: 0, id: 1 }, _ctx);
+
+    // check
+    chai.expect(res.value.map((obj) => obj.id)).to.have.members(ids);
+    chai.expect(spyFind.callCount).to.equal(1);
+    chai.expect(spyFind.firstCall.args[1]).to.deep.equal([otherID]);
+
+    // case: a list with a filter is always read in the database, entirely
+    const spyAll = sinon.spy(DbOpsUtils, 'getAll');
+    const resAll = await send('get', `?id=${ids.join(',')}&projection=id`);
+    chai.expect(resAll.body.data.map((obj) => obj.id)).to.have.members(ids);
+    chai.expect(spyAll.callCount).to.equal(1);
+  }).timeout(20000);
+
+  /**
+   * a change that no notification tells (another pod, a change of many objects, a change by hand): the change stream
+   * tells it, and the class is read again
    */
   it('should follow the changes without a notification', async () => {
     const id = await createClass('Physics');
@@ -140,13 +166,14 @@ describe('Cache Functional', function () {
 
     // call: changed in the database, with and without counting the change
     await collection.updateOne({ id }, { $set: { name: 'Physics 1' }, $inc: { modifiedCount: 1 } });
-    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 1', 'a counted change');
+    await waitUntil(async () => (await readClass(id)).obj.name === 'Physics 1', 'a counted change');
+    await waitUntil(async () => (await readClass(id)).isCached, 'the changed class');
     await collection.updateOne({ id }, { $set: { name: 'Physics 2' } });
-    await waitUntil(async () => (await getFromCache(id))?.name === 'Physics 2', 'a change by hand');
+    await waitUntil(async () => (await readClass(id)).obj.name === 'Physics 2', 'a change by hand');
 
     // call: removed
     await collection.deleteOne({ id });
-    await waitUntil(async () => !(await getFromCache(id)), 'the removed class');
+    await waitUntil(async () => !(await readClass(id)).obj, 'the removed class');
     chai.expect((await ClassesService.getOne(id, {}, _ctx)).status).to.equal(404);
     chai.expect(stubNotification.callCount).to.equal(0);
   }).timeout(20000);
@@ -161,7 +188,7 @@ describe('Cache Functional', function () {
     await collection.drop();
 
     // check
-    await waitUntil(async () => !(await getFromCache(id)), 'the dropped collection');
+    await waitUntil(async () => !(await readClass(id)).obj, 'the dropped collection');
     chai.expect((await send('get', `/${id}`)).status).to.equal(404);
   }).timeout(20000);
 });
