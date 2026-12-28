@@ -6,14 +6,17 @@
  *   job        { jobType: 'email', titleID: 'jobs.email.signup', params: { email: 'jane.smith@testdomain.test' } }
  *     inner job  { titleID: 'jobs.email.send' }
  *
- * - an email of a school (an invitation, a setup link): its job is in the school, its admins see it
- * - an email without a school (the reset of a password, a public form): its job is in the Portal School, only the portal
- *   admins see it (the admins of a school do not see who forgot a password)
+ * - an email asked by an admin of a school (an invitation, a setup link): its job is in the school, its admins see it
+ * - an email asked by a portal admin (the first admin of a new school, an admin of another school): its job is in the
+ *   Portal School, where the portal admin sees it (a new school has no admin yet that could see a failure)
+ * - an email without a school (the reset of a password, a public form): its job is in the Portal School too, only the
+ *   portal admins see it (the admins of a school do not see who forgot a password)
  * - the job only shows the work: the email is sent also when the jobs service does not answer
  * - the email is not sent when its job was cancelled before
  */
 const EventsRest = require('../rest/events.rest.js');
 const JobsRest = require('../rest/jobs.rest.js');
+const UsersRest = require('../rest/users.rest.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 
 const { State } = JobsRest.Constants;
@@ -21,12 +24,17 @@ const { State } = JobsRest.Constants;
 const Private = {
   /**
    * the context of the calls of the job: its school and its user
-   * example: { tenantID: 'school1', userID: 'user1', ... } (an invitation) -> the same
+   * _ctx.roles: the roles of the user in the school of its request (portal-admin: in the Portal School); they stay in the
+   *   context when a portal admin invites into another school (users-auth.signup.service.js)
+   * example: { tenantID: 'school1', roles: ['admin'], ... } (an invitation) -> the same
+   * example: { tenantID: 'school1', roles: ['portal-admin'], ... } (the first admin of school1) -> { tenantID: <the
+   *   Portal School>, ... }
    * example: { } (the reset of a password: no school, nobody logged in) -> { tenantID: <the Portal School>,
    *   userID: 'anonymous', username: 'anonymous' } (the user of its event too)
    */
   getJobCtx: (_ctx) => {
-    if (_ctx.tenantID) {
+    const isPortalAdmin = _ctx.roles?.includes(UsersRest.Constants.Roles.PortalAdmin);
+    if (_ctx.tenantID && !isPortalAdmin) {
       return _ctx;
     }
     const jobCtx = { ..._ctx, tenantID: process.env.SMALL_API_PORTAL_SCHOOL_ID };

@@ -272,4 +272,77 @@ describe('Users Auth Service', function () {
       await UsersAuthService.init();
     }
   }).timeout(10000);
+
+  /**
+   * the public form: the same answer for a known and for an unknown address (also written with capitals), given before the
+   * work is done; the work goes on after it
+   */
+  it('should resetPasswordForReq answer before the work, the same for every address', async () => {
+    const testUser = _.cloneDeep(TestConstants.UsersAuth[0]);
+
+    // stub: the first call to the database does not answer until it is released
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    UsersAuthServiceLocal.putEmailTimestamp.callsFake(async (config, username) => {
+      await released;
+      const notFound = { status: 404, error: { message: 'Not found', error: new Error('Not found') } };
+      return username === testUser.id ? { status: 200, value: {} } : notFound;
+    });
+    sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: { ...testUser } });
+    sinon.stub(EventsRest, 'raiseEventForObject').resolves({ status: 200 });
+    const stubEmail = sinon.stub(EmailsUtils, 'sendEmail').resolves({ status: 200, value: {} });
+
+    // call: both answers come while the database does not answer
+    const known = await UsersAuthService.resetPasswordForReq({ username: testUser.id.toUpperCase() }, _ctx);
+    const unknown = await UsersAuthService.resetPasswordForReq({ username: 'Nobody@testdomain.test' }, _ctx);
+
+    // check: the normalized address and the type, nothing sent yet
+    chai.expect(known).to.deep.equal({ status: 200, value: { username: testUser.id, type: testUser.type } });
+    const unknownValue = { username: 'nobody@testdomain.test', type: testUser.type };
+    chai.expect(unknown).to.deep.equal({ status: 200, value: unknownValue });
+    chai.expect(stubEmail.callCount).to.equal(0);
+
+    // check: the work goes on after the answers, only the known address gets an email
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    chai.expect(stubEmail.args.map((args) => args[0])).to.deep.equal([testUser.id]);
+  }).timeout(10000);
+
+  /**
+   * the public form: a request that is not valid is refused, nothing is done; a failure of the work after the answer is
+   * logged without the address, and nothing is thrown
+   */
+  it('should resetPasswordForReq refuse a request that is not valid, and log a failure of the work', async () => {
+    const username = TestConstants.UsersAuth[0].id;
+
+    // case: not valid
+    const res = await UsersAuthService.resetPasswordForReq({ username, extra: 1 }, _ctx);
+    chai.expect(res.status).to.equal(400);
+    chai.expect(res.error.message).to.equal('Failed to validate schema. Error: "extra" is not allowed');
+    chai.expect(UsersAuthServiceLocal.putEmailTimestamp.callCount).to.equal(0);
+
+    // case: the work fails (an answer with an error, an exception): the same answer, a log without the address; an
+    // address without an account is not logged
+    const fail = (status) => ({ status, error: { message: 'Test error message', error: new Error('Test error') } });
+    const cases = [
+      { stub: () => sinon.stub(DbOpsUtils, 'getOne').resolves(fail(500)), log: 'the reset failed (status 500)' },
+      { stub: () => DbOpsUtils.getOne.rejects(new Error('Test throw')), log: 'Test throw' },
+      { stub: () => DbOpsUtils.getOne.resolves(fail(404)), log: null },
+    ];
+    for (const { stub, log } of cases) {
+      stub();
+      const spyLog = sinon.spy(console, 'log');
+      const r = await UsersAuthService.resetPasswordForReq({ username }, _ctx);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const logs = spyLog.args.map((args) => args.join(' ')).filter((line) => line.includes('the reset failed'));
+      spyLog.restore();
+
+      chai.expect(r.status).to.equal(200);
+      chai.expect(logs.length).to.equal(log ? 1 : 0);
+      if (log) {
+        chai.expect(logs[0]).to.include(log);
+        chai.expect(logs[0]).to.not.include(username);
+      }
+    }
+  }).timeout(10000);
 });

@@ -269,7 +269,7 @@ const Public = {
   },
 
   /**
-   * reset password
+   * reset password (the public form): the same answer, at the same time, for a known and for an unknown address
    */
   resetPassword: async (req, res, next) => {
     let _ctx = req._ctx;
@@ -284,14 +284,8 @@ const Public = {
         )}`
       );
 
-      // reset password
-      const r = await UsersAuthService.resetPassword(req.body, _ctx);
-
-      // an unknown address gets the same answer as a known one (nothing is sent): the answer does not tell
-      // if an account exists
-      if (r.status === 404) {
-        return res.status(200).json({ username: req.body.username, type: UsersAuthConstants.Type });
-      }
+      // reset password (answered before the work is done)
+      const r = await UsersAuthService.resetPasswordForReq(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

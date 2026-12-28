@@ -1021,8 +1021,8 @@ describe('Users Auth Controller', function () {
     const testUser = testUsers[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'resetPassword').callsFake(() => {
-      console.log(`\nUsersAuthService.resetPassword called\n`);
+    let stubService = sinon.stub(UsersAuthService, 'resetPasswordForReq').callsFake(() => {
+      console.log(`\nUsersAuthService.resetPasswordForReq called\n`);
       return {
         status: 200,
         value: testUser,
@@ -1045,24 +1045,6 @@ describe('Users Auth Controller', function () {
   }).timeout(10000);
 
   /**
-   * reset password for an unknown address: the same answer as for a known one
-   */
-  it('should reset password answer the same for an unknown address', async () => {
-    // stub: no such account
-    sinon.stub(UsersAuthService, 'resetPassword').returns({ status: 404, error: { message: 'Not found x' } });
-
-    // call
-    const res = await supertest(TestConstants.WebServer)
-      .post(`${UsersAuthConstants.ApiPath}/reset-password`)
-      .set('Origin', TestConstants.WebServer)
-      .send({ username: 'nobody@testdomain.test' });
-
-    // check: the answer of a known address
-    chai.expect(res.status).to.equal(200);
-    chai.expect(res.body).to.deep.equal({ username: 'nobody@testdomain.test', type: UsersAuthConstants.Type });
-  }).timeout(10000);
-
-  /**
    * reset password fail
    */
   it('should reset password fail', async () => {
@@ -1070,8 +1052,8 @@ describe('Users Auth Controller', function () {
     const testUser = testUsers[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'resetPassword').callsFake(() => {
-      console.log(`\nUsersAuthService.resetPassword called\n`);
+    let stubService = sinon.stub(UsersAuthService, 'resetPasswordForReq').callsFake(() => {
+      console.log(`\nUsersAuthService.resetPasswordForReq called\n`);
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error') } };
     });
 
@@ -1096,8 +1078,8 @@ describe('Users Auth Controller', function () {
     const testUser = testUsers[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'resetPassword').callsFake(() => {
-      console.log(`\nUsersAuthService.resetPassword called\n`);
+    let stubService = sinon.stub(UsersAuthService, 'resetPasswordForReq').callsFake(() => {
+      console.log(`\nUsersAuthService.resetPasswordForReq called\n`);
       throw new Error('Test error message');
     });
 

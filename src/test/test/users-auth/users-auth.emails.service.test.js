@@ -169,4 +169,28 @@ describe('Users Auth Emails Service', function () {
     await UsersAuthEmailsService.send(stubSend, config, username, resetArgs, userCtx);
     chai.expect(stubPost.secondCall.args[1]).to.deep.equal({ ...userCtx, tenantID });
   }).timeout(10000);
+
+  /**
+   * an email asked by a portal admin for a school (its first admin, or another one): the job is in the Portal School, with
+   * the portal admin as its user; the email is sent with the context of the school (its name is in the email)
+   */
+  it('should send an email asked by a portal admin with a job of the portal school', async () => {
+    const { stubPost } = stubJob();
+    const user = { userID: 'portalAdmin1', username: 'portal.admin@testdomain.test' };
+
+    // call
+    const portalAdminCtx = { ..._ctx, ...user, roles: ['portal-admin'] };
+    await UsersAuthEmailsService.send(stubSend, config, username, args, portalAdminCtx);
+
+    // check
+    chai
+      .expect(stubPost.firstCall.args[1])
+      .to.deep.equal({ ...portalAdminCtx, tenantID: TestConstants.PortalSchoolID });
+    chai.expect(stubSend.firstCall.args[3]).to.deep.equal(portalAdminCtx);
+
+    // case: an admin of the school: the job is in the school
+    const adminCtx = { ..._ctx, ...user, roles: ['admin'] };
+    await UsersAuthEmailsService.send(stubSend, config, username, args, adminCtx);
+    chai.expect(stubPost.secondCall.args[1]).to.deep.equal(adminCtx);
+  }).timeout(10000);
 });
