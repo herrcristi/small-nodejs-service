@@ -26,8 +26,8 @@ describe('Jobs Service getAll', function () {
   it('should getAllForReq with success', async () => {
     // stub: no job without activity (the first read), then the list
     const jobs = [
-      { id: 'job2', name: 'resync', state: 'inprogress', percentage: 33.333333333333336, expiresAt: new Date() },
-      { id: 'job1', name: 'resync', state: 'success', percentage: 100, expiresAt: new Date() },
+      { id: 'job2', jobType: 'resync', state: 'inprogress', percentage: 33.333333333333336, expiresAt: new Date() },
+      { id: 'job1', jobType: 'resync', state: 'success', percentage: 100, expiresAt: new Date() },
     ];
     const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
     stubGetAll.onFirstCall().resolves(none);
@@ -35,7 +35,7 @@ describe('Jobs Service getAll', function () {
     sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 2 });
 
     // call
-    const res = await JobsService.getAllForReq({ query: { name: 'resync' } }, _ctx);
+    const res = await JobsService.getAllForReq({ query: { jobType: 'resync' } }, _ctx);
 
     // check: the filter of the inactive jobs: not ended, their last activity is older than 5 minutes
     const { filter } = stubGetAll.firstCall.args[1];
@@ -47,8 +47,8 @@ describe('Jobs Service getAll', function () {
     chai.expect(stubGetAll.secondCall.args[1].sort).to.deep.equal({ createdTimestamp: -1 });
     chai.expect(res.status).to.equal(200);
     chai.expect(res.value.data).to.deep.equal([
-      { id: 'job2', name: 'resync', state: 'inprogress', percentage: 33.33 },
-      { id: 'job1', name: 'resync', state: 'success', percentage: 100 },
+      { id: 'job2', jobType: 'resync', state: 'inprogress', percentage: 33.33 },
+      { id: 'job1', jobType: 'resync', state: 'success', percentage: 100 },
     ]);
     chai.expect(res.value.meta.count).to.equal(2);
   }).timeout(10000);
@@ -62,17 +62,18 @@ describe('Jobs Service getAll', function () {
     const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
     stubGetAll.onCall(0).resolves({ status: 200, value: [{ id: 'job1' }] });
     stubGetAll.onCall(1).resolves(none); // its inner jobs with inner jobs
-    stubGetAll.onCall(2).resolves({ status: 200, value: [{ id: 'job1' }] }); // the list, only the ids asked
+    stubGetAll.onCall(2).resolves({ status: 200, value: [{ state: 'cancelled' }] }); // the states of its inner jobs
+    stubGetAll.onCall(3).resolves({ status: 200, value: [{ id: 'job1' }] }); // the list, only the ids asked
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves({ status: 200, value: { id: 'job1' } });
     const stubPutAll = sinon.stub(DbOpsUtils, 'putAll').resolves({ status: 200, value: 1 });
-    sinon.stub(DbOpsUtils, 'getAllValues').resolves({ status: 200, value: ['cancelled'] });
 
     // call
     const res = await JobsService.getAll({ filter: {}, projection: { _id: 0, id: 1 } }, _ctx, null);
 
     // check: its inner jobs, then the job
-    chai.expect(stubPutAll.firstCall.args[2]).to.deep.equal({ state: 'cancelled' });
-    chai.expect(stubPut.secondCall.args.slice(1, 3)).to.deep.equal(['job1', { state: 'cancelled' }]);
+    chai.expect(stubPutAll.firstCall.args[2].state).to.equal('cancelled');
+    chai.expect(stubPut.secondCall.args[1]).to.equal('job1');
+    chai.expect(stubPut.secondCall.args[2].state).to.equal('cancelled');
 
     // check: the list, on the primary
     chai.expect(stubGetAll.lastCall.args[3]).to.deep.equal({ readPreference: 'primary' });

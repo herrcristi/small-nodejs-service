@@ -20,55 +20,24 @@ describe('Jobs Service getOne', function () {
   after(async function () {});
 
   /**
-   * a job with its inner jobs in it, in their order; the fields of the database are not answered
+   * a job with its inner jobs in it (their places in it: jobs.utils.test.js); the fields of the service are not answered
    */
   it('should getOne with success', async () => {
-    // stub: an active job, its inner jobs in any order
-    const now = new Date().toISOString();
-    const job = {
-      id: 'job1',
-      type: 'job',
-      name: 'resync',
-      state: 'inprogress',
-      percentage: 18,
-      lastModifiedTimestamp: now,
-    };
-    const inner = { type: 'inner-job', jobID: 'job1', state: 'inprogress', expiresAt: new Date(), jobQuota: 30 };
-    const innerJobs = [
-      { ...inner, id: 'members1', name: 'members', parentID: 'groups1', position: 1, quota: 50, percentage: 0 },
-      { ...inner, id: 'names1', name: 'names', parentID: 'groups1', position: 0, quota: 50, percentage: 60 },
-      { ...inner, id: 'groups1', name: 'groups', parentID: 'job1', position: 1, quota: 60, percentage: 30 },
-      { ...inner, id: 'students1', name: 'students', parentID: 'job1', position: 0, quota: 40, percentage: 0 },
-    ];
-    sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: job });
-    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: innerJobs });
+    // stub: an active job
+    const job = { id: 'job1', titleID: 'resync', state: 'inprogress', lastModifiedTimestamp: new Date().toISOString() };
+    const innerJob = { id: 'students1', titleID: 'students', state: 'inprogress', percentage: 18, quota: 100 };
+    const saved = { ...innerJob, jobID: 'job1', parentID: 'job1', position: 0, expiresAt: new Date() };
+    sinon
+      .stub(DbOpsUtils, 'getOne')
+      .resolves({ status: 200, value: { ...job, percentage: 18, expiresAt: new Date() } });
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [saved] });
 
     // call: no fields asked (the projection of a request without one)
     const res = await JobsService.getOne('job1', { _id: 0 }, _ctx);
 
     // check
     chai.expect(stubGetAll.firstCall.args[1].filter).to.deep.equal({ jobID: 'job1' });
-    const fields = { type: 'inner-job', state: 'inprogress' };
-    chai.expect(res).to.deep.equal({
-      status: 200,
-      value: {
-        ...job,
-        innerJobs: [
-          { ...fields, id: 'students1', name: 'students', quota: 40, percentage: 0 },
-          {
-            ...fields,
-            id: 'groups1',
-            name: 'groups',
-            quota: 60,
-            percentage: 30,
-            innerJobs: [
-              { ...fields, id: 'names1', name: 'names', quota: 50, percentage: 60 },
-              { ...fields, id: 'members1', name: 'members', quota: 50, percentage: 0 },
-            ],
-          },
-        ],
-      },
-    });
+    chai.expect(res).to.deep.equal({ status: 200, value: { ...job, percentage: 18, innerJobs: [innerJob] } });
   }).timeout(10000);
 
   /**
@@ -102,8 +71,9 @@ describe('Jobs Service getOne', function () {
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves({ status: 200, value: { id: 'job1' } });
     sinon.stub(DbOpsUtils, 'putAll').resolves({ status: 200, value: 1 });
-    sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] });
-    sinon.stub(DbOpsUtils, 'getAllValues').resolves({ status: 200, value: ['success', 'cancelled'] });
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
+    stubGetAll.onFirstCall().resolves({ status: 200, value: [] }); // no inner job has inner jobs
+    stubGetAll.onSecondCall().resolves({ status: 200, value: [{ state: 'success' }, { state: 'cancelled' }] });
 
     // case: 6 minutes without activity
     const job = { id: 'job1', type: 'job', state: 'inprogress', percentage: 50, lastModifiedTimestamp: old };
@@ -114,7 +84,7 @@ describe('Jobs Service getOne', function () {
     // check: the write that claims it has the time in its filter, then the job ends
     const { filter } = stubPut.firstCall.args[5];
     chai.expect(filter.lastModifiedTimestamp.$lt).to.be.a('string');
-    chai.expect(stubPut.secondCall.args[2]).to.deep.equal({ state: 'cancelled' });
+    chai.expect(stubPut.secondCall.args[2].state).to.equal('cancelled');
     chai.expect(stubGetOne.secondCall.args[4]).to.deep.equal({ readPreference: 'primary' });
     chai.expect(res.value).to.deep.equal({ state: 'cancelled' });
 

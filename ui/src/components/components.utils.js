@@ -16,6 +16,9 @@ const DiacriticsLetters = { a: 'aăâ', i: 'iî', s: 'sșş', t: 'tțţ' };
 // the characters that have a meaning in a regular expression (and the / around it): a search finds them as they are
 const RegExpCharacters = /[.*+?^${}()|[\]\\/]/g;
 
+// the states of a job that did not end (JobsConstants.NotEndedStates of the server)
+const JobNotEndedStates = new Set(['notstarted', 'started', 'inprogress']);
+
 const Utils = {
   /**
    * a spinner or a loader is shown only when a call takes longer than this (ms): a fast call shows nothing
@@ -214,6 +217,10 @@ const Utils = {
     'target.name': 'target',
     message: 'message',
     '_lang_end.message': 'message',
+    title: 'title',
+    jobType: 'type',
+    state: 'state',
+    percentage: 'progress',
     timestamp: 'timestamp',
     createdTimestamp: 'timestamp',
     class: 'class',
@@ -268,7 +275,7 @@ const Utils = {
       }
     }
     // small width
-    const smallWidthFields = new Set(['credits', 'required', 'severity']);
+    const smallWidthFields = new Set(['credits', 'required', 'severity', 'state']);
     for (const hitem of h) {
       if (
         smallWidthFields.has(Utils.fieldsTitlesMap[hitem.key]) ||
@@ -375,6 +382,43 @@ const Utils = {
       default:
         return 'grey';
     }
+  },
+
+  /**
+   * if a job (or an inner job) with this state has ended
+   */
+  isJobEnded: (state) => !JobNotEndedStates.has(state),
+
+  /**
+   * color for the state of a job
+   */
+  getJobStateColor: (state) => {
+    switch (state) {
+      case 'success':
+        return 'green';
+
+      case 'failed':
+        return 'red';
+
+      case 'started':
+      case 'inprogress':
+        return 'blue';
+
+      case 'notstarted':
+      case 'cancelled':
+      default:
+        return 'grey';
+    }
+  },
+
+  /**
+   * text for the type of a job (jobType: the kind of work, given by its caller), in the language of the UI: the
+   * translation job.type.<type>, otherwise the type itself; a type that needs its own display (its params) is formatted by
+   * its type too
+   */
+  getJobTypeText: (jobType, t, te) => {
+    const key = `job.type.${jobType}`;
+    return te(key) ? t(key) : jobType;
   },
 
   /**
@@ -632,14 +676,15 @@ const Utils = {
 
     /**
      * update
+     * options: { successKey? } the text of the success
      * returns true when updated (the snackbar tells the result)
      */
-    update: async (apiFn, itemID, payload, snackbar, t) => {
+    update: async (apiFn, itemID, payload, snackbar, t, options = null) => {
       try {
         await apiFn.update(itemID, payload);
 
         if (snackbar) {
-          snackbar.text.value = t('update.success') || 'Updated';
+          snackbar.text.value = t(options?.successKey || 'update.success');
           snackbar.color.value = 'success';
           snackbar.ref.value = true;
         }

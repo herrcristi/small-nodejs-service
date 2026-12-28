@@ -260,6 +260,7 @@ const Api = {
   // Jobs API: the progress of the long works of a school (getJobs without the inner jobs)
   getJobs: (params) => instance.get(`/jobs?${params}`),
   getJob: (id) => instance.get(`/jobs/${id}`),
+  updateJobState: (id, data) => instance.put(`/jobs/${id}/state`, data), // only { state: 'cancelled' }
 
   // Classes API
   getClasses: (params) => instance.get(`/classes?${params}`),

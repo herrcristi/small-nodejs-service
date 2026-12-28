@@ -127,10 +127,9 @@ describe('Database Functional', function () {
   }).timeout(10000);
 
   /**
-   * operations on several objects: postAll inserts them, putAll changes the ones of a filter, getAllValues gives the
-   * values of a field once each
+   * operations on several objects: postAll inserts them, putAll changes the ones of a filter
    */
-  it('should operations postAll, putAll and getAllValues', async () => {
+  it('should operations postAll and putAll', async () => {
     const config = { serviceName: 'ServiceTest', collection: database.collection('dbtests') };
 
     // post all
@@ -142,10 +141,6 @@ describe('Database Functional', function () {
     const resPost = await DBOpsUtils.postAll(config, objs, _ctx);
     chai.expect(resPost.status).to.equal(201);
     chai.expect(resPost.value.map((obj) => obj.modifiedCount)).to.deep.equal([1, 1, 1]);
-
-    // get all values: each one once
-    const resValues = await DBOpsUtils.getAllValues(config, 'status', { filter: {} }, _ctx);
-    chai.expect([...resValues.value].sort()).to.deep.equal(['active', 'pending']);
 
     // put all: only the pending ones, each change is counted
     const resPut = await DBOpsUtils.putAll(config, { filter: { status: 'pending' } }, { status: 'disabled' }, _ctx);
@@ -1327,7 +1322,6 @@ describe('Database Functional', function () {
     // call: a time limit of 10 seconds
     await DBOpsUtils.getAll(config, { filter: {}, projection }, _ctx);
     await DBOpsUtils.getAllCount(config, { filter: {} }, _ctx);
-    await DBOpsUtils.getAllValues(config, 'name', { filter: {} }, _ctx);
     await DBOpsUtils.getOne(config, 'O1', projection, _ctx);
     await DBOpsUtils.post(config, { id: 'O2', name: 'Mary Jones' }, _ctx);
     await DBOpsUtils.postAll(config, [{ id: 'O3', name: 'David Jones' }], _ctx);
@@ -1348,7 +1342,6 @@ describe('Database Functional', function () {
     chai.expect(callOptions.map((item) => item.call)).to.deep.equal([
       'find', // getAll
       'countDocuments', // getAllCount
-      'distinct', // getAllValues
       'findOne', // getOne
       'insertOne', // post
       'insertMany', // postAll

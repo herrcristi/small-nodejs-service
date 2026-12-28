@@ -206,6 +206,7 @@ describe('Events Service', function () {
       'users.activate'
     );
     ids.push('schools.activate', 'schools.settings', 'schools.expire');
+    ids.push('jobs.cancel');
     for (const service of ['admins', 'students', 'professors']) {
       for (const action of ['restore', 'remove', 'relink', 'accountDeleted']) {
         ids.push(`${service}.${action}`);

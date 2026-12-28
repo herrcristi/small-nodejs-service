@@ -7,6 +7,7 @@ const TestsUtils = require('../../tests.utils.js');
 
 const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 const JobsDatabase = require('../../../services/jobs/jobs.database.js');
+const EventsRest = require('../../../services/rest/events.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
@@ -16,22 +17,23 @@ describe('Jobs Functional', function () {
 
   // a job in two parts, the second one in two parts too
   const resync = {
-    name: 'resync',
+    jobType: 'resync',
+    titleID: 'resync',
     innerJobs: [
-      { name: 'students', quota: 40 },
-      { name: 'groups', quota: 60, innerJobs: [{ name: 'names' }, { name: 'members' }] },
+      { titleID: 'students', quota: 40 },
+      { titleID: 'groups', quota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] },
     ],
   };
 
   /**
-   * the states and the percentages of a job and of all its inner jobs, by name
+   * the states and the percentages of a job and of all its inner jobs, by title
    * { resync: ['inprogress', 18], students: ['started', 0], ... }
    */
   const getProgress = async (jobID) => {
     const r = await JobsRest.getOne(jobID, null, _ctx);
     const progress = {};
     const add = (job) => {
-      progress[job.name] = [job.state, job.percentage];
+      progress[job.titleID] = [job.state, job.percentage];
       (job.innerJobs || []).forEach(add);
     };
     add(r.value);
@@ -82,9 +84,9 @@ describe('Jobs Functional', function () {
     });
 
     // students is started: the job is in progress
-    await JobsRest.putProgress(students.id, { state: 'started' }, _ctx);
+    await JobsRest.put(students.id, { state: 'started' }, _ctx);
     // names at 60: 30 of groups, 18 of the job
-    await JobsRest.putProgress(names.id, { percentage: 60 }, _ctx);
+    await JobsRest.put(names.id, { percentage: 60 }, _ctx);
     const progress = {
       resync: ['inprogress', 18],
       students: ['started', 0],
@@ -97,7 +99,7 @@ describe('Jobs Functional', function () {
     // a smaller percentage, the same one, an earlier state: nothing changes, but each one is an activity of the job
     const rBefore = await JobsRest.getOne(jobID, { modifiedCount: 1 }, _ctx);
     for (const objInfo of [{ percentage: 50 }, { percentage: 60 }, { state: 'started' }]) {
-      const r = await JobsRest.putProgress(names.id, objInfo, _ctx);
+      const r = await JobsRest.put(names.id, objInfo, _ctx);
       chai.expect(r.value).to.deep.equal({ id: names.id, jobID, state: 'inprogress', percentage: 60 });
     }
     chai.expect(await getProgress(jobID)).to.deep.equal(progress);
@@ -105,16 +107,16 @@ describe('Jobs Functional', function () {
     chai.expect(rAfter.value.modifiedCount).to.equal(rBefore.value.modifiedCount + 3);
 
     // groups follows its inner jobs, its progress can not be set
-    const rGroups = await JobsRest.putProgress(groups.id, { percentage: 90 }, _ctx);
+    const rGroups = await JobsRest.put(groups.id, { percentage: 90 }, _ctx);
     chai.expect(rGroups.status).to.equal(400);
 
     // names, then members end: groups ends; students ends: the job ends
-    await JobsRest.putProgress(names.id, { state: 'success' }, _ctx);
+    await JobsRest.put(names.id, { state: 'success' }, _ctx);
     chai.expect((await getProgress(jobID)).groups).to.deep.equal(['inprogress', 50]);
-    await JobsRest.putProgress(members.id, { state: 'success' }, _ctx);
+    await JobsRest.put(members.id, { state: 'success' }, _ctx);
     chai.expect((await getProgress(jobID)).groups).to.deep.equal(['success', 100]);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['inprogress', 60]);
-    await JobsRest.putProgress(students.id, { state: 'success' }, _ctx);
+    await JobsRest.put(students.id, { state: 'success' }, _ctx);
     chai.expect(await getProgress(jobID)).to.deep.equal({
       resync: ['success', 100],
       students: ['success', 100],
@@ -124,8 +126,8 @@ describe('Jobs Functional', function () {
     });
 
     // it ended: nothing changes it anymore
-    chai.expect((await JobsRest.putProgress(names.id, { state: 'failed' }, _ctx)).status).to.equal(409);
-    chai.expect((await JobsRest.putState(jobID, { state: 'cancelled' }, _ctx)).status).to.equal(409);
+    chai.expect((await JobsRest.put(names.id, { state: 'failed' }, _ctx)).status).to.equal(409);
+    chai.expect((await JobsRest.put(jobID, { state: 'cancelled' }, _ctx)).status).to.equal(409);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['success', 100]);
   }).timeout(10000);
 
@@ -142,16 +144,19 @@ describe('Jobs Functional', function () {
       { states: ['cancelled', 'failed'], state: 'failed' },
     ];
     for (const { states, state } of cases) {
-      const rJob = await JobsRest.post({ name: 'resync', innerJobs: [{ name: 'students' }, { name: 'groups' }] }, _ctx);
+      const rJob = await JobsRest.post(
+        { jobType: 'resync', titleID: 'resync', innerJobs: [{ titleID: 'students' }, { titleID: 'groups' }] },
+        _ctx
+      );
       const jobID = rJob.value.id;
       const [students, groups] = rJob.value.innerJobs;
 
       // the first one ended: the job goes on
-      await JobsRest.putProgress(students.id, { state: states[0], percentage: 50 }, _ctx);
+      await JobsRest.put(students.id, { state: states[0], percentage: 50 }, _ctx);
       chai.expect((await getProgress(jobID)).resync[0], states).to.equal('inprogress');
 
       // both
-      await JobsRest.putProgress(groups.id, { state: states[1], percentage: 50 }, _ctx);
+      await JobsRest.put(groups.id, { state: states[1], percentage: 50 }, _ctx);
       chai.expect((await getProgress(jobID)).resync[0], states).to.equal(state);
     }
   }).timeout(10000);
@@ -161,19 +166,19 @@ describe('Jobs Functional', function () {
    * time end the job
    */
   it('should follow inner jobs updated at the same time', async () => {
-    const innerJobs = Array.from({ length: 40 }, (value, index) => ({ name: `part ${index}` }));
-    const rJob = await JobsRest.post({ name: 'resync', innerJobs }, _ctx);
+    const innerJobs = Array.from({ length: 40 }, (value, index) => ({ titleID: `part ${index}` }));
+    const rJob = await JobsRest.post({ jobType: 'resync', titleID: 'resync', innerJobs }, _ctx);
     const jobID = rJob.value.id;
 
     // each one goes to 50, twice (the second time nothing is added)
     const updates = [...rJob.value.innerJobs, ...rJob.value.innerJobs].map((innerJob) =>
-      JobsRest.putProgress(innerJob.id, { percentage: 50 }, _ctx)
+      JobsRest.put(innerJob.id, { percentage: 50 }, _ctx)
     );
     await Promise.all(updates);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['inprogress', 50]);
 
     // all of them end together
-    const ends = rJob.value.innerJobs.map((innerJob) => JobsRest.putProgress(innerJob.id, { state: 'success' }, _ctx));
+    const ends = rJob.value.innerJobs.map((innerJob) => JobsRest.put(innerJob.id, { state: 'success' }, _ctx));
     const results = await Promise.all(ends);
     results.forEach((r) => chai.expect(r.status).to.equal(200));
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['success', 100]);
@@ -187,8 +192,8 @@ describe('Jobs Functional', function () {
     const jobID = rJob.value.id;
     const [students, groups] = rJob.value.innerJobs;
     const [names, members] = groups.innerJobs;
-    await JobsRest.putProgress(students.id, { state: 'success' }, _ctx);
-    await JobsRest.putProgress(names.id, { percentage: 20 }, _ctx);
+    await JobsRest.put(students.id, { state: 'success' }, _ctx);
+    await JobsRest.put(names.id, { percentage: 20 }, _ctx);
 
     // 4 minutes: it goes on
     await setLastActivity(jobID, 4);
@@ -203,7 +208,7 @@ describe('Jobs Functional', function () {
       names: ['cancelled', 20],
       members: ['cancelled', 0],
     });
-    const rLate = await JobsRest.putProgress(members.id, { percentage: 10 }, _ctx);
+    const rLate = await JobsRest.put(members.id, { percentage: 10 }, _ctx);
     chai.expect(rLate.status).to.equal(409);
 
     // the list cancels them too, also with a filter on the state
@@ -220,18 +225,24 @@ describe('Jobs Functional', function () {
    * after the timeout, with the state of its inner jobs
    */
   it('should end a job whose inner jobs all ended', async () => {
-    const rJob = await JobsRest.post({ name: 'resync', innerJobs: [{ name: 'students' }] }, _ctx);
+    const rJob = await JobsRest.post(
+      { jobType: 'resync', titleID: 'resync', innerJobs: [{ titleID: 'students' }] },
+      _ctx
+    );
     const jobID = rJob.value.id;
     const collection = await JobsDatabase.innerJobsCollection(_ctx);
     await collection.updateMany({ jobID }, { $set: { state: 'success', percentage: 100 } });
 
     // the caller sends its last update again: the job ends
-    const r = await JobsRest.putProgress(rJob.value.innerJobs[0].id, { state: 'success' }, _ctx);
+    const r = await JobsRest.put(rJob.value.innerJobs[0].id, { state: 'success' }, _ctx);
     chai.expect(r.status).to.equal(200);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['success', 100]);
 
     // the caller has stopped: the timeout ends it, as a success
-    const rOther = await JobsRest.post({ name: 'resync', innerJobs: [{ name: 'students' }] }, _ctx);
+    const rOther = await JobsRest.post(
+      { jobType: 'resync', titleID: 'resync', innerJobs: [{ titleID: 'students' }] },
+      _ctx
+    );
     await collection.updateMany({ jobID: rOther.value.id }, { $set: { state: 'success', percentage: 100 } });
     await setLastActivity(rOther.value.id, 6);
     chai.expect((await getProgress(rOther.value.id)).resync).to.deep.equal(['success', 100]);
@@ -244,12 +255,12 @@ describe('Jobs Functional', function () {
     const rJob = await JobsRest.post(resync, _ctx);
     const jobID = rJob.value.id;
     const [students, groups] = rJob.value.innerJobs;
-    await JobsRest.putProgress(groups.innerJobs[0].id, { state: 'failed', percentage: 40 }, _ctx);
-    await JobsRest.putProgress(students.id, { percentage: 10 }, _ctx);
+    await JobsRest.put(groups.innerJobs[0].id, { state: 'failed', percentage: 40 }, _ctx);
+    await JobsRest.put(students.id, { percentage: 10 }, _ctx);
 
     // cancelled, but names failed before
-    const r = await JobsRest.putState(jobID, { state: 'cancelled' }, _ctx);
-    chai.expect(r).to.deep.equal({ status: 200, value: { id: jobID, state: 'failed' } });
+    const r = await JobsRest.put(jobID, { state: 'cancelled' }, _ctx);
+    chai.expect(r).to.deep.equal({ status: 200, value: { id: jobID, jobID, state: 'failed', percentage: 16 } });
     chai.expect(await getProgress(jobID)).to.deep.equal({
       resync: ['failed', 16],
       students: ['cancelled', 10],
@@ -259,16 +270,112 @@ describe('Jobs Functional', function () {
     });
 
     // a job that does not exist
-    chai.expect((await JobsRest.putState('unknown', { state: 'failed' }, _ctx)).status).to.equal(404);
-    chai.expect((await JobsRest.putProgress('unknown', { percentage: 1 }, _ctx)).status).to.equal(404);
+    chai.expect((await JobsRest.put('unknown', { state: 'failed' }, _ctx)).status).to.equal(404);
+    chai.expect((await JobsRest.put('unknown', { percentage: 1 }, _ctx)).status).to.equal(404);
+  }).timeout(10000);
+
+  /**
+   * the texts of a job and of its inner jobs, translated with their params; a change of one field leaves the others, also
+   * over patch
+   */
+  it('should change the title and the message', async () => {
+    const params = { school: 'North High School' };
+    const students = { titleID: 'students', messageID: 'not started for {school}', params };
+    const rJob = await JobsRest.post({ ...resync, titleID: 'Fix {school}', params, innerJobs: [students] }, _ctx);
+    const jobID = rJob.value.id;
+    const innerJobID = rJob.value.innerJobs[0].id;
+    chai.expect(rJob.value._lang_en).to.deep.equal({ state: 'Not started', title: 'Fix North High School' });
+    chai.expect(rJob.value.innerJobs[0]._lang_en.message).to.equal('not started for North High School');
+
+    // only the message of the job: it does not start
+    const message = { messageID: '{done} of {total}', params: { done: 10, total: 40 } };
+    const rMessage = await JobsRest.patch(jobID, { set: message }, _ctx);
+    chai.expect(rMessage.value).to.deep.equal({ id: jobID, jobID, state: 'notstarted', percentage: 0 });
+
+    // the message, the state and the percentage of the inner job together
+    await JobsRest.patch(innerJobID, { set: { ...message, state: 'inprogress', percentage: 25 } }, _ctx);
+    const rGetOne = await JobsRest.getOne(jobID, null, _ctx);
+    const job = rGetOne.value;
+    chai.expect(job).to.deep.include({ jobType: 'resync', titleID: 'Fix {school}', params: message.params });
+    chai.expect(job).to.include({ state: 'inprogress', percentage: 25 });
+    const title = 'Fix North High School';
+    chai.expect(job._lang_en).to.deep.equal({ state: 'In progress', title, message: '10 of 40' });
+    chai.expect(job._lang_ro.state).to.equal('În desfășurare');
+    chai.expect(job.innerJobs[0]._lang_en).to.deep.equal({
+      state: 'In progress',
+      title: 'students',
+      message: '10 of 40',
+    });
+
+    // the list is searched by the texts shown
+    const rFound = await JobsRest.getAll('_lang_en.title=/north/i&projection=id', _ctx);
+    chai.expect(rFound.value).to.deep.equal([{ id: jobID }]);
+  }).timeout(10000);
+
+  /**
+   * a caller does its work in steps and updates its inner job before each one; an admin cancels the job in the UI: the
+   * caller gets 409 for its next update and stops (jobs.rest.js: how a caller works)
+   */
+  it('should stop the caller of a job that is cancelled', async () => {
+    const rJob = await JobsRest.post(resync, _ctx);
+    const jobID = rJob.value.id;
+    const [students] = rJob.value.innerJobs;
+    const cancel = async (method, body) => {
+      return await supertest(TestConstants.WebServer)
+        [method](`${JobsConstants.ApiPath}/${jobID}/state`)
+        .set('x-tenant-id', _ctx.tenantID)
+        .set('Origin', TestConstants.WebServer)
+        .send(body);
+    };
+
+    // the caller: 10 steps; the admin cancels during the 4th one
+    const steps = [];
+    const doWork = async () => {
+      for (let step = 0; step < 10; step++) {
+        const r = await JobsRest.put(students.id, { percentage: step * 10 }, _ctx);
+        if (r.status === 409) {
+          return 'stopped';
+        }
+        steps.push(step);
+        if (step === 3) {
+          const resCancel = await cancel('put', { state: 'cancelled' });
+          chai.expect(resCancel.status).to.equal(200);
+          chai.expect(resCancel.body).to.deep.equal({ id: jobID, jobID, state: 'cancelled', percentage: 12 });
+        }
+      }
+      return 'done';
+    };
+
+    // check: no step after the cancel, everything that did not end is cancelled
+    chai.expect(await doWork()).to.equal('stopped');
+    chai.expect(steps).to.deep.equal([0, 1, 2, 3]);
+    chai.expect(await getProgress(jobID)).to.deep.equal({
+      resync: ['cancelled', 12],
+      students: ['cancelled', 30],
+      groups: ['cancelled', 0],
+      names: ['cancelled', 0],
+      members: ['cancelled', 0],
+    });
+
+    // cancelled again (another admin): accepted, one event tells who did it
+    const resAgain = await cancel('patch', { set: { state: 'cancelled' } });
+    chai.expect(resAgain.status).to.equal(200);
+    const rEvents = await EventsRest.getAll('messageID=jobs.cancel', _ctx);
+    chai
+      .expect(rEvents.value.map((event) => event._lang_en.message))
+      .to.deep.equal([`Job 'resync' was cancelled by 'user.email'`]);
+
+    // an admin only cancels: no other change
+    const resProgress = await cancel('put', { state: 'success' });
+    chai.expect(resProgress.status).to.equal(400);
   }).timeout(10000);
 
   /**
    * the public routes: an admin reads the jobs of its school, the newest first, and one with its inner jobs
    */
   it('should read the jobs over the public routes', async () => {
-    const rFirst = await JobsRest.post({ name: 'first', innerJobs: [{ name: 'students' }] }, _ctx);
-    const rSecond = await JobsRest.post({ name: 'second', innerJobs: [{ name: 'students' }] }, _ctx);
+    const rFirst = await JobsRest.post({ ...resync, titleID: 'first', innerJobs: [{ titleID: 'students' }] }, _ctx);
+    const rSecond = await JobsRest.post({ ...resync, titleID: 'second', innerJobs: [{ titleID: 'students' }] }, _ctx);
     const collection = await JobsDatabase.collection(_ctx);
     const older = { createdTimestamp: '2026-01-01T00:00:00.000Z' };
     await collection.updateOne({ id: rFirst.value.id }, { $set: older });
@@ -279,7 +386,7 @@ describe('Jobs Functional', function () {
       .set('x-tenant-id', _ctx.tenantID)
       .set('Origin', TestConstants.WebServer);
     chai.expect(resList.status).to.equal(200);
-    chai.expect(resList.body.data.map((job) => job.name)).to.deep.equal(['second', 'first']);
+    chai.expect(resList.body.data.map((job) => job.titleID)).to.deep.equal(['second', 'first']);
     chai.expect(resList.body.meta.count).to.equal(2);
     chai.expect(resList.body.data[0]).to.not.have.any.keys('expiresAt', 'innerJobs', '_id');
 

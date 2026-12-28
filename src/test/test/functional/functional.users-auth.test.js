@@ -293,7 +293,7 @@ describe('Users Auth Functional', function () {
 
   /**
    * the routes of each role (config.roles.routes.json), with real sessions: every member reads the classes of its
-   * school, only its admin changes them and reads the events, the admins and the jobs; the routes of the portal are only for
+   * school, only its admin changes them and reads the events and the admins, reads and cancels the jobs; the routes of the portal are only for
    * the portal admins; the current user is read without a school
    */
   it('should give each role only its routes', async () => {
@@ -311,15 +311,18 @@ describe('Users Auth Functional', function () {
       chai.expect((await api('get', `${AuthPath}/me`, { cookie })).status, role).to.equal(200);
     }
 
-    // check: only the admin adds a class, reads the events, the admins and the jobs
-    const expected = { admin: [201, 200, 200, 200], professor: [403, 403, 403, 403], student: [403, 403, 403, 403] };
+    // check: only the admin adds a class, reads the events, the admins and the jobs, cancels a job
+    const refused = [403, 403, 403, 403, 403];
+    const expected = { admin: [201, 200, 200, 200, 404], professor: refused, student: refused };
     for (const [role, cookie] of Object.entries(members)) {
       const body = { name: `Math of the ${role}` };
       const rPost = await api('post', ClassesConstants.ApiPath, { ...inSchool(cookie), body });
       const rEvents = await api('get', EventsConstants.ApiPath, inSchool(cookie));
       const rAdmins = await api('get', AdminsConstants.ApiPath, inSchool(cookie));
       const rJobs = await api('get', JobsConstants.ApiPath, inSchool(cookie));
-      const statuses = [rPost.status, rEvents.status, rAdmins.status, rJobs.status];
+      const cancel = { ...inSchool(cookie), body: { state: 'cancelled' } };
+      const rCancel = await api('put', `${JobsConstants.ApiPath}/unknown/state`, cancel); // 404: allowed, no such job
+      const statuses = [rPost.status, rEvents.status, rAdmins.status, rJobs.status, rCancel.status];
       chai.expect(statuses, role).to.deep.equal(expected[role]);
     }
 

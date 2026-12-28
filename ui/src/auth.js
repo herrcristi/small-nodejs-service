@@ -48,8 +48,8 @@ const PortalPages = ['schools', 'users'];
 const RolesPages = {
   student: { read: MemberPages, write: [] },
   professor: { read: MemberPages, write: [] },
-  // settings: of the school
-  admin: { read: [...SchoolPages, 'settings', 'events'], write: [...SchoolPages, 'settings'] },
+  // settings: of the school; jobs: the long works of the services, a change is a cancel
+  admin: { read: [...SchoolPages, 'settings', 'events', 'jobs'], write: [...SchoolPages, 'settings', 'jobs'] },
   // users: all the users of the portal; globalEvents: the events outside the schools (logins, password resets)
   'portal-admin': { read: [...PortalPages, 'globalEvents'], write: PortalPages },
 };

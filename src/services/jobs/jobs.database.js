@@ -49,6 +49,20 @@ const Public = {
   },
 
   /**
+   * the configs of the database calls (DbOpsUtils) of a tenant: of its jobs and of their inner jobs
+   * returns { jobs, innerJobs }, each one { serviceName, collection, maxTimeMS }
+   */
+  getConfigs: async (_ctx) => {
+    const maxTimeMS = DBMgr.getMaxTimeMS(); // the time limit of each database call
+    const jobs = await Public.collection(_ctx);
+    const innerJobs = await Public.innerJobsCollection(_ctx);
+    return {
+      jobs: { serviceName: JobsConstants.ServiceName, collection: jobs, maxTimeMS },
+      innerJobs: { serviceName: JobsConstants.InnerJobsName, collection: innerJobs, maxTimeMS },
+    };
+  },
+
+  /**
    * drop the collections of a tenant (a school that was deleted): its jobs and their inner jobs, with their indexes; a
    * tenant is required (a school that is already dropped is not an error)
    * example: { tenantID: 'school1' } -> jobs_school1 and jobs-inner_school1 are dropped -> { status: 200, value: true }

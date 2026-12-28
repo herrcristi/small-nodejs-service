@@ -21,22 +21,36 @@ describe('Jobs Controller', function () {
       method: 'post',
       path: JobsConstants.ApiPathInternal,
       fn: 'post',
-      body: { name: 'resync', innerJobs: [{ name: 'students' }] },
-      params: [{ name: 'resync', innerJobs: [{ name: 'students' }] }],
+      body: { jobType: 'resync', innerJobs: [{ titleID: 'students' }] },
+      params: [{ jobType: 'resync', innerJobs: [{ titleID: 'students' }] }],
     },
     {
       method: 'put',
-      path: `${JobsConstants.ApiPathInternal}/students1/progress`,
-      fn: 'putProgress',
+      path: `${JobsConstants.ApiPathInternal}/students1`,
+      fn: 'put',
       body: { percentage: 40 },
       params: ['students1', { percentage: 40 }],
     },
     {
+      method: 'patch',
+      path: `${JobsConstants.ApiPathInternal}/students1`,
+      fn: 'patch',
+      body: { set: { percentage: 40 } },
+      params: ['students1', { set: { percentage: 40 } }],
+    },
+    {
       method: 'put',
-      path: `${JobsConstants.ApiPathInternal}/job1/state`,
+      path: `${JobsConstants.ApiPath}/job1/state`,
       fn: 'putState',
       body: { state: 'cancelled' },
       params: ['job1', { state: 'cancelled' }],
+    },
+    {
+      method: 'patch',
+      path: `${JobsConstants.ApiPath}/job1/state`,
+      fn: 'patchState',
+      body: { set: { state: 'cancelled' } },
+      params: ['job1', { set: { state: 'cancelled' } }],
     },
     {
       method: 'post',
@@ -133,20 +147,23 @@ describe('Jobs Controller', function () {
   }).timeout(10000);
 
   /**
-   * the jobs are created and updated only by the services: there is no public route for it
+   * the jobs are created and updated only by the services: the only public change is a cancel (putState)
    */
-  it('should have no public route that changes a job', async () => {
+  it('should have no public route that creates a job or changes its progress', async () => {
     const stubPost = sinon.stub(JobsService, 'post');
-    const stubPut = sinon.stub(JobsService, 'putProgress');
+    const stubPut = sinon.stub(JobsService, 'put');
+    const stubPatch = sinon.stub(JobsService, 'patch');
 
     // call
-    const resPost = await callRoute({ method: 'post', path: JobsConstants.ApiPath, body: { name: 'resync' } });
-    const path = `${JobsConstants.ApiPath}/students1/progress`;
+    const resPost = await callRoute({ method: 'post', path: JobsConstants.ApiPath, body: { jobType: 'resync' } });
+    const path = `${JobsConstants.ApiPath}/students1`;
     const resPut = await callRoute({ method: 'put', path, body: { percentage: 40 } });
+    const resPatch = await callRoute({ method: 'patch', path, body: { set: { percentage: 40 } } });
 
     // check
     chai.expect(resPost.status).to.equal(404);
     chai.expect(resPut.status).to.equal(404);
-    chai.expect(stubPost.callCount + stubPut.callCount).to.equal(0);
+    chai.expect(resPatch.status).to.equal(404);
+    chai.expect(stubPost.callCount + stubPut.callCount + stubPatch.callCount).to.equal(0);
   }).timeout(10000);
 });

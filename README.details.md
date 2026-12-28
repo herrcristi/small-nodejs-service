@@ -1186,17 +1186,23 @@ curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$AP
 
 ### Jobs
 
-A job follows a long work: how far it is and how it ended. The jobs service does no work itself. The service that does the work (its caller) creates the job, does the work, and updates the job (`src/services/rest/jobs.rest.js`). School admins read the jobs of their school; only services create and update them.
+A job follows a long work: how far it is and how it ended. The jobs service does no work itself. The service that does the work (its caller) creates the job, does the work, and updates the job (`src/services/rest/jobs.rest.js`). Only services create and update jobs. School admins see the jobs of their school on the Jobs page, and can cancel them.
 
 **The layers.** A job has at least one inner job, and an inner job can have inner jobs too. All of them are created together:
 
 ```js
 const r = await JobsRest.post(
   {
-    name: 'import',
+    jobType: 'import',
+    titleID: 'jobs.import', // "Import of {file}"
+    params: { file: 'autumn.csv' },
     innerJobs: [
-      { name: 'students', quota: 40 },
-      { name: 'groups', quota: 60, innerJobs: [{ name: 'names' }, { name: 'members' }] },
+      { titleID: 'jobs.import.students', quota: 40 },
+      {
+        titleID: 'jobs.import.groups',
+        quota: 60,
+        innerJobs: [{ titleID: 'jobs.import.names' }, { titleID: 'jobs.import.members' }],
+      },
     ],
   },
   _ctx
@@ -1207,11 +1213,16 @@ const [names, members] = groups.innerJobs;
 
 The quota is the part of its parent that an inner job is, in percents: 100 in all, or no quota at all (equal parts). Here `names` is 50 of `groups`, so 30 of the job. A single inner job is 100.
 
-**The progress.** The caller updates only the inner jobs that have no inner jobs; the others follow them:
+**The texts.** A job and each inner job have a title (what it is) and optionally a message (what it does now). They work like the messages of the events: `titleID` and `messageID` are ids of `src/translations/<language>.json`, `params` has the values in them, and the texts are translated in every language when they are written. A text that is not an id is shown as it is.
+
+**The job type** (`jobType`) is the kind of work. The UI shows it with the text `job.type.<jobType>` of `ui/src/translations/<language>.json`, or as it is when there is none. A display made for one kind of job starts from it (`getJobTypeText` in `ui/src/components/components.utils.js`).
+
+**The updates.** `JobsRest.put(id, ...)` changes any of `state`, `percentage`, `titleID`, `messageID` and `params`, one or several at once (`JobsRest.patch(id, { set: ... })` is the same change). The id is the one of an inner job or of the job. The progress is given only to the inner jobs that have no inner jobs; the others follow them:
 
 ```js
-await JobsRest.putProgress(names.id, { percentage: 60 }, _ctx); // groups: 30, the job: 18
-await JobsRest.putProgress(names.id, { state: 'success' }, _ctx); // names: 100, groups: 50, the job: 30
+await JobsRest.put(names.id, { percentage: 60 }, _ctx); // groups: 30, the job: 18
+await JobsRest.put(names.id, { messageID: 'jobs.import.done', params: { done: 600 } }, _ctx); // only the message
+await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups: 50, the job: 30
 ```
 
 | State                            | Meaning                                                                                                                        |
@@ -1222,21 +1233,43 @@ await JobsRest.putProgress(names.id, { state: 'success' }, _ctx); // names: 100,
 | `success`, `cancelled`, `failed` | It ended. A parent ends when all its inner jobs ended: `failed` when one failed, else `cancelled` when one was cancelled, else `success` |
 
 - **Nothing goes back.** A percentage or a state that is not further than the current one changes nothing. It still counts as an activity of the job (`modifiedCount`, `lastModifiedTimestamp`), so a caller sends the same progress again while a long step runs.
-- **An ended job does not change.** An update of an inner job that ended answers `409`, so its caller stops its work (the same end sent again answers `200`).
+- **An ended job does not change.** An update of a job or an inner job that ended answers `409` (the same end sent again answers `200`).
 - **Without activity for 5 minutes a job is cancelled**, with everything in it that did not end: its caller has stopped. It is done when the job, or the list of the jobs, is next read, not by a timer: each school has its own collection, and a timer would ask every one of them each minute.
-- **A caller ends a job early** with `JobsRest.putState(jobID, { state: 'cancelled' }, _ctx)` (or `failed`). The job is `failed` if one of its inner jobs failed before.
+- **A caller ends a job early** with `JobsRest.put(jobID, { state: 'failed' }, _ctx)` (or `cancelled`), with the id of the job. Everything in it that did not end gets the same end. The job is `failed` if one of its inner jobs failed before.
 - **The cost of an update** is one write for the inner job and one for each of its parents (two or three in all), each by id; the other inner jobs are not read. When an inner job ends, one more read of an index tells if its parent ends too.
 - **A job is removed 30 days after its creation**, by the database.
+
+**Cancelling a job.** A school admin cancels a job on the Jobs page (`PUT` or `PATCH /jobs/:id/state`, only `{ "state": "cancelled" }`). The job and everything in it that did not end are cancelled at once, and the event `jobs.cancel` names who did it. The work itself is done by another service, and nothing calls that service: **it finds out from its next update, which answers `409`, and it must stop there.** So every caller:
+
+1. does its work in small steps, and updates its inner job before each step, at least once a minute (a job without activity for 5 minutes is cancelled too);
+2. at a `409` stops at once: no other step, no other update. What is already done stays done;
+3. after any other error of an update goes on with its work: the job only shows the work, and the next update tells.
+
+```js
+for (const [index, ids] of chunks.entries()) {
+  const r = await JobsRest.put(students.id, { percentage: (index * 100) / chunks.length }, _ctx);
+  if (r.status === 409) {
+    return; // the job has ended (cancelled): stop
+  }
+  await updateStudents(ids, _ctx); // the step
+}
+await JobsRest.put(students.id, { state: 'success' }, _ctx);
+```
+
+**The Jobs page** (school admins) lists the jobs with their type, state, progress and message; the expanded row shows the inner jobs. While it shows a job that did not end, it reads the list again every 5 seconds, and the inner jobs of an expanded job only when that job changed. A hidden browser tab asks nothing.
 
 ```js
 await Api.getJobs('limit=20&skip=0'); // the jobs, without their inner jobs
 await Api.getJob(id); // one job with its inner jobs
+await Api.updateJobState(id, { state: 'cancelled' });
 ```
 
 ```sh
 curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/jobs?limit=20&skip=0"
 # only the progress: the inner jobs are not read
 curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/jobs/$JOB_ID?projection=state,percentage"
+# cancel it
+curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" -H "Content-Type: application/json" -d '{"state":"cancelled"}' "$API/jobs/$JOB_ID/state"
 ```
 
 ## Code map

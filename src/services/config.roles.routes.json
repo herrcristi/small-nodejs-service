@@ -76,7 +76,9 @@
         "GET": ["/api/v1/events", "/api/v1/events/:id"]
       },
       "jobs": {
-        "GET": ["/api/v1/jobs", "/api/v1/jobs/:id"]
+        "GET": ["/api/v1/jobs", "/api/v1/jobs/:id"],
+        "PUT": ["/api/v1/jobs/:id/state"],
+        "PATCH": ["/api/v1/jobs/:id/state"]
       },
       "classes": {
         "GET": ["/api/v1/classes", "/api/v1/classes/:id"],

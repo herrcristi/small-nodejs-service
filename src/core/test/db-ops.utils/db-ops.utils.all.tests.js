@@ -9,7 +9,6 @@ require('./db-ops.array.utils.getPushBulkOpsFromArray.test.js');
 require('./db-ops.utils.getAll.test.js');
 require('./db-ops.utils.getAllCount.test.js');
 require('./db-ops.utils.getAllByIDs.test.js');
-require('./db-ops.utils.getAllValues.test.js');
 require('./db-ops.utils.getOne.test.js');
 require('./db-ops.utils.post.test.js');
 require('./db-ops.utils.postAll.test.js');

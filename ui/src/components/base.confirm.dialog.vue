@@ -52,26 +52,9 @@ const visible = computed({
 });
 
 /**
- * raw message
+ * the message, with the values of args in it ({key})
  */
-const rawMessage = computed(() => {
-  return t(props.messageKey) || props.messageKey;
-});
-
-/**
- * translated message
- */
-const translatedMessage = computed(() => {
-  let msg = rawMessage.value || '';
-  // simple interpolation {key}
-  if (props.args) {
-    for (const k in props.args) {
-      const re = new RegExp(`\\{${k}\\}`, 'g');
-      msg = msg.replace(re, props.args[k]);
-    }
-  }
-  return msg;
-});
+const translatedMessage = computed(() => t(props.messageKey, props.args));
 
 /**
  * on cancel

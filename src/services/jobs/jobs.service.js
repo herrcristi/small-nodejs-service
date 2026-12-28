@@ -2,37 +2,40 @@
  * Jobs service
  *
  * a job follows a work done by another service (its caller): the caller creates the job, does the work and updates the
- * job; the jobs service does no work itself
+ * job; the jobs service does no work itself. How a caller uses it, and how it stops when its job is cancelled: jobs.rest.js
  *
  * the layers: a job, its inner jobs (at least one), and the inner jobs of an inner job (optional). The jobs are in one
- * collection, the inner jobs of both levels in another one. The examples of this file are about this job:
+ * collection, the inner jobs of both levels in another one. The examples are about this job:
  *   resync
  *     students (quota 40)
  *     groups   (quota 60)
  *       names    (quota 50, so 30 of the job)
  *       members  (quota 50, so 30 of the job)
  *
- * - the caller updates only the inner jobs that have no inner jobs (students, names, members); the percentage and the
- *   state of the others (groups, resync) come from them
- * - an update writes the inner job and adds what it gained to its parents, each by its id: the other inner jobs are not
- *   read. Only when an inner job ends, the states of the inner jobs of its parent are asked, to know if it ends too
+ * - the progress is given only to the inner jobs that have no inner jobs (students, names, members); the percentage and
+ *   the state of the others (groups, resync) come from them (jobs.inner.service.js)
  * - the percentage and the state never go back; an update that would take them back changes nothing, but it counts as
  *   an activity of the job (its modifiedCount and its lastModifiedTimestamp)
  * - a job without activity for InactivityTimeout is cancelled, when somebody looks at it: a job is in the collection of
  *   its school, so a timer would ask the collection of every school each minute, for almost never a job
+ *
+ * the files: jobs.service.js (the calls of the service, the jobs), jobs.inner.service.js (the inner jobs, and how their
+ * parents follow them), jobs.utils.js (the rules, without the database)
  */
 
 const Joi = require('joi');
 
-const DatabaseManagerUtils = require('../../core/utils/database-manager.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const RestApiUtils = require('../../core/utils/rest-api.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 
+const EventsRest = require('../rest/events.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
 const JobsConstants = require('./jobs.constants.js');
 const JobsDatabase = require('./jobs.database.js');
+const JobsInnerService = require('./jobs.inner.service.js');
+const JobsUtils = require('./jobs.utils.js');
 
 const { State, NotEndedStates } = JobsConstants;
 
@@ -59,87 +62,77 @@ const Utils = {
   },
 
   /**
-   * the schema of the inner jobs of a parent (at least one)
-   * keys: the fields of an inner job
+   * the params are the values of the title or of the message given with them (the texts are translated when they are
+   * written)
+   * example: { messageID: 'jobs.resync.names', params: { done: 5 } } -> accepted; { params: { done: 5 } } -> refused
    */
-  getInnerJobsSchema: (keys) => {
-    return Joi.array().items(Joi.object().keys(keys)).min(1).max(JobsConstants.MaxInnerJobs).custom(Utils.checkQuotas);
+  checkParams: (objInfo, helpers) => {
+    const hasText = objInfo.titleID !== undefined || objInfo.messageID !== undefined;
+    if (objInfo.params && !hasText) {
+      return helpers.message('"params" must come with their "titleID" or "messageID"');
+    }
+    return objInfo;
+  },
+
+  /**
+   * the schema of the inner jobs of a parent (at least one)
+   * innerJob: the schema of one of them
+   */
+  getInnerJobsSchema: (innerJob) => {
+    return Joi.array().items(innerJob).min(1).max(JobsConstants.MaxInnerJobs).custom(Utils.checkQuotas);
   },
 };
 
 const Schema = {
-  Name: Joi.string().trim().min(1).max(128).required(), // without the spaces around it (only spaces: refused)
+  // what people read: the ids of two texts of src/translations (or the texts themselves), and the values in them, like
+  // the messageID and the args of an event
+  Texts: Joi.object().keys({
+    titleID: Joi.string().trim().min(1).max(128), // what the job is
+    messageID: Joi.string().trim().allow('').max(1024), // what it does now ('': nothing to say anymore)
+    params: Joi.object()
+      .pattern(/^[a-z][\w-]{0,63}$/i, [Joi.string().allow('').max(1024), Joi.number(), Joi.boolean()])
+      .max(32),
+  }),
+
   Quota: Joi.number().greater(0).max(100), // the part of its parent that an inner job is, in percents
-  Percentage: Joi.number().min(0).max(100),
 };
+
+// an inner job, without its own inner jobs
+Schema.InnerJob = Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({ quota: Schema.Quota });
+
+// a change of a job or of an inner job: any of its fields
+Schema.Change = Schema.Texts.keys({
+  state: Joi.string().valid(State.Started, State.InProgress, State.Success, State.Cancelled, State.Failed),
+  percentage: Joi.number().min(0).max(100),
+})
+  .min(1) // a change has at least one field
+  .custom(Utils.checkParams);
+
+// a change made by an admin: the job is cancelled
+Schema.Cancel = Joi.object().keys({ state: Joi.string().valid(State.Cancelled).required() });
 
 const Validators = {
   Get: {
-    filter: ['id', 'name', 'state', 'createdTimestamp'],
+    filter: ['id', 'jobType', 'title', 'message', 'state', 'createdTimestamp'],
     sort: { createdTimestamp: -1 },
   },
 
   // a job has at least one inner job; an inner job of the second level has none
-  Post: Joi.object().keys({
-    name: Schema.Name,
-    innerJobs: Utils.getInnerJobsSchema({
-      name: Schema.Name,
-      quota: Schema.Quota,
-      innerJobs: Utils.getInnerJobsSchema({ name: Schema.Name, quota: Schema.Quota }),
-    }).required(),
+  Post: Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({
+    jobType: Joi.string().trim().min(1).max(64).required(), // the kind of work, for its display in the UI
+    innerJobs: Utils.getInnerJobsSchema(
+      Schema.InnerJob.keys({ innerJobs: Utils.getInnerJobsSchema(Schema.InnerJob) })
+    ).required(),
   }),
 
-  PutProgress: Joi.object()
-    .keys({
-      state: Joi.string().valid(State.Started, State.InProgress, State.Success, State.Cancelled, State.Failed),
-      percentage: Schema.Percentage,
-    })
-    .min(1), // a change has at least one field
+  Put: Schema.Change,
+  Patch: Joi.object().keys({ set: Schema.Change.required() }), // for patch the allowed operation is set
 
-  PutState: Joi.object().keys({
-    state: Joi.string().valid(State.Cancelled, State.Failed).required(),
-  }),
+  PutState: Schema.Cancel,
+  PatchState: Joi.object().keys({ set: Schema.Cancel.required() }),
 };
 
 const Private = {
-  JobProjection: {
-    _id: 0,
-    id: 1,
-    type: 1,
-    name: 1,
-    state: 1,
-    percentage: 1,
-    createdTimestamp: 1,
-    lastModifiedTimestamp: 1,
-    modifiedCount: 1,
-  },
-
-  /**
-   * config of the jobs
-   * returns { serviceName, collection, maxTimeMS }
-   */
-  getConfig: async (_ctx) => {
-    const config = {
-      serviceName: JobsConstants.ServiceName,
-      collection: await JobsDatabase.collection(_ctx),
-      maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-    };
-    return config;
-  },
-
-  /**
-   * config of the inner jobs
-   * returns { serviceName, collection, maxTimeMS }
-   */
-  getInnerJobsConfig: async (_ctx) => {
-    const config = {
-      serviceName: JobsConstants.InnerJobsName,
-      collection: await JobsDatabase.innerJobsCollection(_ctx),
-      maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-    };
-    return config;
-  },
-
   /**
    * get error response
    */
@@ -156,310 +149,91 @@ const Private = {
   },
 
   /**
-   * if a job did not end yet
+   * change a job or an inner job, by its id
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }, already validated
    */
-  isNotEnded: (job) => NotEndedStates.includes(job.state),
-
-  /**
-   * the percentage as it is answered: with two decimals (the sum of many parts is not exact)
-   * example: 33.333333333333336 -> 33.33; 100.00000000000001 -> 100
-   */
-  roundPercentage: (percentage) => {
-    return Math.round(percentage * 100) / 100;
-  },
-
-  /**
-   * the inner jobs of a parent as they are saved, each one followed by its own inner jobs; without a quota they share
-   * the parent equally
-   * parent: { id, jobQuota } the part of the job that the parent is (100: the job itself)
-   * example: resync ({ id: 'resync', jobQuota: 100 }) ->
-   *   students { parentID: 'resync', quota: 40, jobQuota: 40 }, groups { parentID: 'resync', quota: 60, jobQuota: 60 },
-   *   names { parentID: 'groups', quota: 50, jobQuota: 30 }, members { parentID: 'groups', quota: 50, jobQuota: 30 }
-   */
-  getInnerJobsToPost: (jobID, parent, innerJobs, expiresAt) => {
-    const innerJobsToPost = [];
-    innerJobs.forEach((innerJob, position) => {
-      const quota = innerJob.quota ?? 100 / innerJobs.length;
-      const objInfo = {
-        id: CommonUtils.uuidc(),
-        type: JobsConstants.InnerJobType,
-        name: innerJob.name,
-        jobID,
-        parentID: parent.id,
-        position, // the order among the inner jobs of the parent
-        hasInnerJobs: !!innerJob.innerJobs,
-        quota, // the part of its parent, in percents
-        jobQuota: (parent.jobQuota * quota) / 100, // the part of the whole job, in percents
-        state: State.NotStarted,
-        percentage: 0,
-        expiresAt,
-      };
-      const nextLevel = Private.getInnerJobsToPost(jobID, objInfo, innerJob.innerJobs || [], expiresAt);
-      innerJobsToPost.push(objInfo, ...nextLevel);
-    });
-    return innerJobsToPost;
-  },
-
-  /**
-   * a job as it is answered, with its inner jobs in it
-   * innerJobs: all the inner jobs of the job, of both levels, in any order
-   * example: resync -> { ...resync, innerJobs: [students, { ...groups, innerJobs: [names, members] }] }
-   */
-  getJobWithInnerJobs: (job, innerJobs) => {
-    // the inner jobs of each parent: { resync: [students, groups], groups: [names, members] }
-    const sortedInnerJobs = [...innerJobs].sort((a, b) => a.position - b.position);
-    const innerJobsByParent = Map.groupBy(sortedInnerJobs, (innerJob) => innerJob.parentID);
-
-    return Private.addInnerJobs(job, innerJobsByParent);
-  },
-
-  /**
-   * a job or an inner job as it is answered, with its inner jobs in it (see getJobWithInnerJobs)
-   */
-  addInnerJobs: (parent, innerJobsByParent) => {
-    const projection = { ...Private.JobProjection };
-    const isInnerJob = parent.type === JobsConstants.InnerJobType;
-    if (isInnerJob) {
-      projection.quota = 1;
-    }
-    const value = CommonUtils.getProjectedObj(parent, projection);
-    value.percentage = Private.roundPercentage(value.percentage);
-
-    const innerJobs = innerJobsByParent.get(parent.id);
-    if (innerJobs) {
-      value.innerJobs = innerJobs.map((innerJob) => Private.addInnerJobs(innerJob, innerJobsByParent));
-    }
-    return value;
-  },
-
-  /**
-   * the state of a parent from the states of its inner jobs: it ends when all of them ended
-   * example: ['success', 'inprogress'] -> null (not ended); ['success'] -> 'success';
-   *   ['success', 'cancelled'] -> 'cancelled'; ['cancelled', 'failed'] -> 'failed' (failed is stronger)
-   * states: the different states of the inner jobs
-   */
-  getEndState: (states) => {
-    if (states.some((state) => NotEndedStates.includes(state))) {
-      return null;
-    }
-    if (states.includes(State.Failed)) {
-      return State.Failed;
-    }
-    // no inner jobs at all (they were removed): nothing succeeded
-    if (states.includes(State.Cancelled) || !states.length) {
-      return State.Cancelled;
-    }
-    return State.Success;
-  },
-
-  /**
-   * write the progress of an inner job, in one database call: the percentage only when it is greater, the state only
-   * when it is not further already; every write counts itself (modifiedCount), also one that changes nothing else
-   * returns { status, value: the inner job before the write } or { status, error }: 409 when it ended, or when it has
-   * inner jobs
-   */
-  writeProgress: async (objID, state, percentage, _ctx) => {
-    const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-    const config = { ...innerJobsConfig, returnDocument: 'before' };
-    const projection = { _id: 0, id: 1, jobID: 1, parentID: 1, quota: 1, jobQuota: 1, state: 1, percentage: 1 };
-
-    // the states from which it can go to this one: started only from the ones before it, the others from every state
-    // that is not an end
-    const statesBefore = state === State.Started ? [State.NotStarted, State.Started] : NotEndedStates;
-    const r = await DbOpsUtils.put(config, objID, { state }, projection, _ctx, {
-      filter: { hasInnerJobs: false, state: { $in: statesBefore } },
-      max: { percentage },
-    });
-    if (r.status !== 409 || state !== State.Started) {
+  putAny: async (objID, objInfo, _ctx) => {
+    // an inner job: most of the changes, so it is tried first (one write)
+    const r = await JobsInnerService.put(objID, objInfo, _ctx);
+    if (r.status !== 404) {
       return r;
     }
-
-    // started, but it is in progress already: its state stays, only the activity is counted
-    return await DbOpsUtils.put(config, objID, {}, projection, _ctx, {
-      filter: { hasInnerJobs: false, state: State.InProgress },
-    });
+    return await Private.putJob(objID, objInfo, _ctx);
   },
 
   /**
-   * a progress that was refused (409): why, from the inner job as it is now
-   * returns { status: 200, value: the inner job } when it ended with the same state (the same update was done before and
-   * its answer was lost: the caller sent it again), or { status, error }
+   * change a job: its texts, or its end before the one of its inner jobs (cancelled, failed)
+   * returns { status, value: { id, jobID, state, percentage } the job as it is now } or { status, error }: the state is
+   *   failed when one of its inner jobs failed before, also when it is cancelled; 409 when the job has ended
    */
-  getRefusedProgress: async (objID, state, _ctx) => {
-    const config = await Private.getInnerJobsConfig(_ctx);
-    const projection = { _id: 0, id: 1, jobID: 1, parentID: 1, state: 1, percentage: 1, hasInnerJobs: 1 };
+  putJob: async (objID, objInfo, _ctx) => {
+    const { state, percentage, ...texts } = objInfo;
+    const { jobs } = await JobsDatabase.getConfigs(_ctx);
+    const projection = { _id: 0, id: 1, state: 1, percentage: 1 };
+
+    // the job as it is now
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const r = await DbOpsUtils.getOne(config, objID, projection, _ctx, primary);
+    const rJob = await DbOpsUtils.getOne(jobs, objID, projection, _ctx, primary);
+    if (rJob.error) {
+      return rJob;
+    }
+    const value = { ...JobsUtils.getAnswer(rJob.value), jobID: objID };
+
+    // it has ended: the same end is the same change again
+    if (JobsUtils.isEnded(value.state)) {
+      return value.state === state
+        ? { status: 200, value }
+        : Private.error(409, `The job ${objID} has ended: ${value.state}`);
+    }
+
+    // its progress comes from its inner jobs
+    const isEnd = state === State.Cancelled || state === State.Failed;
+    if (percentage !== undefined || (state && !isEnd)) {
+      return Private.error(400, `The progress of the job ${objID} comes from its inner jobs`);
+    }
+
+    // its texts (without them: an activity of the job)
+    JobsUtils.translate(texts, _ctx);
+    const options = { filter: { state: { $in: NotEndedStates } } };
+    const r = await DbOpsUtils.put(jobs, objID, texts, projection, _ctx, options);
     if (r.error) {
       return r;
     }
+    if (!isEnd) {
+      return { status: 200, value };
+    }
 
-    const innerJob = r.value;
-    if (innerJob.hasInnerJobs) {
-      return Private.error(400, `The progress of the inner job ${objID} comes from its inner jobs`);
+    // its end
+    const rEnd = await JobsInnerService.endJob(objID, state, _ctx);
+    if (rEnd.error) {
+      return rEnd;
     }
-    if (innerJob.state !== state) {
-      return Private.error(409, `The inner job ${objID} has ended: ${innerJob.state}`);
-    }
-    return { status: 200, value: innerJob };
+    return { status: 200, value: { ...value, state: rEnd.value } };
   },
 
   /**
-   * add to a parent (a job or an inner job) what one of its inner jobs gained: it is in progress, and it had an activity
-   * gained: percents of the parent, 0 for an update that changed nothing
-   * returns { status, value } or { status, error }; a parent that ended meanwhile is not changed
+   * the filter of the jobs that did not end and have no activity for too long
    */
-  addProgress: async (config, parentID, gained, _ctx) => {
-    const r = await DbOpsUtils.put(config, parentID, { state: State.InProgress }, { _id: 0, id: 1 }, _ctx, {
-      filter: { state: { $in: NotEndedStates } },
-      inc: { percentage: gained },
-    });
-    if (r.status === 409) {
-      console.log(`\n${JobsConstants.ServiceName}: ${parentID} has ended, the progress of its inner job is not added`);
-      return { status: 200, value: false };
-    }
-    return r;
+  getInactiveFilter: () => {
+    const inactiveSince = new Date(Date.now() - JobsConstants.InactivityTimeout).toISOString();
+    return { state: { $in: NotEndedStates }, lastModifiedTimestamp: { $lt: inactiveSince } };
   },
 
   /**
-   * add to the parents of an inner job what it gained
-   * innerJob: { jobID, parentID, quota, jobQuota }, gained: percents of the inner job
-   * example: names goes from 20 to 60, it gained 40: groups gets 20 (its quota is 50), resync gets 12 (30 of the job)
-   */
-  addProgressToParents: async (innerJob, gained, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const calls = [Private.addProgress(config, innerJob.jobID, (gained * innerJob.jobQuota) / 100, _ctx)];
-
-    // an inner job of the second level: the inner job that has it too
-    if (innerJob.parentID !== innerJob.jobID) {
-      const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-      calls.push(Private.addProgress(innerJobsConfig, innerJob.parentID, (gained * innerJob.quota) / 100, _ctx));
-    }
-
-    const results = await Promise.all(calls);
-    return results.find((r) => r.error) || { status: 200, value: true };
-  },
-
-  /**
-   * end a parent (a job or an inner job) when all its inner jobs ended; its state comes from theirs (getEndState), and
-   * its percentage is exactly 100 when it is a success
-   * two inner jobs that end at the same time: each one is written before the states are read (on the primary), so the
-   * last one sees both; the parent is ended once (the write checks that it did not end)
-   * jobID: the job in which the parent is (the same id for the job itself: the filter uses the index of both)
-   * returns { status, value: its state, null when it did not end } or { status, error }
-   */
-  endParent: async (config, jobID, parentID, _ctx) => {
-    const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-    const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const filter = { filter: { jobID, parentID } };
-    const rStates = await DbOpsUtils.getAllValues(innerJobsConfig, 'state', filter, _ctx, primary);
-    if (rStates.error) {
-      return rStates;
-    }
-
-    const state = Private.getEndState(rStates.value);
-    if (!state) {
-      return { status: 200, value: null };
-    }
-
-    const objInfo = state === State.Success ? { state, percentage: 100 } : { state };
-    const r = await DbOpsUtils.put(config, parentID, objInfo, { _id: 0, id: 1 }, _ctx, {
-      filter: { state: { $in: NotEndedStates } },
-    });
-    if (r.error && r.status !== 409) {
-      return r;
-    }
-    console.log(`\n${JobsConstants.ServiceName}: ${parentID} has ended: ${state}`);
-    return { status: 200, value: state };
-  },
-
-  /**
-   * an inner job ended: its parents end too when it was the last one
-   * example: names ended -> groups ends when members ended too, then resync when students ended too
-   * innerJob: { jobID, parentID }
-   */
-  endParents: async (innerJob, _ctx) => {
-    if (innerJob.parentID !== innerJob.jobID) {
-      const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-      const r = await Private.endParent(innerJobsConfig, innerJob.jobID, innerJob.parentID, _ctx);
-      if (r.error || !r.value) {
-        return r;
-      }
-    }
-
-    const config = await Private.getConfig(_ctx);
-    return await Private.endParent(config, innerJob.jobID, innerJob.jobID, _ctx);
-  },
-
-  /**
-   * end a job with everything in it that did not end: the inner jobs without inner jobs take this state, the others and
-   * the job take theirs from them (a job that is cancelled after one of its inner jobs failed is failed)
-   * a job that was ended only in part (the process stopped) can be ended again
-   * state: cancelled or failed
-   * returns { status, value: the state of the job } or { status, error }
-   */
-  endJob: async (jobID, state, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-    const filter = { jobID, state: { $in: NotEndedStates } };
-
-    // students, names, members
-    const r = await DbOpsUtils.putAll(innerJobsConfig, { filter: { ...filter, hasInnerJobs: false } }, { state }, _ctx);
-    if (r.error) {
-      return r;
-    }
-
-    // groups
-    const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const parentsFilter = { filter: { ...filter, hasInnerJobs: true }, projection: { _id: 0, id: 1 } };
-    const rParents = await DbOpsUtils.getAll(innerJobsConfig, parentsFilter, _ctx, primary);
-    if (rParents.error) {
-      return rParents;
-    }
-    for (const parent of rParents.value) {
-      const rParent = await Private.endParent(innerJobsConfig, jobID, parent.id, _ctx);
-      if (rParent.error) {
-        return rParent;
-      }
-    }
-
-    // resync
-    return await Private.endParent(config, jobID, jobID, _ctx);
-  },
-
-  /**
-   * the time before which the last activity of a job is too old
-   */
-  getInactiveSince: () => {
-    return new Date(Date.now() - JobsConstants.InactivityTimeout).toISOString();
-  },
-
-  /**
-   * if a job did not end and has no activity for too long
-   */
-  isInactive: (job) => {
-    return Private.isNotEnded(job) && job.lastModifiedTimestamp < Private.getInactiveSince();
-  },
-
-  /**
-   * cancel a job without activity
-   * the job is checked again by a write (another pod may have found it too, or its caller may go on), which is its last
+   * cancel a job when it has no activity for too long
+   * the job is checked by a write (another pod may have found it too, or its caller may go on), which is its last
    * activity: if this process stops before the job is cancelled, it is found again after the next timeout
    * returns { status, value: true when it was cancelled } or { status, error }
    */
-  cancelInactive: async (jobID, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const filter = { state: { $in: NotEndedStates }, lastModifiedTimestamp: { $lt: Private.getInactiveSince() } };
-    const r = await DbOpsUtils.put(config, jobID, {}, { _id: 0, id: 1 }, _ctx, { filter });
-    if (r.status === 409) {
-      return { status: 200, value: false };
-    }
+  cancelInactive: async (jobs, jobID, _ctx) => {
+    const filter = Private.getInactiveFilter();
+    const r = await DbOpsUtils.put(jobs, jobID, {}, { _id: 0, id: 1 }, _ctx, { filter });
     if (r.error) {
-      return r;
+      return r.status === 409 ? { status: 200, value: false } : r;
     }
 
     console.log(`\n${JobsConstants.ServiceName}: ${jobID} has no activity for too long, it is cancelled`);
-    const rEnd = await Private.endJob(jobID, State.Cancelled, _ctx);
+    const rEnd = await JobsInnerService.endJob(jobID, State.Cancelled, _ctx);
     return rEnd.error ? rEnd : { status: 200, value: true };
   },
 
@@ -468,20 +242,19 @@ const Private = {
    * given
    * returns true when a job was cancelled
    */
-  cancelAllInactive: async (_ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const filter = { state: { $in: NotEndedStates }, lastModifiedTimestamp: { $lt: Private.getInactiveSince() } };
-    const rJobs = await DbOpsUtils.getAll(config, { filter, projection: { _id: 0, id: 1 } }, _ctx);
+  cancelAllInactive: async (jobs, _ctx) => {
+    const filter = { filter: Private.getInactiveFilter(), projection: { _id: 0, id: 1 } };
+    const rJobs = await DbOpsUtils.getAll(jobs, filter, _ctx);
     if (rJobs.error) {
       console.log(`\n${JobsConstants.ServiceName}: failed to get the inactive jobs: ${rJobs.error.message}`);
       return false;
     }
 
     let cancelled = false;
-    for (const job of rJobs.value) {
-      const r = await Private.cancelInactive(job.id, _ctx);
+    for (const { id } of rJobs.value) {
+      const r = await Private.cancelInactive(jobs, id, _ctx);
       if (r.error) {
-        console.log(`\n${JobsConstants.ServiceName}: failed to cancel the inactive job ${job.id}: ${r.error.message}`);
+        console.log(`\n${JobsConstants.ServiceName}: failed to cancel the inactive job ${id}: ${r.error.message}`);
         continue;
       }
       cancelled ||= r.value;
@@ -570,22 +343,17 @@ const Public = {
     if (!_ctx.tenantID) {
       return Private.errorNoTenant(_ctx);
     }
+    const { jobs } = await JobsDatabase.getConfigs(_ctx);
 
     // the jobs that were just cancelled are read on the primary
-    const cancelled = await Private.cancelAllInactive(_ctx);
+    const cancelled = await Private.cancelAllInactive(jobs, _ctx);
     const readOptions = cancelled ? { ...options, readPreference: DbOpsUtils.Constants.ReadPrimary } : options;
 
-    const config = await Private.getConfig(_ctx);
-    const r = await DbOpsUtils.getAll(config, filter, _ctx, readOptions);
+    const r = await DbOpsUtils.getAll(jobs, filter, _ctx, readOptions);
     if (r.error) {
       return r;
     }
-
-    // expiresAt is only for the database
-    const jobs = r.value.map(({ expiresAt, ...job }) => {
-      return 'percentage' in job ? { ...job, percentage: Private.roundPercentage(job.percentage) } : job;
-    });
-    return { ...r, value: jobs };
+    return { ...r, value: r.value.map(JobsUtils.getAnswer) };
   },
 
   /**
@@ -599,8 +367,8 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx);
-    return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
+    const { jobs } = await JobsDatabase.getConfigs(_ctx);
+    return await DbOpsUtils.getAllCount(jobs, filter, _ctx, options);
   },
 
   /**
@@ -613,34 +381,35 @@ const Public = {
     if (!_ctx.tenantID) {
       return Private.errorNoTenant(_ctx);
     }
+    const { jobs } = await JobsDatabase.getConfigs(_ctx);
 
-    const config = await Private.getConfig(_ctx);
+    // the job
     let options = null;
-    let r = await DbOpsUtils.getOne(config, objID, Private.JobProjection, _ctx, options);
+    let r = await DbOpsUtils.getOne(jobs, objID, { _id: 0 }, _ctx, options);
     if (r.error) {
       return r;
     }
 
     // without activity: cancelled, then read again on the primary (also when its caller went on meanwhile)
-    if (Private.isInactive(r.value)) {
-      const rCancel = await Private.cancelInactive(objID, _ctx);
+    const inactive = Private.getInactiveFilter();
+    const isOld = r.value.lastModifiedTimestamp < inactive.lastModifiedTimestamp.$lt;
+    if (isOld && !JobsUtils.isEnded(r.value.state)) {
+      const rCancel = await Private.cancelInactive(jobs, objID, _ctx);
       if (rCancel.error) {
         return rCancel;
       }
       options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-      r = await DbOpsUtils.getOne(config, objID, Private.JobProjection, _ctx, options);
+      r = await DbOpsUtils.getOne(jobs, objID, { _id: 0 }, _ctx, options);
       if (r.error) {
         return r;
       }
     }
 
-    // the inner jobs: asked, or no field is asked by its name ({ _id: 0 })
+    // its inner jobs: asked, or no field is asked by its name ({ _id: 0 })
     const asksFields = Object.values(projection || {}).some((value) => value);
     let innerJobs = [];
     if (!asksFields || projection.innerJobs) {
-      const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-      const filter = { filter: { jobID: objID }, projection: { _id: 0 } };
-      const rInnerJobs = await DbOpsUtils.getAll(innerJobsConfig, filter, _ctx, options);
+      const rInnerJobs = await JobsInnerService.getAll(objID, _ctx, options);
       if (rInnerJobs.error) {
         return rInnerJobs;
       }
@@ -648,16 +417,18 @@ const Public = {
     }
 
     // success
-    const job = Private.getJobWithInnerJobs(r.value, innerJobs);
+    const job = JobsUtils.getAnswerWithInnerJobs(r.value, innerJobs);
     const value = asksFields ? CommonUtils.getProjectedObj(job, projection) : job;
     return { status: 200, value };
   },
 
   /**
    * post: a job with all its inner jobs, none started (an inner job is not added later: the percentage would go back)
-   * objInfo: { name, innerJobs: [{ name, quota?, innerJobs?: [{ name, quota? }] }] }
-   * example: { name: 'resync', innerJobs: [{ name: 'students', quota: 40 }, { name: 'groups', quota: 60, innerJobs: [
-   *   { name: 'names' }, { name: 'members' }] }] }
+   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [{ titleID, messageID?, params?, quota?, innerJobs? }] }
+   * example: { jobType: 'resync', titleID: 'jobs.resync', innerJobs: [
+   *   { titleID: 'jobs.resync.students', quota: 40 },
+   *   { titleID: 'jobs.resync.groups', quota: 60, innerJobs: [
+   *     { titleID: 'jobs.resync.names' }, { titleID: 'jobs.resync.members' }] }] }
    * returns { status, value: the job with its inner jobs } or { status, error }
    */
   post: async (objInfo, _ctx) => {
@@ -670,31 +441,28 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
     }
-    objInfo = v.value; // the validated value: converted, no unknown keys
+    const { innerJobs, ...jobInfo } = v.value; // the validated value: converted, no unknown keys
 
+    // the job and its inner jobs, of both levels
     const jobID = CommonUtils.uuidc();
-    const expiresAt = new Date(Date.now() + JobsConstants.ExpiresIn * 1000); // a date, for the TTL index
+    const job = { ...jobInfo, id: jobID, type: JobsConstants.Type, state: State.NotStarted, percentage: 0 };
+    const innerJobsToPost = JobsUtils.getInnerJobsToPost(jobID, { id: jobID, jobQuota: 100 }, innerJobs);
+
+    // their translations, and when the database removes them (a date, for the TTL index)
+    const expiresAt = new Date(Date.now() + JobsConstants.ExpiresIn * 1000);
+    const [newJob, ...newInnerJobs] = [job, ...innerJobsToPost].map((item) => {
+      const translated = JobsUtils.translate(item, _ctx);
+      return { ...CommonUtils.patch2obj(translated), expiresAt };
+    });
 
     // the inner jobs first: a job that is seen always has them
-    const innerJobsConfig = await Private.getInnerJobsConfig(_ctx);
-    const innerJobs = Private.getInnerJobsToPost(jobID, { id: jobID, jobQuota: 100 }, objInfo.innerJobs, expiresAt);
-    const rInnerJobs = await DbOpsUtils.postAll(innerJobsConfig, innerJobs, _ctx);
-
-    // the job
-    const config = await Private.getConfig(_ctx);
-    const jobInfo = {
-      id: jobID,
-      type: JobsConstants.Type,
-      name: objInfo.name,
-      state: State.NotStarted,
-      percentage: 0,
-      expiresAt,
-    };
-    const r = rInnerJobs.error ? rInnerJobs : await DbOpsUtils.post(config, jobInfo, _ctx);
+    const configs = await JobsDatabase.getConfigs(_ctx);
+    const rInnerJobs = await DbOpsUtils.postAll(configs.innerJobs, newInnerJobs, _ctx);
+    const r = rInnerJobs.error ? rInnerJobs : await DbOpsUtils.post(configs.jobs, newJob, _ctx);
 
     // failed: the inner jobs without a job are removed
     if (r.error) {
-      const rDelete = await DbOpsUtils.deleteAll(innerJobsConfig, { filter: { jobID } }, _ctx);
+      const rDelete = await DbOpsUtils.deleteAll(configs.innerJobs, { filter: { jobID } }, _ctx);
       if (rDelete.error) {
         console.log(
           `\n${JobsConstants.ServiceName}: failed to remove the inner jobs of ${jobID}: ${rDelete.error.message}`
@@ -704,86 +472,63 @@ const Public = {
     }
 
     // success
-    const job = Private.getJobWithInnerJobs(r.value, innerJobs);
-    return { status: 201, value: job };
+    const value = JobsUtils.getAnswerWithInnerJobs(newJob, newInnerJobs);
+    return { status: 201, value };
   },
 
   /**
-   * put the progress of an inner job that has no inner jobs; its parents follow
-   * objInfo: { state?, percentage? } without a state it is in progress; a success is 100 percent
+   * put (only the services): a change of a job or of an inner job, by its id, with any of its fields
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
+   * - an inner job without inner jobs: all of them; its parents follow it. A percentage without a state is in progress, a
+   *   success is 100 percent
+   * - an inner job that has inner jobs: only its texts (its progress comes from them)
+   * - a job: its texts, and its end before the one of its inner jobs: cancelled or failed
    * example: names { percentage: 60 } -> names 60, groups 30, resync 18, all in progress
    * a percentage or a state that is not further than the one it has changes nothing, but it is an activity of the job:
    *   names { percentage: 50 } -> names is still 60; its caller can send the same progress while a long step runs
-   * returns { status, value: { id, jobID, state, percentage } the inner job as it is now } or { status, error }: 409
-   *   when it has ended (the job was cancelled), so its caller can stop
+   * returns { status, value: { id, jobID, state, percentage } as it is now } or { status, error }: 409 when it has ended
+   *   (the job was cancelled): its caller stops its work
    */
-  putProgress: async (objID, objInfo, _ctx) => {
+  put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
       return Private.errorNoTenant(_ctx);
     }
 
     // validate
-    const v = Validators.PutProgress.validate(objInfo);
+    const v = Validators.Put.validate(objInfo);
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
     }
-    objInfo = v.value; // the validated value: converted, no unknown keys
 
-    // a success is all of it; an inner job with a percentage is not only started
-    let state = objInfo.state || State.InProgress;
-    let percentage = objInfo.percentage || 0;
-    if (state === State.Success) {
-      percentage = 100;
-    }
-    if (state === State.Started && percentage > 0) {
-      state = State.InProgress;
-    }
-
-    // the inner job; one that ended with the same state is the same update again: its parents may have missed it
-    let r = await Private.writeProgress(objID, state, percentage, _ctx);
-    if (r.status === 409) {
-      r = await Private.getRefusedProgress(objID, state, _ctx);
-      if (r.error) {
-        return r;
-      }
-    } else if (r.error) {
-      return r;
-    } else {
-      // its parents: what it gained
-      const gained = Math.max(percentage - r.value.percentage, 0);
-      const rParents = await Private.addProgressToParents(r.value, gained, _ctx);
-      if (rParents.error) {
-        return rParents;
-      }
-    }
-
-    // it ended: its parents may end too
-    const isEnded = !NotEndedStates.includes(state);
-    if (isEnded) {
-      const rEnd = await Private.endParents(r.value, _ctx);
-      if (rEnd.error) {
-        return rEnd;
-      }
-    }
-
-    // success: the inner job as it is now (one that was in progress already stays so, also when it is started again)
-    const isInProgress = state === State.Started && r.value.state === State.InProgress;
-    const newPercentage = Math.max(percentage, r.value.percentage);
-    const value = {
-      id: objID,
-      jobID: r.value.jobID,
-      state: isInProgress ? State.InProgress : state,
-      percentage: Private.roundPercentage(newPercentage),
-    };
-    return { status: 200, value };
+    // the validated value: converted, no unknown keys
+    return await Private.putAny(objID, v.value, _ctx);
   },
 
   /**
-   * put the state of a job: end it before its inner jobs end (its caller gives up, or somebody cancels it); everything
-   * in it that did not end is ended too
-   * objInfo: { state } cancelled or failed
-   * returns { status, value: { id, state } } or { status, error }: the state is failed when one of its inner jobs
-   *   failed before, also when it is cancelled; 409 when the job has ended with another state
+   * patch (only the services): the same change as put
+   * patchInfo: { set: { state?, percentage?, titleID?, messageID?, params? } }
+   */
+  patch: async (objID, patchInfo, _ctx) => {
+    if (!_ctx.tenantID) {
+      return Private.errorNoTenant(_ctx);
+    }
+
+    // validate
+    const v = Validators.Patch.validate(patchInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, patchInfo, _ctx);
+    }
+
+    // the validated value: converted, no unknown keys
+    return await Private.putAny(objID, v.value.set, _ctx);
+  },
+
+  /**
+   * put state: an admin of the school cancels a job; everything in it that did not end is cancelled too, and its caller
+   * gets 409 for its next update, so it stops its work
+   * objInfo: { state } cancelled
+   * returns { status, value: { id, jobID, state, percentage } } or { status, error }: the state is failed when one of
+   *   its inner jobs failed before; 409 when the job has ended with another state
    */
   putState: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -797,28 +542,41 @@ const Public = {
     }
     objInfo = v.value; // the validated value: converted, no unknown keys
 
-    // the job as it is now
-    const config = await Private.getConfig(_ctx);
+    // the job before: its title is the target of the event
+    const { jobs } = await JobsDatabase.getConfigs(_ctx);
+    const projection = { _id: 0, id: 1, type: 1, state: 1, '_lang_en.title': 1 };
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const rJob = await DbOpsUtils.getOne(config, objID, { _id: 0, id: 1, state: 1 }, _ctx, primary);
+    const rJob = await DbOpsUtils.getOne(jobs, objID, projection, _ctx, primary);
     if (rJob.error) {
       return rJob;
     }
-
-    // it has ended: the same state is the same update again
     const job = rJob.value;
-    if (!Private.isNotEnded(job)) {
-      return job.state === objInfo.state
-        ? { status: 200, value: job }
-        : Private.error(409, `The job ${objID} has ended: ${job.state}`);
-    }
 
-    // end it
-    const r = await Private.endJob(objID, objInfo.state, _ctx);
+    // cancel it
+    const r = await Private.putJob(objID, objInfo, _ctx);
     if (r.error) {
       return r;
     }
-    return { status: 200, value: { id: objID, state: r.value } };
+
+    // raise event for cancel (not when it was cancelled already)
+    if (!JobsUtils.isEnded(job.state)) {
+      const target = { id: job.id, type: job.type, name: job._lang_en.title.slice(0, 128) };
+      await EventsRest.raiseEventForObject(JobsConstants.ServiceName, 'cancel', target, objInfo, _ctx);
+    }
+    return r;
+  },
+
+  /**
+   * patch state: an admin of the school cancels a job, the same change as put state
+   * patchInfo: { set: { state } }
+   */
+  patchState: async (objID, patchInfo, _ctx) => {
+    // validate
+    const v = Validators.PatchState.validate(patchInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, patchInfo, _ctx);
+    }
+    return await Public.putState(objID, v.value.set, _ctx);
   },
 
   /**

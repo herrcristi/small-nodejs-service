@@ -346,43 +346,6 @@ const Public = {
   },
 
   /**
-   * get the values that a field has in the objects of a filter, each one once
-   * config: { serviceName, collection, maxTimeMS }
-   * filter: { filter }
-   * options: { readPreference? } the options of the read, built by the caller (see getAll), otherwise null
-   * example: 'state', { filter: { parentID: 'job1' } } -> { status: 200, value: ['inprogress', 'success'] }
-   * return: { status, value: [ values ] } or { status, error: { message, error } }
-   */
-  getAllValues: async (config, fieldName, filter, _ctx, options = null) => {
-    const time = CommonUtils.getStartTime();
-    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
-
-    try {
-      const values = await config.collection.distinct(fieldName, filter.filter, {
-        ...options,
-        maxTimeMS: config.maxTimeMS,
-      });
-
-      console.log(
-        `\nDB Calling: ${config.serviceName} getAllValues of '${fieldName}' with filter ${logFilter} returned ${JSON.stringify(
-          values
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
-      );
-
-      return { status: 200, value: values, time: CommonUtils.getDuration(time) };
-    } catch (e) {
-      console.log(
-        `\nDB Calling Failed: ${
-          config.serviceName
-        } getAllValues of '${fieldName}' with filter ${logFilter}. Error ${CommonUtils.getLogError(
-          e
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
-      );
-      return Utils.exception(e, time, _ctx);
-    }
-  },
-
-  /**
    * post
    * config: { serviceName, collection, maxTimeMS }
    * return: { status, value } or { status, error: { message, error } }

@@ -14,13 +14,16 @@ const router = express.Router();
  */
 router.route(`${JobsConstants.ApiPath}`).get(JobsController.getAll);
 router.route(`${JobsConstants.ApiPath}/:id`).get(JobsController.getOne);
+router.route(`${JobsConstants.ApiPath}/:id/state`).put(JobsController.putState); // cancel a job
+router.route(`${JobsConstants.ApiPath}/:id/state`).patch(JobsController.patchState); // cancel a job
 
 /**
  * Internal: only the services create the jobs and update them
  */
 router.route(`${JobsConstants.ApiPathInternal}`).post(JobsController.post);
-router.route(`${JobsConstants.ApiPathInternal}/:id/state`).put(JobsController.putState); // ends a job: cancelled, failed
-router.route(`${JobsConstants.ApiPathInternal}/:id/progress`).put(JobsController.putProgress); // the id of an inner job
+// the id of a job or of an inner job
+router.route(`${JobsConstants.ApiPathInternal}/:id`).put(JobsController.put);
+router.route(`${JobsConstants.ApiPathInternal}/:id`).patch(JobsController.patch);
 
 router.route(`${JobsConstants.ApiPathInternal}/notifications`).post(JobsController.notification);
 

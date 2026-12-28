@@ -109,22 +109,22 @@ const Public = {
   },
 
   /**
-   * put the progress of an inner job
+   * put (only the services): the progress, the state, the texts of a job or of an inner job
    */
-  putProgress: async (req, res, next) => {
+  put: async (req, res, next) => {
     let _ctx = req._ctx;
     _ctx.serviceName = JobsConstants.ServiceName;
 
     try {
       const objID = req.params.id;
       console.log(
-        `\n${_ctx.serviceName}: Put progress called, param ${JSON.stringify(
+        `\n${_ctx.serviceName}: Put called, param ${JSON.stringify(
           CommonUtils.protectData(req.params)
         )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
       );
 
       // put
-      const r = await JobsService.putProgress(objID, req.body, _ctx);
+      const r = await JobsService.put(objID, req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);
@@ -140,7 +140,38 @@ const Public = {
   },
 
   /**
-   * put the state of a job
+   * patch (only the services)
+   */
+  patch: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = JobsConstants.ServiceName;
+
+    try {
+      const objID = req.params.id;
+      console.log(
+        `\n${_ctx.serviceName}: Patch called, param ${JSON.stringify(
+          CommonUtils.protectData(req.params)
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+      );
+
+      // patch
+      const r = await JobsService.patch(objID, req.body, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * put state (admins of the school): cancel a job
    */
   putState: async (req, res, next) => {
     let _ctx = req._ctx;
@@ -156,6 +187,37 @@ const Public = {
 
       // put
       const r = await JobsService.putState(objID, req.body, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * patch state (admins of the school): cancel a job
+   */
+  patchState: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = JobsConstants.ServiceName;
+
+    try {
+      const objID = req.params.id;
+      console.log(
+        `\n${_ctx.serviceName}: Patch state called, param ${JSON.stringify(
+          CommonUtils.protectData(req.params)
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+      );
+
+      // patch
+      const r = await JobsService.patchState(objID, req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

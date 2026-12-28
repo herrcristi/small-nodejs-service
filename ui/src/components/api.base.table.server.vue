@@ -183,6 +183,41 @@
       </slot>
     </template>
 
+    <!-- title -->
+    <template v-slot:item.title="{ item }">
+      <slot name="item.title" :item="item">
+        <div class="">{{ ComponentUtils.getServerText(item, 'title', locale) }}</div>
+      </slot>
+    </template>
+
+    <!-- jobType -->
+    <template v-slot:item.jobType="{ item }">
+      <slot name="item.jobType" :item="item">
+        <div class="">{{ ComponentUtils.getJobTypeText(item.jobType, t, te) }}</div>
+      </slot>
+    </template>
+
+    <!-- state -->
+    <template v-slot:item.state="{ item }">
+      <slot name="item.state" :item="item">
+        <div class="">
+          <v-chip
+            :color="ComponentUtils.getJobStateColor(item.state)"
+            :text="ComponentUtils.getStatusText(item, 'state', t, te, locale)"
+            size="small"
+            label
+          ></v-chip>
+        </div>
+      </slot>
+    </template>
+
+    <!-- percentage -->
+    <template v-slot:item.percentage="{ item }">
+      <slot name="item.percentage" :item="item">
+        <JobProgress :percentage="item.percentage" :state="item.state" />
+      </slot>
+    </template>
+
     <!-- address -->
     <template v-slot:item.address="{ item }">
       <slot name="item.address" :item="item">
@@ -333,6 +368,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
 import ActionIcon from './base.action.icon.vue';
 import ShowDelete from './base.show.delete.vue';
+import JobProgress from './base.job.progress.vue';
 import ComponentUtils from './components.utils.js';
 import { useI18n } from 'vue-i18n';
 const { t, te, locale } = useI18n();
@@ -458,13 +494,15 @@ const headers = computed(() => {
  * get all
  * only the latest request is shown: the answer of an older one (an older filter, page or sort) is dropped, also
  * when it arrives last
+ * options: { isBackground? } a read that the user did not ask (the rows are read again while they change): no loader, and
+ *   the rows stay when it fails
  */
-async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
+async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}, options = null) {
   lastRequestParams.value = { page, itemsPerPage, sortBy };
   const callNumber = listCalls.next();
 
   let timeoutID = setTimeout(() => {
-    loading.value = true;
+    loading.value = !options?.isBackground;
   }, ComponentUtils.LoadingDelay); // the loader only when the list takes long
 
   try {
@@ -531,10 +569,12 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
     }
 
     const errText = ComponentUtils.getErrorText(e, t);
-    nodatatext.value = errText;
-    totalItems.value = 0;
-    moreThanCount.value = false;
-    items.value = [];
+    if (!options?.isBackground) {
+      nodatatext.value = errText;
+      totalItems.value = 0;
+      moreThanCount.value = false;
+      items.value = [];
+    }
 
     snackbarText.value = (t('fetch.error') || 'Error fetching') + ' - ' + errText;
     snackbarColor.value = 'error';
@@ -650,9 +690,10 @@ function mounted() {}
 
 /**
  * refresh
+ * options: { isBackground? } (fetchAll)
  */
-async function refresh() {
-  await fetchAll(lastRequestParams.value);
+async function refresh(options = null) {
+  await fetchAll(lastRequestParams.value, options);
 }
 
 /**
