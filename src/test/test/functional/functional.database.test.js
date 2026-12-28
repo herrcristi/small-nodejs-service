@@ -127,6 +127,63 @@ describe('Database Functional', function () {
   }).timeout(10000);
 
   /**
+   * operations on several objects: postAll inserts them, putAll changes the ones of a filter
+   */
+  it('should operations postAll and putAll', async () => {
+    const config = { serviceName: 'ServiceTest', collection: database.collection('dbtests') };
+
+    // post all
+    const objs = [
+      { id: 'id1', name: 'Jane Smith', status: 'pending' },
+      { id: 'id2', name: 'John Brown', status: 'pending' },
+      { id: 'id3', name: 'Emily Clark', status: 'active' },
+    ];
+    const resPost = await DBOpsUtils.postAll(config, objs, _ctx);
+    chai.expect(resPost.status).to.equal(201);
+    chai.expect(resPost.value.map((obj) => obj.modifiedCount)).to.deep.equal([1, 1, 1]);
+
+    // put all: only the pending ones, each change is counted
+    const resPut = await DBOpsUtils.putAll(config, { filter: { status: 'pending' } }, { status: 'disabled' }, _ctx);
+    chai.expect(resPut.value).to.equal(2);
+    const resGetAll = await DBOpsUtils.getAll(config, { filter: {}, projection: { _id: 0 }, sort: { id: 1 } }, _ctx);
+    chai.expect(resGetAll.value.map((obj) => [obj.id, obj.status, obj.modifiedCount])).to.deep.equal([
+      ['id1', 'disabled', 2],
+      ['id2', 'disabled', 2],
+      ['id3', 'active', 1],
+    ]);
+
+    // an id that is used already: a conflict
+    const resConflict = await DBOpsUtils.postAll(config, [{ id: 'id4', _id: resPost.value[0]._id }], _ctx);
+    chai.expect(resConflict.status).to.equal(409);
+  }).timeout(10000);
+
+  /**
+   * put with fields that never go back (max); the object before the change when the config asks it
+   */
+  it('should put with max', async () => {
+    const collection = database.collection('dbtests');
+    const config = { serviceName: 'ServiceTest', collection };
+    await collection.insertOne({ id: 'id1', name: 'Jane Smith', percentage: 40, modifiedCount: 1 });
+    const projection = { _id: 0, percentage: 1, modifiedCount: 1 };
+
+    // a smaller value changes nothing, but the write is counted
+    let res = await DBOpsUtils.put(config, 'id1', {}, projection, _ctx, { max: { percentage: 30 } });
+    chai.expect(res.value).to.deep.equal({ percentage: 40, modifiedCount: 2 });
+
+    // a greater value
+    const options = { max: { percentage: 60.5 } };
+    res = await DBOpsUtils.put(config, 'id1', { name: 'Jane Brown' }, projection, _ctx, options);
+    chai.expect(res.value).to.deep.equal({ percentage: 60.5, modifiedCount: 3 });
+
+    // the object before the change
+    const configBefore = { ...config, returnDocument: 'before' };
+    res = await DBOpsUtils.put(configBefore, 'id1', {}, projection, _ctx, { max: { percentage: 100 } });
+    chai.expect(res.value).to.deep.equal({ percentage: 60.5, modifiedCount: 3 });
+    const resGetOne = await DBOpsUtils.getOne(config, 'id1', projection, _ctx);
+    chai.expect(resGetOne.value).to.deep.equal({ percentage: 100, modifiedCount: 4 });
+  }).timeout(10000);
+
+  /**
    * operations delete
    */
   it('should operations delete', async () => {
@@ -1235,7 +1292,9 @@ describe('Database Functional', function () {
       'find',
       'findOne',
       'countDocuments',
+      'distinct',
       'insertOne',
+      'insertMany',
       'findOneAndUpdate',
       'findOneAndDelete',
       'updateMany',
@@ -1264,8 +1323,10 @@ describe('Database Functional', function () {
     await DBOpsUtils.getAllCount(config, { filter: {} }, _ctx);
     await DBOpsUtils.getOne(config, 'O1', projection, _ctx);
     await DBOpsUtils.post(config, { id: 'O2', name: 'Mary Jones' }, _ctx);
+    await DBOpsUtils.postAll(config, [{ id: 'O3', name: 'David Jones' }], _ctx);
     await DBOpsUtils.put(config, 'O2', { name: 'Mary Brown' }, projection, _ctx, { filter: { name: 'Mary Jones' } });
     await DBOpsUtils.put(config, 'O2', { name: 'Mary Green' }, projection, _ctx, { filter: { name: 'Mary Jones' } });
+    await DBOpsUtils.putAll(config, { filter: { id: 'O3' } }, { name: 'David Brown' }, _ctx);
     await DBOpsUtils.patch(config, 'O1', { set: { name: 'Jane Brown' } }, projection, _ctx);
     await DBOpsUtils.addManyReferences(config, ['O1'], { fieldName: 'schools[]' }, school, _ctx);
     await DBOpsUtils.addManyReferences(config, ['O1'], { fieldName: 'user' }, { id: 'U1', name: 'John Brown' }, _ctx);
@@ -1282,9 +1343,11 @@ describe('Database Functional', function () {
       'countDocuments', // getAllCount
       'findOne', // getOne
       'insertOne', // post
+      'insertMany', // postAll
       'findOneAndUpdate', // put
       'findOneAndUpdate', // put that matches nothing
       'countDocuments', // its answer: 409
+      'updateMany', // putAll
       'bulkWrite', // patch
       'findOneAndUpdate',
       'updateMany', // addManyReferences, array

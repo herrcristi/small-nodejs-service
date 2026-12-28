@@ -183,6 +183,41 @@
       </slot>
     </template>
 
+    <!-- title: of a job, with its message -->
+    <template v-slot:item.title="{ item }">
+      <slot name="item.title" :item="item">
+        <JobTitle :item="item" />
+      </slot>
+    </template>
+
+    <!-- jobType -->
+    <template v-slot:item.jobType="{ item }">
+      <slot name="item.jobType" :item="item">
+        <div class="">{{ ComponentUtils.getJobTypeText(item.jobType, t, te) }}</div>
+      </slot>
+    </template>
+
+    <!-- state -->
+    <template v-slot:item.state="{ item }">
+      <slot name="item.state" :item="item">
+        <div class="">
+          <v-chip
+            :color="ComponentUtils.getJobStateColor(item.state)"
+            :text="ComponentUtils.getStatusText(item, 'state', t, te, locale)"
+            size="small"
+            label
+          ></v-chip>
+        </div>
+      </slot>
+    </template>
+
+    <!-- percentage -->
+    <template v-slot:item.percentage="{ item }">
+      <slot name="item.percentage" :item="item">
+        <JobProgress :percentage="item.percentage" :state="item.state" />
+      </slot>
+    </template>
+
     <!-- address -->
     <template v-slot:item.address="{ item }">
       <slot name="item.address" :item="item">
@@ -333,6 +368,8 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
 import ActionIcon from './base.action.icon.vue';
 import ShowDelete from './base.show.delete.vue';
+import JobProgress from './base.job.progress.vue';
+import JobTitle from './base.job.title.vue';
 import ComponentUtils from './components.utils.js';
 import { useI18n } from 'vue-i18n';
 const { t, te, locale } = useI18n();

@@ -9,6 +9,7 @@ import Professors from '../components/api.professors.vue';
 import Groups from '../components/api.groups.vue';
 import Locations from '../components/api.locations.vue';
 import Events from '../components/api.events.vue';
+import Jobs from '../components/api.jobs.vue';
 import Classes from '../components/api.classes.vue';
 import Schedules from '../components/api.schedules.vue';
 import Dashboard from '../components/base.dashboard.vue';
@@ -128,6 +129,15 @@ const Router = createRouter({
         requiresAuth: true,
         requiresPortalAdmin: true,
         breadcrumbs: [{ text: 'Global Events', to: '/events/global' }],
+      },
+    },
+    {
+      path: '/jobs',
+      name: 'Jobs',
+      component: Jobs,
+      meta: {
+        requiresAuth: true,
+        breadcrumbs: [{ text: 'Jobs', to: '/jobs' }],
       },
     },
     {

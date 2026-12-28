@@ -18,6 +18,7 @@ const ProfessorsConstants = require('../../../services/professors/professors.con
 const AdminsConstants = require('../../../services/admins/admins.constants.js');
 const ClassesConstants = require('../../../services/classes/classes.constants.js');
 const EventsConstants = require('../../../services/events/events.constants.js');
+const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 
 const EventsDatabase = require('../../../services/events/events.database.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
@@ -292,8 +293,8 @@ describe('Users Auth Functional', function () {
 
   /**
    * the routes of each role (config.roles.routes.json), with real sessions: every member reads the classes of its
-   * school, only its admin changes them and reads the events and the admins; the routes of the portal are only for the
-   * portal admins; the current user is read without a school
+   * school, only its admin changes them and reads the events and the admins, reads and cancels the jobs; the routes of the portal are only for
+   * the portal admins; the current user is read without a school
    */
   it('should give each role only its routes', async () => {
     // a school with its admin, a professor and a student
@@ -310,14 +311,19 @@ describe('Users Auth Functional', function () {
       chai.expect((await api('get', `${AuthPath}/me`, { cookie })).status, role).to.equal(200);
     }
 
-    // check: only the admin adds a class, reads the events and the admins
-    const expected = { admin: [201, 200, 200], professor: [403, 403, 403], student: [403, 403, 403] };
+    // check: only the admin adds a class, reads the events, the admins and the jobs, cancels a job
+    const refused = [403, 403, 403, 403, 403];
+    const expected = { admin: [201, 200, 200, 200, 404], professor: refused, student: refused };
     for (const [role, cookie] of Object.entries(members)) {
       const body = { name: `Math of the ${role}` };
       const rPost = await api('post', ClassesConstants.ApiPath, { ...inSchool(cookie), body });
       const rEvents = await api('get', EventsConstants.ApiPath, inSchool(cookie));
       const rAdmins = await api('get', AdminsConstants.ApiPath, inSchool(cookie));
-      chai.expect([rPost.status, rEvents.status, rAdmins.status], role).to.deep.equal(expected[role]);
+      const rJobs = await api('get', JobsConstants.ApiPath, inSchool(cookie));
+      const cancel = { ...inSchool(cookie), body: { state: 'cancelled' } };
+      const rCancel = await api('put', `${JobsConstants.ApiPath}/unknown/state`, cancel); // 404: allowed, no such job
+      const statuses = [rPost.status, rEvents.status, rAdmins.status, rJobs.status, rCancel.status];
+      chai.expect(statuses, role).to.deep.equal(expected[role]);
     }
 
     // check: the schools (a route of the portal) only for the portal admin, in the portal school

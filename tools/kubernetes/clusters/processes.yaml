@@ -97,7 +97,7 @@ spec:
       port: 8180
       targetPort: http
 ---
-# the process events (node index.js clusters events): events
+# the process events (node index.js clusters events): events, jobs
 # it trusts only the gateway as a proxy (a pod of the cluster)
 apiVersion: apps/v1
 kind: Deployment

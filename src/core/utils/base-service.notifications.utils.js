@@ -109,8 +109,8 @@ const Public = {
   },
 
   /**
-   * consume: subscribe to the asynchronous notifications of a service (via a queue), the counterpart of broadcast; every
-   * *.rest.js exposes it for its service
+   * consume: subscribe to the asynchronous notifications of a service (via a queue), the counterpart of broadcast; the
+   * *.rest.js of every service that notifies exposes it
    * not implemented yet: it does nothing and answers success, nobody calls it (the subscribers use subscribe, the
    * synchronous delivery); kept for the asynchronous delivery, like broadcast (not decided yet)
    * subscriber: { callback, projection }

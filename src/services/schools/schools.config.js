@@ -19,6 +19,7 @@ const LocationsRest = require('../rest/locations.rest.js');
 const GroupsRest = require('../rest/groups.rest.js');
 const SchedulesRest = require('../rest/schedules.rest.js');
 const EventsRest = require('../rest/events.rest.js');
+const JobsRest = require('../rest/jobs.rest.js');
 
 const Public = {
   /**
@@ -44,8 +45,8 @@ const Public = {
    * notifications), in this order:
    * - users: they keep the referenced schools (the memberships), and remove the memberships of a deleted school
    * - the services with a collection for each school (admins, students, professors, classes, locations, groups,
-   *   schedules, events): they drop the collection of a deleted school; after the users, so nothing is written there
-   *   after it is dropped
+   *   schedules, events, jobs): they drop the collection of a deleted school; after the users, so nothing is written
+   *   there after it is dropped
    */
   initNotifications: async () => {
     // the fields they keep
@@ -60,6 +61,7 @@ const Public = {
       GroupsRest,
       SchedulesRest,
       EventsRest,
+      JobsRest,
     ];
     for (const rest of subscribers) {
       await SchoolsRest.subscribe({ callback: rest.notification, projection: { ...projection } });

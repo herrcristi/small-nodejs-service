@@ -387,7 +387,7 @@ Limits that are part of the design. They are written here so that nobody is surp
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Referenced objects are eventually consistent** (data mode 2). A read right after a change can show the old value until the notification is processed                                                                                                                                                                   | Embedding trades a cheap read for a slightly late referenced object. Ordering the updates narrows the gap but cannot remove it                  |
 | **A password login costs tens of milliseconds of CPU, on purpose.** A very large login wave needs a lot of cores in any design                                                                                                                                                                                           | Slow hashing is the protection if the hashes are ever stolen. Refresh tokens, a waiting room, and sizing reduce the cost; they do not remove it |
-| **Each school has its own collections and indexes** (about 43 tables per school). One database can only grow so far, and it cannot be sharded by tenant                                                                                                                                                                  | Isolation by construction is a design decision. Another storage model would be needed to change it                                              |
+| **Each school has its own collections and indexes** (about 43 tables per school, 9 more once it has jobs). One database can only grow so far, and it cannot be sharded by tenant                                                                                                                                                                  | Isolation by construction is a design decision. Another storage model would be needed to change it                                              |
 | **No job queue for every call.** Only background work (notification fan-out, email, audit events, bulk work) is meant to be queued                                                                                                                                                                                       | Login and reads are latency-sensitive. A job per call adds writes, polling, and a hot collection                                                |
 | **The account status is global.** An admin of another school can still invite a disabled account into their school; that person cannot log in                                                                                                                                                                            | The account belongs to the person, the membership to the school                                                                                 |
 | **School names that differ only by letter case are different schools** (the spaces around a name are removed); the Portal School is never renamed                                                                                                                                                                        | Not normalised on purpose                                                                                                                       |
@@ -671,7 +671,7 @@ In order of effect, none of which needs a different architecture:
 
 ### Queued work
 
-Making every API call a job with a job id and polling does not help login or reads, adds about three writes and several polls per call, and makes the jobs collection the hot spot. The better fit is a **hybrid**: login, token validation, reads, and small writes stay synchronous; **notification fan-out, emails, audit events, bulk invites, school setup, and reports** go through a durable outbox, using the `broadcast` and `consume` seams that already exist. The job id then appears only for long operations, with a short wait first, then polling with backoff and jitter.
+Making every API call a job with a job id and polling does not help login or reads, adds about three writes and several polls per call, and makes the jobs collection the hot spot. The better fit is a **hybrid**: login, token validation, reads, and small writes stay synchronous; **notification fan-out, emails, audit events, bulk invites, school setup, and reports** go through a durable outbox, using the `broadcast` and `consume` seams that already exist. The job id then appears only for long operations, with a short wait first, then polling with backoff and jitter. The [jobs service](#jobs) follows such an operation: its progress and its state.
 
 ## Local development
 
@@ -693,7 +693,7 @@ The backend reads its settings from the **process environment**. [src/.env.examp
 | `SMALL_API_DEBUG`              | `1` only on a development machine: no rate limits, no HTTPS, the errors answered with their details, the example secrets and a missing legal operator accepted; the start logs it in capitals. Empty or any other value: production. `NODE_ENV` does not turn it on (the template sets `NODE_ENV=production` and leaves this empty) |
 | `SMALL_API_AUTH_PROVIDER_TYPE` | `local` for username and password authentication; `firebase` is not implemented yet (it starts, and every login answers `500` Not implemented)                                                                                                                                                                                                                                                                                                                                       |
 | Database                       | `SMALL_API_DATABASE_URL` and `SMALL_API_DATABASE_DB`                                                                                                                                                                                                                                                                                                                                   |
-| `SMALL_API_DATABASE_LIMITS`    | optional. `connections=16;connwaitmax=30s;timeout=30s` (the defaults, each optional): the connections of each process to each member of the replica set, the wait for a free one, the time of a database call (then `503`). Keep processes x connections under what a member accepts (the clusters are 5 processes, allremote 12)                                                      |
+| `SMALL_API_DATABASE_LIMITS`    | optional. `connections=16;connwaitmax=30s;timeout=30s` (the defaults, each optional): the connections of each process to each member of the replica set, the wait for a free one, the time of a database call (then `503`). Keep processes x connections under what a member accepts (the clusters are 5 processes, allremote 13)                                                      |
 | `SMALL_API_CACHE_LIMITS`       | optional. `size=64MB;ttl=86400s` (the defaults, each optional): the most that the cache has of the sessions, and of the users, and how long one that is not used is cached. `users=128MB` or `users-auth-sessions=128MB` gives one of the two its own limit. The cache needs a replica set ([The cache](#the-cache)) |
 | Secrets                        | `SMALL_API_SALT`, `SMALL_API_AUTHPASS`, `SMALL_API_PREVAUTHPASS` (the previous one, for key rotation: a token names the key that signed it, so after the previous password is removed its tokens are refused) and `SMALL_API_S2SPASS`, generated as the template shows. In production the service does not start with the example values, weak values, or a service-to-service secret equal to an auth secret                                                                                  |
 | SMTP                           | the mail server (`SMALL_API_SMTP_CONFIG`: `{ host, port, user, password, from }`). Invitations and password setup are sent by email, so it is required. Always over TLS: from the start on the port 465, by STARTTLS on another one (outside debug mode a server without STARTTLS is refused); the certificate of the server is checked |
@@ -750,10 +750,10 @@ The same code runs the services in one process or in several. A mode is a list o
 | Mode        | Processes                                                                                                                | On this machine     | In containers               | In Kubernetes                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------- | --------------------------- | ------------------------------ |
 | `alllocal`  | one: every service, they call each other directly                                                                        | `npm start`         |                             |                                |
-| `clusters`  | `accounts` (schools, users-auth, users, admins, students, professors), `events`, `classes-locations`, `groups-schedules`          | `npm run clusters`  | `npm run dockers`           | `npm run kubernetes`           |
+| `clusters`  | `accounts` (schools, users-auth, users, admins, students, professors), `events` (events, jobs), `classes-locations`, `groups-schedules` | `npm run clusters`  | `npm run dockers`           | `npm run kubernetes`           |
 | `allremote` | one for each service, named after it                                                                                     | `npm run allremote` | `npm run dockers:allremote` | `npm run kubernetes:allremote` |
 
-The clusters keep together what calls each other most. Every request is checked by users-auth, and a login reads the user, its schools and its roles: `accounts` makes these direct calls, and the changes of a user reach its roles in the same process. The events are written by every service, so they have their own process. The classes and the locations change rarely and are read by the others. The groups and the schedules notify each other.
+The clusters keep together what calls each other most. Every request is checked by users-auth, and a login reads the user, its schools and its roles: `accounts` makes these direct calls, and the changes of a user reach its roles in the same process. The events are written by every service, and the jobs by the long works, so these two have their own process. The classes and the locations change rarely and are read by the others. The groups and the schedules notify each other.
 
 With several processes:
 
@@ -892,7 +892,7 @@ Every user accepts three agreements before using the account, one checkbox each,
 | Languages      | A translated field (`_lang_<language>.status`, `_lang_<language>.user.status`) is searched in the language of the request (`x-lang`, the language of the UI); a filter of another language is refused                                                                                |
 | Input          | The owning service validates the JSON body (none is `{}`, another content type is `415`). Unknown fields are rejected and an empty change is refused; related ids are looked up and the references are filled in. A single reference that is not found (the class of a schedule, the location of its times) refuses the write (`409`: it may have been deleted meanwhile); in a list the unknown ones are left out (a group keeps its valid students)                                                                     |
 | `PATCH`        | Uses `set`, `add`, `remove`, or `unset`, depending on the service. The examples below show relation updates                                                                                                                                                                          |
-| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used, a wrong current password or a referenced object not found, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one; a `403` for the school has `code: "school-unavailable"` (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
+| Errors         | `{ message }`, a generic text for the status. A refused request (`400`, `409` a value already used, a wrong current password or a referenced object not found, `410` a job that was cancelled, `415`) also has `detail`, the reason. `401`, `403`, `404` and `5xx` never give one; a `403` for the school has `code: "school-unavailable"` (an account is not revealed, a server error hides its cause). Debug mode adds `error`. A route that does not exist answers `404` in JSON. A body that can not be read gets the reason of the API, never the message of the parser (`Request body is not valid JSON`, `Request body is too large` with `413`) |
 
 Example list response:
 
@@ -993,7 +993,7 @@ curl --cookie cookies.txt -H "x-tenant-id: $TENANT_ID" \
 
 School status can be edited so disabled schools are unavailable in tenant selection. The Portal School cannot be deleted or disabled.
 
-**Deleting a school** (`DELETE /schools/:id`, a portal admin only) removes everything of it: the school, its collections in every service (admins, students, professors, classes, locations, groups, schedules, events: each service drops its own, notified of the deleted school after the users), the users invited only to it that never logged in (with their login), and the memberships of the other users, who keep their accounts. The event of the delete is in the log of the Portal School.
+**Deleting a school** (`DELETE /schools/:id`, a portal admin only) removes everything of it: the school, its collections in every service (admins, students, professors, classes, locations, groups, schedules, events, jobs: each service drops its own, notified of the deleted school after the users), the users invited only to it that never logged in (with their login), and the memberships of the other users, who keep their accounts. The event of the delete is in the log of the Portal School.
 
 The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings.
 
@@ -1182,6 +1182,102 @@ await Api.getEvents('limit=20&skip=0');
 
 ```sh
 curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/events?limit=20&skip=0"
+```
+
+### Jobs
+
+A job follows a long work: how far it is and how it ended. The jobs service does no work itself. The service that does the work (its caller) creates the job, does the work, and updates the job (`src/services/rest/jobs.rest.js`). Only services create and update jobs. School admins see the jobs of their school on the Jobs page, and can cancel them.
+
+**The layers.** A job has at least one inner job, and an inner job can have inner jobs too. All of them are created together:
+
+```js
+const r = await JobsRest.post(
+  {
+    jobType: 'import',
+    titleID: 'jobs.import', // "Import of {file}"
+    params: { file: 'autumn.csv' },
+    innerJobs: [
+      { titleID: 'jobs.import.students', parentQuota: 40 },
+      {
+        titleID: 'jobs.import.groups',
+        parentQuota: 60,
+        innerJobs: [{ titleID: 'jobs.import.names' }, { titleID: 'jobs.import.members' }],
+      },
+    ],
+  },
+  _ctx
+);
+const [students, groups] = r.value.innerJobs;
+const [names, members] = groups.innerJobs;
+```
+
+`parentQuota` is the part of its parent that an inner job is, in percents: 100 in all the inner jobs of the same parent, or none of them has it (equal parts). Here `names` is 50 of `groups`, so 30 of the job. A single inner job is 100.
+
+**The texts.** A job and each inner job have a title (what it is) and optionally a message (what it does now). They work like the messages of the events: `titleID` and `messageID` are ids of `src/translations/<language>.json`, `params` has the values in them, and the texts are translated in every language when they are set. A text that is not an id is shown as it is.
+
+**The job type** (`jobType`) is the kind of work. The UI shows it with the text `job.type.<jobType>` of `ui/src/translations/<language>.json`, or as it is when there is none. A display made for one kind of job starts from it (`getJobTypeText` in `ui/src/components/components.utils.js`).
+
+**The updates.** `JobsRest.put(id, ...)` changes any of `state`, `percentage`, `titleID`, `messageID` and `params`, one or several at once (`JobsRest.patch(id, { set: ... })` is the same change). The id is the one of an inner job or of the job. The progress is given only to the inner jobs that have no inner jobs; the others follow them:
+
+```js
+await JobsRest.put(names.id, { percentage: 60 }, _ctx); // groups: 30, the job: 18
+await JobsRest.put(names.id, { messageID: 'jobs.import.done', params: { done: 600 } }, _ctx); // only the message
+await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups: 50, the job: 30
+```
+
+| State                            | Meaning                                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `notstarted`                     | Created                                                                                                                        |
+| `started`                        | Optional: the work began, without a percentage yet                                                                             |
+| `inprogress`                     | It has a progress; a parent is in progress from the first update of one of its inner jobs                                      |
+| `success`, `cancelled`, `failed` | It ended. A parent ends when all its inner jobs ended: `failed` when one failed, else `cancelled` when one was cancelled, else `success` |
+
+- **Nothing goes back.** A percentage or a state that is not further than the current one changes nothing and is not an error (`200`, with the current state and percentage). It still counts as an activity of the job (`modifiedCount`, `lastModifiedTimestamp`), so a caller sends the same progress again while a long step runs.
+- **An ended job does not change.** What an update of a job or an inner job that ended answers:
+
+  | Status | When                                                                                       | The caller                 |
+  | ------ | ------------------------------------------------------------------------------------------ | -------------------------- |
+  | `410`  | It was cancelled (by an admin, or without activity). No other case answers `410`           | Stops its work             |
+  | `200`  | Nothing to change: the same end sent again, or a progress that arrives after the success   | Goes on                    |
+  | `409`  | A conflict: another end, a new message, or a progress after a failure                      | Goes on; it is not a cancel |
+
+- **Without activity for 5 minutes a job is cancelled**, with everything in it that did not end: its caller has stopped. It is done when the job, or the list of the jobs, is next read, not by a timer: each school has its own collection, and a timer would ask every one of them each minute.
+- **A caller ends a job early** with `JobsRest.put(jobID, { state: 'failed' }, _ctx)` (or `cancelled`), with the id of the job. Everything in it that did not end gets the same end. The job is `failed` if one of its inner jobs failed before.
+- **A parent is set from its inner jobs**, never incremented: after each update its percentage (their average, each with its `parentQuota`) and its state are computed from all of them as they are at that moment. So several callers at the same time give the right percentage, and when the process stops in the middle of an update, the next one repairs the parents.
+- **The cost of an update** is one write for the inner job, then one read (its inner jobs, 100 at most, by an index) and one write for each of its parents: three database calls in all for one level, five for two.
+- **A job is removed 30 days after its creation**, by the database.
+
+**Cancelling a job.** A school admin cancels a job on the Jobs page (`PUT` or `PATCH /jobs/:id/state`, only `{ "state": "cancelled" }`). The job and everything in it that did not end are cancelled at once, and the event `jobs.cancel` names who did it. The work itself is done by another service, and nothing calls that service: **it finds out from its next update, which answers `410`, and it must stop there.** So every caller:
+
+1. does its work in small steps, and updates its inner job before each step, at least once a minute (a job without activity for 5 minutes is cancelled too);
+2. at a `410` stops at once: no other step, no other update. What is already done stays done;
+3. after any other answer goes on with its work, also after an error: the job only shows the work, and the next update tells.
+
+```js
+for (const [index, ids] of chunks.entries()) {
+  const r = await JobsRest.put(students.id, { percentage: (index * 100) / chunks.length }, _ctx);
+  if (r.status === 410) {
+    return; // the job was cancelled: stop
+  }
+  await updateStudents(ids, _ctx); // the step
+}
+await JobsRest.put(students.id, { state: 'success' }, _ctx);
+```
+
+**The Jobs page** (school admins) lists the jobs, the newest first: the title with the message under it, the type, the state, the progress and the time it was created. The list can be sorted by all of them except the title, and searched by all of them except the progress. The more info of a job (its expanded row) shows its last update and its inner jobs. The list does not refresh by itself: the refresh button next to its title reads it again, with the inner jobs of an expanded job when that job changed.
+
+```js
+await Api.getJobs('limit=20&skip=0'); // the jobs, without their inner jobs
+await Api.getJob(id); // one job with its inner jobs
+await Api.updateJobState(id, { state: 'cancelled' });
+```
+
+```sh
+curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/jobs?limit=20&skip=0"
+# only the progress: the inner jobs are not read
+curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/jobs/$JOB_ID?projection=state,percentage"
+# cancel it
+curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" -H "Content-Type: application/json" -d '{"state":"cancelled"}' "$API/jobs/$JOB_ID/state"
 ```
 
 ## Code map

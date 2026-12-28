@@ -161,6 +161,26 @@ describe('Rest Messages Utils', function () {
   }).timeout(10000);
 
   /**
+   * an object that was ended (410, e.g. a cancelled job) gives its reason
+   */
+  it('should give the reason of an object that was ended', async () => {
+    const message = 'Request is for an object that was ended';
+    const error = { message: 'The job job1 has ended: cancelled', error: new Error('cancelled') };
+
+    // case: debug mode, with the error
+    const resDebug = await RestMessagesUtils.statusError(410, error, _ctx);
+    chai.expect(resDebug).to.include({ message, detail: error.message });
+    chai.expect(resDebug).to.have.property('error');
+
+    // case: production, with and without a reason
+    sinon.stub(CommonUtils, 'isDebug').returns(false);
+    chai
+      .expect(await RestMessagesUtils.statusError(410, error, _ctx))
+      .to.deep.equal({ message, detail: error.message });
+    chai.expect(await RestMessagesUtils.statusError(410, null, _ctx)).to.deep.equal({ message });
+  }).timeout(10000);
+
+  /**
    * a conflict (409) and a content type that is not supported (415) give their reason, so the user knows what to change
    */
   it('should give the reason of a conflict and of a content type that is not supported', async () => {

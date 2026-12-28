@@ -36,10 +36,11 @@
     </v-app-bar>
 
     <!-- the menu of the pages (not on a page without it, like the school selection), in regions: the daily pages, the
-         people, the setup of the school, and at the bottom the events and the settings -->
+         people, the setup of the school, and at the bottom the jobs, the events and the settings; compact, so all of it fits
+         without a scroll -->
     <v-navigation-drawer app permanent color="primary" dark v-if="showMenu">
       <!-- the daily pages -->
-      <v-list dense>
+      <v-list density="compact" class="py-1">
         <v-list-item link to="/">
           <v-list-item-title>{{ t('home') }} </v-list-item-title>
         </v-list-item>
@@ -57,7 +58,7 @@
       <!-- the people -->
       <template v-if="hasPeopleMenu">
         <v-divider class="menu-divider" />
-        <v-list dense>
+        <v-list density="compact" class="py-1">
           <v-list-item link to="/users" v-if="permissions.users?.read">
             <v-list-item-title>{{ t('users') }}</v-list-item-title>
           </v-list-item>
@@ -76,7 +77,7 @@
       <!-- the setup of the school -->
       <template v-if="hasSetupMenu">
         <v-divider class="menu-divider" />
-        <v-list dense>
+        <v-list density="compact" class="py-1">
           <v-list-item link to="/locations" v-if="permissions.locations?.read">
             <v-list-item-title>{{ t('locations') }}</v-list-item-title>
           </v-list-item>
@@ -86,11 +87,14 @@
         </v-list>
       </template>
 
-      <!-- at the bottom of the menu: the events and the settings of the school -->
+      <!-- at the bottom of the menu: the jobs, the events and the settings of the school -->
       <template v-slot:append>
         <template v-if="hasBottomMenu">
           <v-divider class="menu-divider" />
-          <v-list dense>
+          <v-list density="compact" class="py-1">
+            <v-list-item link to="/jobs" v-if="permissions.jobs?.read">
+              <v-list-item-title>{{ t('jobs') }}</v-list-item-title>
+            </v-list-item>
             <v-list-item link to="/events" v-if="permissions.events?.read">
               <v-list-item-title>{{ t('events') }}</v-list-item-title>
             </v-list-item>
@@ -229,7 +233,7 @@ const hasPeopleMenu = computed(() => {
 const hasSetupMenu = computed(() => !!(permissions.value.locations?.read || permissions.value.classes?.read));
 const hasBottomMenu = computed(() => {
   const p = permissions.value;
-  return !!(p.events?.read || p.globalEvents?.read || p.settings?.read);
+  return !!(p.jobs?.read || p.events?.read || p.globalEvents?.read || p.settings?.read);
 });
 
 /**

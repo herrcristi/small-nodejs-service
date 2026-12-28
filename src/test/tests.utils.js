@@ -8,6 +8,7 @@ const TestConstants = require('./test-constants.js');
 const ConfigServices = require('../services/config.services.js');
 const CacheConfig = require('../services/cache/cache.config.js');
 const EventsDatabase = require('../services/events/events.database.js');
+const JobsDatabase = require('../services/jobs/jobs.database.js');
 const SchoolsDatabase = require('../services/schools/schools.database.js');
 const UsersDatabase = require('../services/users/users.database.js');
 const AdminsDatabase = require('../services/admins/admins.database.js');
@@ -70,6 +71,8 @@ const Public = {
     await (await UsersDatabase.collection(_ctx)).deleteMany();
     if (_ctx.tenantID) {
       await (await EventsDatabase.collection(_ctx)).deleteMany();
+      await (await JobsDatabase.collection(_ctx)).deleteMany();
+      await (await JobsDatabase.innerJobsCollection(_ctx)).deleteMany();
       await (await AdminsDatabase.collection(_ctx)).deleteMany();
       await (await StudentsDatabase.collection(_ctx)).deleteMany();
       await (await ProfessorsDatabase.collection(_ctx)).deleteMany();
@@ -80,6 +83,8 @@ const Public = {
     }
     for (const school of TestConstants.Schools) {
       await (await EventsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
+      await (await JobsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
+      await (await JobsDatabase.innerJobsCollection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await AdminsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await StudentsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();

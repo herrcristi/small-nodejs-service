@@ -62,7 +62,7 @@ Every domain service has the same files under `src/services/<service>/`:
 | `<service>.config.js`     | Its setup in the process that runs it: its start, the services notified of its changes, how it is called, its setup after the start, its routes |
 | `<service>.Dockerfile`    | Its container, when it runs alone (`npm run dockers:allremote`)                                                                                 |
 
-and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, and schedules.
+and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, schedules, and jobs (the progress of the long works of the others).
 
 ## Services talking to each other
 
@@ -101,7 +101,7 @@ The session and the user of a request are cached (`src/services/cache/`) in the 
 ## Tenancy in the data
 
 - **Global collections:** schools, users, and users-auth (the memberships are stored in the user).
-- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, and events, named from the service and the tenant (`<service>_<tenantID>`), each with its own indexes.
+- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`), each with its own indexes.
 - The tenant used for a request comes from the **verified** context, never from a value the client chooses freely. A service that works on tenant data refuses a request without one.
 
 ## Authorization

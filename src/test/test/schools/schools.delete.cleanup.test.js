@@ -16,8 +16,10 @@ const TenantServices = [
   'groups',
   'schedules',
   'events',
+  'jobs',
 ].map((name) => ({
   name,
+  collections: name === 'jobs' ? ['jobs', 'jobs-inner'] : [name], // the inner jobs have their own collection
   Database: require(`../../../services/${name}/${name}.database.js`),
   Service: require(`../../../services/${name}/${name}.service.js`),
 }));
@@ -38,10 +40,10 @@ describe('Schools delete cleanup', function () {
   });
 
   /**
-   * the collection of a tenant: <service>_<school id>; a tenant is required
+   * the collection of a tenant: <service>_<school id> (the jobs have two of them); a tenant is required
    */
   it('should drop the collection of a tenant', async () => {
-    for (const { name, Database } of TenantServices) {
+    for (const { name, collections, Database } of TenantServices) {
       const stubDrop = sinon.stub(DBMgr, 'dropCollection').resolves({ status: 200, value: true });
 
       // call
@@ -49,12 +51,13 @@ describe('Schools delete cleanup', function () {
 
       // check: the collection of the school
       chai.expect(res, name).to.deep.equal({ status: 200, value: true });
-      chai.expect(stubDrop.firstCall.args[1], name).to.equal(`${name}_school1`);
+      const dropped = stubDrop.args.map(([, collectionName]) => collectionName);
+      chai.expect(dropped, name).to.deep.equal(collections.map((collection) => `${collection}_school1`));
 
       // case: no tenant
       const resNone = await Database.drop({ ..._ctx, tenantID: undefined });
       chai.expect(resNone.status, name).to.equal(400);
-      chai.expect(stubDrop.callCount, name).to.equal(1);
+      chai.expect(stubDrop.callCount, name).to.equal(collections.length);
       sinon.restore();
     }
   }).timeout(10000);

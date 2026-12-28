@@ -359,13 +359,14 @@ const Private = {
         }. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      // failed: a refused request (400) or a conflict (409, e.g. a wrong current password) keeps the reason the service
-      // gave (its detail), which the caller sends to the user; so its message never has the address of the service
-      // (that one is only in the error, for the log); the code of a refusal is kept too (e.g. 'school-unavailable')
+      // failed: a refused request (400), a conflict (409, e.g. a wrong current password) or an object that was ended (410,
+      // e.g. a cancelled job) keeps the reason the service gave (its detail), which the caller sends to the user; so its
+      // message never has the address of the service (that one is only in the error, for the log); the code of a refusal
+      // is kept too (e.g. 'school-unavailable')
       if (r.status >= 300) {
         const failed = `Calling ${config.method} ${srvUri} failed with status ${r.status}`;
         let message = failed;
-        if (r.status === 400 || r.status === 409) {
+        if ([400, 409, 410].includes(r.status)) {
           message = r.data?.detail || Constants.Refused;
         }
         const error = { message, error: new Error(failed) };

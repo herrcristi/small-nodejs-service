@@ -1,4 +1,4 @@
-# The cluster events in its own container: events, in one process (npm run dockers:
+# The cluster events in its own container: events, jobs, in one process (npm run dockers:
 # tools/dockers/docker-compose.clusters.yaml; Kubernetes: tools/kubernetes/clusters; the clusters are in
 # src/services/config.services.clusters.js). Built from src/, the code that all the services share; without containers
 # the same process is node index.js clusters events.
