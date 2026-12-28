@@ -12,6 +12,7 @@
 const CommonUtils = require('../../core/utils/common.utils.js');
 const TranslationsUtils = require('../../core/utils/translations.utils.js');
 
+const EventsRest = require('../rest/events.rest.js');
 const JobsConstants = require('./jobs.constants.js');
 
 const { State, NotEndedStates } = JobsConstants;
@@ -121,6 +122,23 @@ const Public = {
       return { ...objInfo, state: State.InProgress };
     }
     return objInfo;
+  },
+
+  /**
+   * the user who creates a job, as the user of an event: the logged-in user of the request, or anonymous (a public form),
+   * otherwise the system (the start and the regular tasks have the other names of EventsConstants.NoLoginUsers)
+   * example: { userID: 'user1', username: 'jane.smith@testdomain.test' } -> { id: 'user1', username: 'jane.smith@...' }
+   * example: { userID: 'anonymous', username: 'anonymous' } -> { id: 'anonymous', username: 'anonymous' }
+   * example: { userID: 'setup', username: 'setup' } or no user -> { id: 'system', username: 'system' }
+   */
+  getUser: (_ctx) => {
+    const { NoLoginUsers } = EventsRest.Constants;
+    const isLoggedIn = !!_ctx.userID && !Object.values(NoLoginUsers).includes(_ctx.userID);
+    const isAnonymous = _ctx.userID === NoLoginUsers.Anonymous;
+    if (!isLoggedIn && !isAnonymous) {
+      return { id: JobsConstants.SystemUser, username: JobsConstants.SystemUser };
+    }
+    return { id: _ctx.userID, username: _ctx.username };
   },
 
   /**

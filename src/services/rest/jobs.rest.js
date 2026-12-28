@@ -57,6 +57,7 @@ const Public = {
    *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
    *   in percents (100 in all, or none has it: equal parts)
    *   titleID, messageID: texts of src/translations (or the texts themselves), with the values of params in them
+   * the user of the job (who created it) is the one of _ctx, or the system; it is not given in objInfo
    * returns { status, value: the job with its inner jobs (their ids) } or { status, error }
    */
   post: async (objInfo, _ctx) => {

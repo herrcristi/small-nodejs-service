@@ -42,6 +42,9 @@ const Public = {
     ResetPassword: 'reset-password', // user exists and resets password
   },
 
+  // the kind of work of the job of an email (jobs.rest.js), shown by the UI with its text job.type.email
+  EmailJobType: 'email',
+
   // what a token is for: a session (the cookie) or a reset token (the emailed link, purpose = its ResetTokenType)
   TokenPurpose: {
     Session: 'session',

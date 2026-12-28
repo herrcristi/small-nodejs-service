@@ -438,6 +438,7 @@ const Public = {
    *   { titleID: 'jobs.resync.students', parentQuota: 40 },
    *   { titleID: 'jobs.resync.groups', parentQuota: 60, innerJobs: [
    *     { titleID: 'jobs.resync.names' }, { titleID: 'jobs.resync.members' }] }] }
+   * the job has also the user who created it, from the request: { id, username }, or the system
    * returns { status, value: the job with its inner jobs } or { status, error }
    */
   post: async (objInfo, _ctx) => {
@@ -454,7 +455,14 @@ const Public = {
 
     // the job and its inner jobs, of both levels
     const jobID = CommonUtils.uuidc();
-    const job = { ...jobInfo, id: jobID, type: JobsConstants.Type, state: State.NotStarted, percentage: 0 };
+    const job = {
+      ...jobInfo,
+      id: jobID,
+      type: JobsConstants.Type,
+      user: JobsUtils.getUser(_ctx), // who created it: { id, username }
+      state: State.NotStarted,
+      percentage: 0,
+    };
     const innerJobsToPost = JobsUtils.getInnerJobsToPost(jobID, jobID, innerJobs);
 
     // their translations, and when the database removes them (a date, for the TTL index)
@@ -533,7 +541,7 @@ const Public = {
   },
 
   /**
-   * put state: an admin of the school cancels a job; everything in it that did not end is cancelled too, and its caller
+   * put state: an admin of the school (a portal admin in the Portal School) cancels a job; everything in it that did not end is cancelled too, and its caller
    * gets 410 for its next update, so it stops its work
    * objInfo: { state } cancelled
    * returns { status, value: { id, jobID, state, percentage } } or { status, error }: the state is failed when one of

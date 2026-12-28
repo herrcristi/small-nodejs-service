@@ -15,6 +15,7 @@ const UsersLocalAuthDatabase = require('../../../services/users-auth/users-local
 const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
+const JobsRest = require('../../../services/rest/jobs.rest.js');
 const EmailsUtils = require('../../../core/utils/emails.utils.js');
 const JwtUtils = require('../../../core/utils/jwt.utils.js');
 const UsersAuthServiceFirebase = require('../../../services/users-auth/users-firebase-auth.service.js');
@@ -32,6 +33,11 @@ describe('Users Auth Service', function () {
     sinon.stub(UsersAuthSessionsService, 'endAll').resolves({ status: 200, value: 1 });
     // no email of the same type was sent to the user less than EmailInterval ago: it can be sent now
     sinon.stub(UsersAuthServiceLocal, 'putEmailTimestamp').resolves({ status: 200, value: {} });
+
+    // the job of the email
+    const job = { id: 'job1', innerJobs: [{ id: 'inner1' }] };
+    sinon.stub(JobsRest, 'post').resolves({ status: 201, value: job });
+    sinon.stub(JobsRest, 'put').resolves({ status: 200, value: {} });
   });
 
   afterEach(async function () {

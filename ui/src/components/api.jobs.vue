@@ -1,7 +1,7 @@
 <template>
   <v-card v-if="read || write">
     <!-- 
-          the jobs of the school: the progress of the long works done by the services
+          the jobs of the school (for a portal admin: of the Portal School): the progress of the works done by the services
     -->
     <ApiTableServer
       ref="tableServer"
@@ -47,7 +47,7 @@
       </template>
 
       <!-- 
-        more info: its last update and its inner jobs
+        more info: who created it, its last update and its inner jobs
       -->
       <template v-slot:expanded-row="{ item, columns }">
         <tr>
@@ -107,7 +107,7 @@ const write = app?.rolesPermissions?.jobs?.write || 0;
  * fields
  */
 const apiFields = {
-  fields: ['title', 'jobType', 'state', 'percentage', 'createdTimestamp'], // the title with the message under it
+  fields: ['jobType', 'title', 'state', 'percentage', 'createdTimestamp'], // the title with the message under it
   projectionFields: ['jobType', 'state', 'percentage', 'createdTimestamp', 'modifiedCount'],
   sortFields: ['jobType', 'state', 'percentage', 'createdTimestamp'], // not sorted: the newest first
   filterFields: ['_lang.title', 'jobType', '_lang.state', '_lang.message', 'createdTimestamp'],

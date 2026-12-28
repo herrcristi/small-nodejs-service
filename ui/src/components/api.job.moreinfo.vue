@@ -1,6 +1,6 @@
 <template>
   <!--
-        more info of a job: its last update, then its inner jobs, each one followed by its own inner jobs (the same
+        more info of a job: who created it, its last update, then its inner jobs, each one followed by its own inner jobs (the same
         compact list as the more info of the other pages)
   -->
   <v-card v-if="read">
@@ -55,8 +55,11 @@ import ApiDetails from './api.base.details.vue';
 import ApiTableData from './api.base.table.data.vue';
 import JobTitle from './base.job.title.vue';
 import KeyValue from './base.keyvalue.vue';
+import ComponentsUtils from './components.utils.js';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';
+import { useI18n } from 'vue-i18n';
+const { t, te } = useI18n();
 
 /**
  * props
@@ -77,7 +80,10 @@ const read = app?.rolesPermissions?.jobs?.read || 0;
  * the job: what is not in the list
  */
 const job = ref(null);
-const jobInfo = computed(() => [{ key: 'job.updated', value: job.value?.lastModifiedTimestamp, translate: true }]);
+const jobInfo = computed(() => [
+  { key: 'job.user', value: ComponentsUtils.getJobUserText(job.value?.user, t, te), translate: true },
+  { key: 'job.updated', value: job.value?.lastModifiedTimestamp, translate: true },
+]);
 
 /**
  * the inner jobs, in their order (not sortable by the other fields: an inner job stays under its parent)

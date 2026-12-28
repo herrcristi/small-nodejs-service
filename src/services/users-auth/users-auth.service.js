@@ -19,6 +19,7 @@ const RolesPermissions = require('../roles.permissions.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 const UsersAuthSessionsService = require('./users-auth.sessions.service.js'); // the sessions and the emailed links
+const UsersAuthEmailsService = require('./users-auth.emails.service.js'); // the emails, with their jobs
 const UsersAuthServiceLocal = require('./users-local-auth.service.js'); // use local auth service
 const UsersAuthServiceFirebase = require('./users-firebase-auth.service.js'); // use firebase auth service
 
@@ -1475,12 +1476,12 @@ const Public = {
       return { status: 200, value: { username, type: UsersAuthConstants.Type } };
     }
 
-    // send email (not waited for: a failed delivery is only logged)
+    // send email (not waited for: its job shows if it was sent, a failed delivery is also logged)
     const Providers = {
       firebase: UsersAuthServiceFirebase.sendEmail,
       local: UsersAuthServiceLocal.sendEmail,
     };
-    Providers[Private.UsersAuthProviderType](config, username, args, _ctx);
+    UsersAuthEmailsService.send(Providers[Private.UsersAuthProviderType], config, username, args, _ctx);
 
     // raise event for reset password
     const newObj = { id: username, name: username, type: UsersAuthConstants.Type };
@@ -1531,8 +1532,8 @@ const Public = {
       const token = JwtUtils.encrypt(r.value, Private.Issuer, _ctx).value;
 
       // send email with token, not waited for (the time of the answer must not tell if the account exists; a failed
-      // delivery is only logged)
-      UsersAuthServiceLocal.sendEmail(config, username, { ...args, token }, _ctx);
+      // delivery is logged, and its job shows it)
+      UsersAuthEmailsService.send(UsersAuthServiceLocal.sendEmail, config, username, { ...args, token }, _ctx);
     }
 
     // raise event for reset password

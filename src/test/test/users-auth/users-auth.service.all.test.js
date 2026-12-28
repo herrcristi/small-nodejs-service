@@ -22,6 +22,7 @@ require('./users-local-auth.service.sendEmail.test.js');
 require('./users-local-auth.service.login.test.js');
 require('./users-local-auth.service.session.test.js');
 require('./users-auth.sessions.service.test.js');
+require('./users-auth.emails.service.test.js');
 
 require('./users-auth.service.login.test.js');
 require('./users-auth.service.logout.test.js');

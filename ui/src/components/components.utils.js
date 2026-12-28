@@ -422,6 +422,16 @@ const Utils = {
   },
 
   /**
+   * text for the user who created a job: its username, or a translation job.user.<id> when nobody was logged in: the
+   * system (the start, a regular task), anonymous (a public form)
+   * user: { id, username } (none: not loaded yet, or a job created before the jobs had a user)
+   */
+  getJobUserText: (user, t, te) => {
+    const key = `job.user.${user?.id}`;
+    return te(key) ? t(key) : user?.username;
+  },
+
+  /**
    * a letter without its diacritics, in lower case (ă -> a, Ș -> s): its Unicode decomposition without the marks
    */
   getBaseLetter: (letter) => {
