@@ -222,7 +222,7 @@
   "students.add": "Adaugă Student",
   "students.edit": "Editează Student",
   "students.fetch.error": "Eroare la preluarea studenților",
-  "success": "Reușită",
+  "success": "Succes",
   "sunday": "Duminică",
   "table.pageText.more": "{start}-{stop} din {count}+",
   "target": "Țintă",

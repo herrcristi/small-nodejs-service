@@ -1,5 +1,5 @@
 <template>
-  <v-card v-if="read || write">
+  <v-card v-if="read || write" class="jobs">
     <!-- 
           the jobs of the school (for a portal admin: of the Portal School): the progress of the works done by the services
     -->
@@ -33,17 +33,20 @@
       </template>
 
       <!-- 
-        cancel, for a job that did not end
+        cancel, for a job that did not end (always in a div: a slot without any element shows the default actions of the
+        table, the edit icon)
       -->
       <template #item.actions="{ item }">
-        <ActionIcon
-          v-if="write && !ComponentsUtils.isJobEnded(item.state)"
-          icon="mdi-cancel"
-          :title="t('job.cancel')"
-          :disabled="cancelCalls.isInProgress(item.id)"
-          :loading="cancelCalls.isLoading(item.id)"
-          @click="openCancel(item)"
-        />
+        <div>
+          <ActionIcon
+            v-if="write && !ComponentsUtils.isJobEnded(item.state)"
+            icon="mdi-cancel"
+            :title="t('job.cancel')"
+            :disabled="cancelCalls.isInProgress(item.id)"
+            :loading="cancelCalls.isLoading(item.id)"
+            @click="openCancel(item)"
+          />
+        </div>
       </template>
 
       <!-- 
@@ -178,5 +181,14 @@ function mounted() {}
 </script>
 
 <style scoped>
-/* component styles */
+/* the columns of the list closer to each other, so the title has at least half of the table also in a small window (the
+   tables inside an expanded row are not changed) */
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > thead > tr > th),
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > tbody > tr > td:not([colspan])) {
+  padding-inline: 4px;
+}
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > thead > tr > th:first-child),
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > tbody > tr > td:first-child:not([colspan])) {
+  padding-inline-start: 16px;
+}
 </style>

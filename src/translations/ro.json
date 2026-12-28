@@ -67,7 +67,7 @@
   "students.relink": "Studentul '{target}' a fost legat de utilizatorul invitat din nou",
   "students.remove": "Studentul '{target}' a fost eliminat din școală (păstrat ca eliminat)",
   "students.restore": "Studentul '{target}' este din nou membru",
-  "success": "Reușită",
+  "success": "Succes",
   "users-auth.delete": "Autentificarea utilizatorului '{target}' a fost eliminată",
   "users-auth.invite": "Utilizatorul '{target}' a fost invitat în școală de '{user}'",
   "users-auth.invite.failed": "Invitarea utilizatorului '{target}' în '{school}' de către '{user}' a eșuat: {reason}",
