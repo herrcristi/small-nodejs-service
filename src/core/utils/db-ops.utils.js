@@ -346,6 +346,43 @@ const Public = {
   },
 
   /**
+   * get the values that a field has in the objects of a filter, each one once
+   * config: { serviceName, collection, maxTimeMS }
+   * filter: { filter }
+   * options: { readPreference? } the options of the read, built by the caller (see getAll), otherwise null
+   * example: 'state', { filter: { parentID: 'job1' } } -> { status: 200, value: ['inprogress', 'success'] }
+   * return: { status, value: [ values ] } or { status, error: { message, error } }
+   */
+  getAllValues: async (config, fieldName, filter, _ctx, options = null) => {
+    const time = CommonUtils.getStartTime();
+    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
+
+    try {
+      const values = await config.collection.distinct(fieldName, filter.filter, {
+        ...options,
+        maxTimeMS: config.maxTimeMS,
+      });
+
+      console.log(
+        `\nDB Calling: ${config.serviceName} getAllValues of '${fieldName}' with filter ${logFilter} returned ${JSON.stringify(
+          values
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+
+      return { status: 200, value: values, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${
+          config.serviceName
+        } getAllValues of '${fieldName}' with filter ${logFilter}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
    * post
    * config: { serviceName, collection, maxTimeMS }
    * return: { status, value } or { status, error: { message, error } }
@@ -381,6 +418,43 @@ const Public = {
           CommonUtils.protectData(objInfo),
           null,
           2
+        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
+   * post all: insert several objects in one call (as post does for one); a failure can leave some of them inserted
+   * config: { serviceName, collection, maxTimeMS }
+   * return: { status, value: [ the inserted objects ] } or { status, error: { message, error } }
+   */
+  postAll: async (config, objsInfo, _ctx) => {
+    const time = CommonUtils.getStartTime();
+
+    const createdTimestamp = new Date().toISOString();
+    for (const objInfo of objsInfo) {
+      objInfo.id = objInfo.id || CommonUtils.uuidc();
+      objInfo.createdTimestamp = createdTimestamp;
+      objInfo.lastModifiedTimestamp = createdTimestamp;
+      objInfo.modifiedCount = 1;
+    }
+    const ids = objsInfo.map((objInfo) => objInfo.id);
+
+    try {
+      const r = await config.collection.insertMany(objsInfo, { maxTimeMS: config.maxTimeMS });
+
+      console.log(
+        `\nDB Calling: ${config.serviceName} postAll for ids ${JSON.stringify(ids)} inserted ${
+          r.insertedCount
+        } objs. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+
+      return { status: 201, value: objsInfo, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${config.serviceName} postAll for ids ${JSON.stringify(
+          ids
         )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
@@ -465,8 +539,11 @@ const Public = {
   /**
    * put
    * config: { serviceName, collection, maxTimeMS, returnDocument? }
-   * options: { filter? } the object is changed only when it also matches this filter (a conditional update, done in
-   *   one database call: { status: 'pending' }); otherwise nothing is changed and the answer is 409 (or 404)
+   * options: { filter?, max?, inc? }
+   *   filter: the object is changed only when it also matches this filter (a conditional update, done in one database
+   *     call: { status: 'pending' }); otherwise nothing is changed and the answer is 409 (or 404)
+   *   max: fields that never go back, written only when the value is greater than the one they have ({ percentage: 40 })
+   *   inc: numbers added to the fields ({ percentage: 12.5 }, also negative)
    * return: { status, value } or { status, error: { message, error } }
    */
   put: async (config, objID, objInfo, projection, _ctx, options = null) => {
@@ -476,19 +553,25 @@ const Public = {
     try {
       const returnDocument = config.returnDocument || 'after';
 
-      const r = await config.collection.findOneAndUpdate(
-        { ...extraFilter, id: objID },
-        {
-          $set: { ...objInfo, lastModifiedTimestamp: new Date().toISOString() },
-          $inc: { modifiedCount: 1 },
-        },
-        { returnDocument, includeResultMetadata: true, projection, maxTimeMS: config.maxTimeMS }
-      );
+      const update = {
+        $set: { ...objInfo, lastModifiedTimestamp: new Date().toISOString() },
+        $inc: { ...options?.inc, modifiedCount: 1 },
+      };
+      if (options?.max) {
+        update.$max = options.max;
+      }
+
+      const r = await config.collection.findOneAndUpdate({ ...extraFilter, id: objID }, update, {
+        returnDocument,
+        includeResultMetadata: true,
+        projection,
+        maxTimeMS: config.maxTimeMS,
+      });
 
       console.log(
         `\nDB Calling: ${config.serviceName} put for ${objID} with ${JSON.stringify(
           CommonUtils.protectData(objInfo)
-        )} with filter ${JSON.stringify(
+        )}, max ${JSON.stringify(options?.max || {})}, inc ${JSON.stringify(options?.inc || {})} with filter ${JSON.stringify(
           CommonUtils.protectData(extraFilter) || {}
         )} returned document ${returnDocument} ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },
@@ -506,6 +589,49 @@ const Public = {
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} put for ${objID}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
+   * put all: set the same fields in all the objects of a filter (never without a filter: that would change the whole
+   * collection)
+   * config: { serviceName, collection, maxTimeMS }
+   * filter: { filter }
+   * return: { status, value: changed count } or { status, error: { message, error } }
+   */
+  putAll: async (config, filter, objInfo, _ctx) => {
+    const time = CommonUtils.getStartTime();
+    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
+
+    const findFilter = filter?.filter;
+    if (!findFilter || Object.keys(findFilter).length === 0) {
+      return Utils.error(400, 'Put all requires a filter', time, _ctx);
+    }
+
+    try {
+      const r = await config.collection.updateMany(
+        findFilter,
+        {
+          $set: { ...objInfo, lastModifiedTimestamp: new Date().toISOString() },
+          $inc: { modifiedCount: 1 },
+        },
+        { maxTimeMS: config.maxTimeMS }
+      );
+
+      console.log(
+        `\nDB Calling: ${config.serviceName} putAll with ${JSON.stringify(
+          CommonUtils.protectData(objInfo)
+        )} with filter ${logFilter} changed ${r.modifiedCount} objs. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+
+      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${config.serviceName} putAll with filter ${logFilter}. Error ${CommonUtils.getLogError(
           e
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );

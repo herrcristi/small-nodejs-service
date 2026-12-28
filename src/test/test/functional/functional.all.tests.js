@@ -23,6 +23,8 @@ describe('Functional', function () {
 
   require('./functional.events.test.js');
 
+  require('./functional.jobs.test.js');
+
   require('./functional.users.test.js');
 
   require('./functional.classes.test.js');

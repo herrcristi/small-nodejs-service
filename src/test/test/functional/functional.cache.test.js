@@ -183,7 +183,10 @@ describe('Cache Functional', function () {
    * emptied; the driver opens such a stream again by itself when it can, and would tell nobody
    */
   it('should know that the change stream is lost', async () => {
-    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
+    // a database of its own, never dropped: the test database is dropped at the start of the tests, and a stream that is
+    // opened less than a minute later (PastTime) meets that drop and is ended by it, not by this test
+    const dbName = `${process.env.SMALL_API_DATABASE_DB}-stream`;
+    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, dbName, _ctx);
     const calls = [];
     const handlers = { onOpen: () => calls.push('open'), onChange: () => {}, onLost: () => calls.push('lost') };
     const spyOpen = sinon.spy(db, 'aggregate');

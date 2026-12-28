@@ -59,7 +59,7 @@ flowchart LR
 ```
 
 - **UI and API** are separate. The UI never decides what a user may do; it only hides and guards for convenience.
-- **Domain services** (schools, users, users-auth, admins, students, professors, classes, locations, groups, schedules, events) each own their data and talk to each other only through REST wrappers. The same code runs as one process or as several.
+- **Domain services** (schools, users, users-auth, admins, students, professors, classes, locations, groups, schedules, events, jobs) each own their data and talk to each other only through REST wrappers. The same code runs as one process or as several.
 - **MongoDB** holds a set of collections per school, which is how a school's data stays separate.
 
 ## The ideas behind it

@@ -18,6 +18,7 @@ const ClassesConfig = require('./classes/classes.config.js');
 const LocationsConfig = require('./locations/locations.config.js');
 const GroupsConfig = require('./groups/groups.config.js');
 const SchedulesConfig = require('./schedules/schedules.config.js');
+const JobsConfig = require('./jobs/jobs.config.js');
 
 const Public = {
   /**
@@ -32,9 +33,10 @@ const Public = {
       services: [SchoolsConfig, UsersAuthConfig, UsersConfig, AdminsConfig, StudentsConfig, ProfessorsConfig],
     },
     {
-      // the events: every service writes them, so many writes do not slow down the other services
+      // the events and the jobs: the other services write them (what was done, the progress of a long work), so many
+      // writes do not slow down the other services
       name: 'events',
-      services: [EventsConfig],
+      services: [EventsConfig, JobsConfig],
     },
     {
       // the classes and the locations of a school: changed rarely, read by the others

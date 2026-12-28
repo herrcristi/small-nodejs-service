@@ -45,7 +45,7 @@ describe('Gateway', function () {
     chai.expect(settings).to.deep.equal({ trustProxy: '1', affinityCookie: 'SmallApp-token' });
 
     // every service, the public path only, at the address of its process
-    chai.expect(routes).to.have.length(11);
+    chai.expect(routes).to.have.length(12);
     chai.expect(routes[0]).to.deep.equal({ path: '/api/v1/schools', host: 'localhost', port: processes[0].port });
     chai.expect(routes.find((route) => route.path === '/api/v1/events').port).to.equal(processes[1].port);
     chai.expect(routes.find((route) => route.path === '/api/v1/locations').port).to.equal(processes[2].port);

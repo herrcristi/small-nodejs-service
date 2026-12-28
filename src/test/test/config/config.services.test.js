@@ -18,6 +18,7 @@ const ClassesConfig = require('../../../services/classes/classes.config.js');
 const LocationsConfig = require('../../../services/locations/locations.config.js');
 const GroupsConfig = require('../../../services/groups/groups.config.js');
 const SchedulesConfig = require('../../../services/schedules/schedules.config.js');
+const JobsConfig = require('../../../services/jobs/jobs.config.js');
 const CacheConfig = require('../../../services/cache/cache.config.js');
 
 const SchoolsService = require('../../../services/schools/schools.service.js');
@@ -47,6 +48,8 @@ const GroupsService = require('../../../services/groups/groups.service.js');
 const GroupsDatabase = require('../../../services/groups/groups.database.js');
 const SchedulesService = require('../../../services/schedules/schedules.service.js');
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
+const JobsService = require('../../../services/jobs/jobs.service.js');
+const JobsDatabase = require('../../../services/jobs/jobs.database.js');
 const CacheService = require('../../../services/cache/cache.service.js');
 const CacheDatabase = require('../../../services/cache/cache.database.js');
 
@@ -61,6 +64,7 @@ const ClassesRest = require('../../../services/rest/classes.rest.js');
 const LocationsRest = require('../../../services/rest/locations.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
+const JobsRest = require('../../../services/rest/jobs.rest.js');
 
 describe('Config Services', function () {
   // all the services, in the order of their start
@@ -76,6 +80,7 @@ describe('Config Services', function () {
     LocationsConfig,
     GroupsConfig,
     SchedulesConfig,
+    JobsConfig,
   ];
   const names = services.map((service) => service.ServiceName);
 
@@ -146,7 +151,7 @@ describe('Config Services', function () {
     }));
     chai.expect(clusters).to.deep.equal([
       { name: 'accounts', services: ['schools', 'users-auth', 'users', 'admins', 'students', 'professors'] },
-      { name: 'events', services: ['events'] },
+      { name: 'events', services: ['events', 'jobs'] },
       { name: 'classes-locations', services: ['classes', 'locations'] },
       { name: 'groups-schedules', services: ['groups', 'schedules'] },
     ]);
@@ -299,6 +304,7 @@ describe('Config Services', function () {
       LocationsService,
       GroupsService,
       SchedulesService,
+      JobsService,
     ];
     chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2);
     names.forEach((name, index) => {
@@ -426,6 +432,7 @@ describe('Config Services', function () {
       { config: LocationsConfig, databases: [LocationsDatabase], service: LocationsService },
       { config: GroupsConfig, databases: [GroupsDatabase], service: GroupsService },
       { config: SchedulesConfig, databases: [SchedulesDatabase], service: SchedulesService },
+      { config: JobsConfig, databases: [JobsDatabase], service: JobsService },
     ];
 
     for (const { config, databases, service } of cases) {
@@ -472,6 +479,7 @@ describe('Config Services', function () {
           GroupsRest,
           SchedulesRest,
           EventsRest,
+          JobsRest,
         ],
         fields: [],
       },
