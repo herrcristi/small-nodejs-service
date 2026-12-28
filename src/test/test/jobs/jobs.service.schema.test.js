@@ -52,18 +52,18 @@ describe('Jobs Service schema', function () {
   }).timeout(10000);
 
   /**
-   * the quotas of the inner jobs of the same parent: all of them, 100 in all, or none
+   * the parentQuota of the inner jobs of the same parent: all of them, 100 in all, or none
    */
   it('should validate the quotas', async () => {
-    const getInnerJobs = (quotas) => quotas.map((quota, index) => ({ titleID: `part ${index}`, quota }));
-    const refused = 'must have the quota of every inner job, 100 in all, or no quota';
+    const getInnerJobs = (quotas) => quotas.map((parentQuota, index) => ({ titleID: `part ${index}`, parentQuota }));
+    const refused = 'must have the parentQuota of every inner job, 100 in all, or of none';
 
     // accepted
     for (const quotas of [[100], [40, 60], [33.33, 33.33, 33.33], [undefined, undefined]]) {
       chai.expect(getError(Post, { ...job, innerJobs: getInnerJobs(quotas) })).to.equal(undefined);
     }
 
-    // refused: not 100 in all, one without a quota
+    // refused: not 100 in all, one without it
     for (const quotas of [[50], [40, 40], [60, 60], [100, undefined]]) {
       chai.expect(getError(Post, { ...job, innerJobs: getInnerJobs(quotas) })).to.equal(`"innerJobs" ${refused}`);
     }
@@ -75,7 +75,7 @@ describe('Jobs Service schema', function () {
     // refused: nothing or less
     chai
       .expect(getError(Post, { ...job, innerJobs: getInnerJobs([0, 100]) }))
-      .to.equal('"innerJobs[0].quota" must be greater than 0');
+      .to.equal('"innerJobs[0].parentQuota" must be greater than 0');
   }).timeout(10000);
 
   /**
@@ -126,7 +126,7 @@ describe('Jobs Service schema', function () {
       { objInfo: { percentage: 101 }, message: 'must be less than or equal to 100' },
       { objInfo: { percentage: -1 }, message: 'must be greater than or equal to 0' },
       { objInfo: { state: 'notstarted' }, message: 'must be one of' },
-      { objInfo: { quota: 50 }, message: 'is not allowed' },
+      { objInfo: { parentQuota: 50 }, message: 'is not allowed' },
       { objInfo: { params: { done: 5 } }, message: '"params" must come with their "titleID" or "messageID"' },
     ];
     for (const { objInfo, message } of refused) {

@@ -67,6 +67,25 @@ const Public = {
   },
 
   /**
+   * gone (410): the object was ended by somebody else (e.g. a job that was cancelled), so the work for it stops; the
+   * reason is sent (detail)
+   */
+  gone: async (error, _ctx) => {
+    let msg = {
+      message: 'Request is for an object that was ended',
+    };
+    const detail = Private.getDetail(error);
+    if (detail) {
+      msg.detail = detail;
+    }
+    if (CommonUtils.isDebug()) {
+      msg.error = CommonUtils.getLogError(error);
+    }
+    console.log(`\nStatus message: ${JSON.stringify(msg, null, 2)}. Request: ${JSON.stringify(_ctx)}`);
+    return msg;
+  },
+
+  /**
    * a body of a type that is not supported (415): the API takes JSON
    */
   notSupported: async (error, _ctx) => {
@@ -187,6 +206,9 @@ const Public = {
 
       case 409:
         return await Public.conflict(error, _ctx);
+
+      case 410:
+        return await Public.gone(error, _ctx);
 
       case 415:
         return await Public.notSupported(error, _ctx);

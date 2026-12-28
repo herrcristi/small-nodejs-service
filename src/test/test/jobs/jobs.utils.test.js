@@ -38,6 +38,27 @@ describe('Jobs Utils', function () {
   }).timeout(10000);
 
   /**
+   * a change after the end: only a cancelled job answers 410 (its caller stops); the same end, or a progress after a
+   * success, changes nothing (200); anything else is a conflict (409)
+   */
+  it('should get the status of a change after the end', async () => {
+    const cases = [
+      { state: 'success', changes: { success: 200, inprogress: 200, started: 200, failed: 409, cancelled: 409 } },
+      { state: 'cancelled', changes: { cancelled: 200, inprogress: 410, started: 410, success: 410, failed: 410 } },
+      { state: 'failed', changes: { failed: 200, inprogress: 409, started: 409, success: 409, cancelled: 409 } },
+    ];
+    for (const { state, changes } of cases) {
+      for (const [newState, status] of Object.entries(changes)) {
+        chai.expect(JobsUtils.getEndedStatus(state, newState), `${state} ${newState}`).to.equal(status);
+      }
+    }
+
+    // only its texts
+    const statuses = ['success', 'cancelled', 'failed'].map((state) => JobsUtils.getEndedStatus(state, undefined));
+    chai.expect(statuses).to.deep.equal([409, 410, 409]);
+  }).timeout(10000);
+
+  /**
    * the state and the percentage of a change go together
    */
   it('should get the change of an inner job', async () => {
@@ -81,12 +102,12 @@ describe('Jobs Utils', function () {
   }).timeout(10000);
 
   /**
-   * the inner jobs of both levels as they are saved: each one with its part of its parent and of the job; without quotas
+   * the inner jobs of both levels as they are saved: each one with its part of its parent and of the job; without a parentQuota
    * they share the parent equally
    */
   it('should get the inner jobs to post', async () => {
-    const groups = { titleID: 'groups', quota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] };
-    const innerJobs = [{ titleID: 'students', quota: 40 }, groups];
+    const groups = { titleID: 'groups', parentQuota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] };
+    const innerJobs = [{ titleID: 'students', parentQuota: 40 }, groups];
 
     // call
     const res = JobsUtils.getInnerJobsToPost('job1', { id: 'job1', jobQuota: 100 }, innerJobs);
@@ -94,7 +115,7 @@ describe('Jobs Utils', function () {
     // check
     const groupsID = res[1].id;
     chai
-      .expect(res.map((o) => [o.titleID, o.parentID, o.position, o.quota, o.jobQuota, o.hasInnerJobs]))
+      .expect(res.map((o) => [o.titleID, o.parentID, o.position, o.parentQuota, o.jobQuota, o.hasInnerJobs]))
       .to.deep.equal([
         ['students', 'job1', 0, 40, 40, false],
         ['groups', 'job1', 1, 60, 60, true],
@@ -108,7 +129,7 @@ describe('Jobs Utils', function () {
 
     // case: the only one is all of its parent
     const [only] = JobsUtils.getInnerJobsToPost('job1', { id: 'job1', jobQuota: 100 }, [{ titleID: 'students' }]);
-    chai.expect(only.quota).to.equal(100);
+    chai.expect(only.parentQuota).to.equal(100);
   }).timeout(10000);
 
   /**
@@ -118,11 +139,11 @@ describe('Jobs Utils', function () {
     const inner = { jobID: 'job1', expiresAt: new Date(), jobQuota: 30, hasInnerJobs: false };
     const job = { _id: 'x', id: 'job1', percentage: 33.333333333333336, expiresAt: new Date() };
     const innerJobs = [
-      { ...inner, id: 'members1', parentID: 'groups1', position: 1, quota: 50, percentage: 0 },
-      { ...inner, id: 'names1', parentID: 'groups1', position: 0, quota: 50, percentage: 100.00000000000001 },
-      { ...inner, id: 'groups1', parentID: 'job1', position: 1, quota: 60, percentage: 50 },
-      { ...inner, id: 'students1', parentID: 'job1', position: 0, quota: 40, percentage: 0 },
-      { ...inner, id: 'other1', parentID: 'removed1', position: 0, quota: 50, percentage: 0 }, // its parent is gone
+      { ...inner, id: 'members1', parentID: 'groups1', position: 1, parentQuota: 50, percentage: 0 },
+      { ...inner, id: 'names1', parentID: 'groups1', position: 0, parentQuota: 50, percentage: 100.00000000000001 },
+      { ...inner, id: 'groups1', parentID: 'job1', position: 1, parentQuota: 60, percentage: 50 },
+      { ...inner, id: 'students1', parentID: 'job1', position: 0, parentQuota: 40, percentage: 0 },
+      { ...inner, id: 'other1', parentID: 'removed1', position: 0, parentQuota: 50, percentage: 0 }, // its parent is gone
     ];
 
     // check
@@ -130,14 +151,14 @@ describe('Jobs Utils', function () {
       id: 'job1',
       percentage: 33.33,
       innerJobs: [
-        { id: 'students1', quota: 40, percentage: 0 },
+        { id: 'students1', parentQuota: 40, percentage: 0 },
         {
           id: 'groups1',
-          quota: 60,
+          parentQuota: 60,
           percentage: 50,
           innerJobs: [
-            { id: 'names1', quota: 50, percentage: 100 },
-            { id: 'members1', quota: 50, percentage: 0 },
+            { id: 'names1', parentQuota: 50, percentage: 100 },
+            { id: 'members1', parentQuota: 50, percentage: 0 },
           ],
         },
       ],

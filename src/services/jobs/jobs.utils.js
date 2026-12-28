@@ -4,10 +4,10 @@
  *
  * the examples are about the job of jobs.service.js:
  *   resync
- *     students (quota 40)
- *     groups   (quota 60)
- *       names    (quota 50, so 30 of the job)
- *       members  (quota 50, so 30 of the job)
+ *     students (parentQuota 40)
+ *     groups   (parentQuota 60)
+ *       names    (parentQuota 50, so jobQuota 30)
+ *       members  (parentQuota 50, so jobQuota 30)
  */
 const CommonUtils = require('../../core/utils/common.utils.js');
 const TranslationsUtils = require('../../core/utils/translations.utils.js');
@@ -55,6 +55,26 @@ const Public = {
   },
 
   /**
+   * the status of the answer when a job (or an inner job) that has ended is changed
+   * state: its end, newState: the state of the change (none: only its texts)
+   * - 200: there is nothing to change: the same end again (its first answer was lost), or a progress after a success
+   * - 410: it was cancelled; only this one tells the caller to stop its work
+   * - 409: a conflict: another end, or a change after its end
+   * example: ('success', 'success') -> 200; ('success', 'inprogress') -> 200; ('cancelled', 'inprogress') -> 410;
+   *   ('success', 'cancelled') -> 409; ('failed', 'inprogress') -> 409
+   */
+  getEndedStatus: (state, newState) => {
+    if (newState === state) {
+      return 200;
+    }
+    if (state === State.Cancelled) {
+      return 410;
+    }
+    const isProgress = newState === State.Started || newState === State.InProgress;
+    return state === State.Success && isProgress ? 200 : 409;
+  },
+
+  /**
    * a change of an inner job, with the state and the percentage that go together
    * example: { percentage: 60 } -> { state: 'inprogress', percentage: 60 }
    * example: { state: 'success' } -> { state: 'success', percentage: 100 }
@@ -88,17 +108,19 @@ const Public = {
   },
 
   /**
-   * the inner jobs of a parent as they are saved, each one followed by its own inner jobs; without a quota they share
-   * the parent equally
+   * the inner jobs of a parent as they are saved, each one followed by its own inner jobs; without a
+   * parentQuota they share the parent equally
    * parent: { id, jobQuota } the part of the job that the parent is (100: the job itself)
    * example: resync ({ id: 'resync', jobQuota: 100 }) ->
-   *   students { parentID: 'resync', quota: 40, jobQuota: 40 }, groups { parentID: 'resync', quota: 60, jobQuota: 60 },
-   *   names { parentID: 'groups', quota: 50, jobQuota: 30 }, members { parentID: 'groups', quota: 50, jobQuota: 30 }
+   *   students { parentID: 'resync', parentQuota: 40, jobQuota: 40 },
+   *   groups { parentID: 'resync', parentQuota: 60, jobQuota: 60 },
+   *   names { parentID: 'groups', parentQuota: 50, jobQuota: 30 },
+   *   members { parentID: 'groups', parentQuota: 50, jobQuota: 30 }
    */
   getInnerJobsToPost: (jobID, parent, innerJobs) => {
     return innerJobs.flatMap((innerJob, position) => {
       const { innerJobs: nextInnerJobs = [], ...info } = innerJob;
-      const quota = innerJob.quota ?? 100 / innerJobs.length;
+      const parentQuota = innerJob.parentQuota ?? 100 / innerJobs.length;
       const innerJobToPost = {
         ...info,
         id: CommonUtils.uuidc(),
@@ -107,8 +129,8 @@ const Public = {
         parentID: parent.id,
         position, // the order among the inner jobs of the parent
         hasInnerJobs: nextInnerJobs.length > 0,
-        quota, // the part of its parent, in percents
-        jobQuota: (parent.jobQuota * quota) / 100, // the part of the whole job, in percents
+        parentQuota, // the part of its parent that it is, in percents
+        jobQuota: (parent.jobQuota * parentQuota) / 100, // the part of the whole job that it is, in percents
         state: State.NotStarted,
         percentage: 0,
       };

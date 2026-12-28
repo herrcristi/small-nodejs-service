@@ -27,7 +27,7 @@ const Public = {
 
   /**
    * the services notified of the changes of the jobs: none (a job that changes raises no notification: no service keeps
-   * referenced jobs, and its progress is written often)
+   * referenced jobs, and its progress changes often)
    */
   initNotifications: async () => {},
 

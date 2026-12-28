@@ -103,7 +103,7 @@ describe('Jobs Service putState', function () {
    * a job that ended is not changed: cancelled already is accepted (without another event), another end is refused
    */
   it('should not cancel a job that ended', async () => {
-    // stub: no write is expected
+    // stub: no call is expected
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
     const stubPutAll = sinon.stub(DbOpsUtils, 'putAll');
     const stubEvent = sinon.stub(EventsRest, 'raiseEventForObject');
@@ -142,7 +142,7 @@ describe('Jobs Service putState', function () {
     }
     chai.expect(stubGetOne.callCount).to.equal(0);
 
-    // case: the job, its inner jobs, the ones with inner jobs, or their states can not be read or written
+    // case: the job, its inner jobs, the ones with inner jobs, or their states can not be read or set
     chai.expect(await putState()).to.deep.equal(fail);
     stubGetOne.resolves({ status: 200, value: job });
     stubPut.onFirstCall().resolves(fail);

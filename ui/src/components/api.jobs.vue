@@ -18,6 +18,21 @@
       @detailsItem="openDetails($event)"
     >
       <!-- 
+        refresh: the list changes only when it is asked
+      -->
+      <template v-slot:top.add>
+        <v-btn
+          icon="mdi-refresh"
+          size="small"
+          variant="text"
+          :title="t('refresh')"
+          :disabled="refreshCall.inProgress"
+          :loading="refreshCall.loading"
+          @click="refresh"
+        ></v-btn>
+      </template>
+
+      <!-- 
         cancel, for a job that did not end
       -->
       <template #item.actions="{ item }">
@@ -66,7 +81,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onBeforeUnmount } from 'vue';
+import { ref, computed } from 'vue';
 import Api from '../api/api.js';
 import ApiTableServer from './api.base.table.server.vue';
 import ApiJobMoreInfo from './api.job.moreinfo.vue';
@@ -99,37 +114,18 @@ const apiFields = {
 };
 
 const apiFn = {
-  getAll: getJobs,
+  getAll: Api.getJobs,
   update: Api.updateJobState, // a cancel
 };
 
 /**
- * the list, read again every RefreshDelay while it shows a job that did not end (a hidden page asks nothing); a read that
- * fails stops it: the snackbar tells why, the rows stay
+ * refresh: read the list again, when the user asks it
  */
-const RefreshDelay = 5000; // ms, after the last answer
-let refreshTimeoutID = null;
+const refreshCall = ComponentsUtils.useSingleCall(); // one refresh at a time
 
-async function getJobs(params) {
-  const response = await Api.getJobs(params);
-
-  clearTimeout(refreshTimeoutID);
-  const jobs = response.data?.data || [];
-  if (jobs.some((job) => !ComponentsUtils.isJobEnded(job.state))) {
-    refreshTimeoutID = setTimeout(refreshJobs, RefreshDelay);
-  }
-  return response;
+async function refresh() {
+  await refreshCall.run(() => tableServer.value.refresh());
 }
-
-async function refreshJobs() {
-  if (document.hidden) {
-    refreshTimeoutID = setTimeout(refreshJobs, RefreshDelay);
-    return;
-  }
-  await tableServer.value?.refresh({ isBackground: true });
-}
-
-onBeforeUnmount(() => clearTimeout(refreshTimeoutID));
 
 /**
  * cancel a job
@@ -165,7 +161,7 @@ async function cancel(itemID) {
   const payload = { state: 'cancelled' };
   const snackbarO = { ref: snackbar, text: snackbarText, color: snackbarColor };
   await ComponentsUtils.Edit.update(apiFn, itemID, payload, snackbarO, t, { successKey: 'job.cancel.success' });
-  await tableServer.value?.refresh({ isBackground: true });
+  await tableServer.value.refresh();
 }
 
 /**

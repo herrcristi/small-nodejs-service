@@ -58,7 +58,7 @@ describe('Jobs Service getAll', function () {
    * have the change yet)
    */
   it('should cancel the jobs without activity before the list', async () => {
-    // stub: job1 without activity (the claim is written), its inner jobs end, then the list
+    // stub: job1 without activity (the claim is set), its inner jobs end, then the list
     const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
     stubGetAll.onCall(0).resolves({ status: 200, value: [{ id: 'job1' }] });
     stubGetAll.onCall(1).resolves(none); // its inner jobs with inner jobs
@@ -93,7 +93,7 @@ describe('Jobs Service getAll', function () {
     stubGetAll.onCall(1).resolves(list);
     chai.expect(await JobsService.getAll({ filter: {} }, _ctx)).to.deep.equal(list);
 
-    // case: the first one can not be cancelled, the second one has an activity meanwhile (its write matches nothing)
+    // case: the first one can not be cancelled, the second one has an activity meanwhile (its filter matches nothing)
     stubGetAll.onCall(2).resolves({ status: 200, value: [{ id: 'job1' }, { id: 'job2' }] });
     stubGetAll.onCall(3).resolves(list);
     stubPut.onFirstCall().resolves(fail);

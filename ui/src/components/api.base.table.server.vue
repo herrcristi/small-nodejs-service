@@ -494,15 +494,13 @@ const headers = computed(() => {
  * get all
  * only the latest request is shown: the answer of an older one (an older filter, page or sort) is dropped, also
  * when it arrives last
- * options: { isBackground? } a read that the user did not ask (the rows are read again while they change): no loader, and
- *   the rows stay when it fails
  */
-async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}, options = null) {
+async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
   lastRequestParams.value = { page, itemsPerPage, sortBy };
   const callNumber = listCalls.next();
 
   let timeoutID = setTimeout(() => {
-    loading.value = !options?.isBackground;
+    loading.value = true;
   }, ComponentUtils.LoadingDelay); // the loader only when the list takes long
 
   try {
@@ -569,12 +567,10 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}, optio
     }
 
     const errText = ComponentUtils.getErrorText(e, t);
-    if (!options?.isBackground) {
-      nodatatext.value = errText;
-      totalItems.value = 0;
-      moreThanCount.value = false;
-      items.value = [];
-    }
+    nodatatext.value = errText;
+    totalItems.value = 0;
+    moreThanCount.value = false;
+    items.value = [];
 
     snackbarText.value = (t('fetch.error') || 'Error fetching') + ' - ' + errText;
     snackbarColor.value = 'error';
@@ -690,10 +686,9 @@ function mounted() {}
 
 /**
  * refresh
- * options: { isBackground? } (fetchAll)
  */
-async function refresh(options = null) {
-  await fetchAll(lastRequestParams.value, options);
+async function refresh() {
+  await fetchAll(lastRequestParams.value);
 }
 
 /**

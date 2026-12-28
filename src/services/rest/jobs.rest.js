@@ -5,25 +5,27 @@
  * work, and tells the progress of the inner jobs. The jobs service does no work itself
  * example: a work in two parts, the students (a quarter of it) and the groups
  *   const r = await JobsRest.post({ jobType: 'resync', titleID: 'jobs.resync', innerJobs: [
- *     { titleID: 'jobs.resync.students', quota: 25 }, { titleID: 'jobs.resync.groups', quota: 75 }] }, _ctx);
+ *     { titleID: 'jobs.resync.students', parentQuota: 25 },
+ *     { titleID: 'jobs.resync.groups', parentQuota: 75 }] }, _ctx);
  *   const [students, groups] = r.value.innerJobs;
  *   await JobsRest.put(students.id, { percentage: 40 }, _ctx);     // the job: 10, in progress
  *   await JobsRest.put(students.id, { state: 'success' }, _ctx);   // the job: 25, in progress
  *   await JobsRest.put(groups.id, { state: 'success' }, _ctx);     // the job: 100, success
  *
  * A CALLER MUST STOP WHEN ITS JOB IS CANCELLED: an admin can cancel a job in the UI at any time, and nothing calls the
- * caller; it finds out from the answer of its next update, 409. So a caller
+ * caller; it finds out from the answer of its next update, 410. So a caller
  * - does its work in small steps, and updates its inner job before each one (at least once a minute: a job without
  *   activity for 5 minutes is cancelled too)
- * - at a 409 stops its work at once: no other step, no other update of the job. What it did stays done
- * - after any other error of an update goes on with its work: the job only shows it, and the next update tells
+ * - at a 410 stops its work at once: no other step, no other update of the job. What it did stays done
+ * - after any other answer goes on with its work. A progress that is the same or smaller is not an error (200, it changes
+ *   nothing); an error (409: another end of a job that has ended) is only of the job, and the next update tells
  * example: the students, 1000 at a time
  *   for (const [index, ids] of chunks.entries()) {
  *     const percentage = (index * 100) / chunks.length;
  *     const params = { done: index * 1000 };
  *     const r = await JobsRest.put(students.id, { percentage, messageID: 'jobs.resync.students.done', params }, _ctx);
- *     if (r.status === 409) {
- *       return; // the job has ended (cancelled): stop
+ *     if (r.status === 410) {
+ *       return; // the job was cancelled: stop
  *     }
  *     await updateStudents(ids, _ctx); // the step
  *   }
@@ -51,7 +53,9 @@ const Public = {
 
   /**
    * post (is internal)
-   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [{ titleID, messageID?, params?, quota?, innerJobs? }] }
+   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [inner job] }
+   *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
+   *   in percents (100 in all, or none has it: equal parts)
    *   titleID, messageID: texts of src/translations (or the texts themselves), with the values of params in them
    * returns { status, value: the job with its inner jobs (their ids) } or { status, error }
    */
@@ -63,8 +67,8 @@ const Public = {
    * put (is internal): any of the fields of a job or of an inner job
    * objID: the id of an inner job, or of the job (its texts, or its end: cancelled, failed)
    * objInfo: { state?, percentage?, titleID?, messageID?, params? }
-   * returns { status, value: { id, jobID, state, percentage } } or { status, error }: 409 when it has ended, the caller
-   *   stops its work (see the top of the file)
+   * returns { status, value: { id, jobID, state, percentage } } or { status, error }: 410 when it was cancelled, the
+   *   caller stops its work (see the top of the file); 409 when it has ended otherwise
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(JobsConstants.ServiceNameInternal, objID, objInfo, _ctx);

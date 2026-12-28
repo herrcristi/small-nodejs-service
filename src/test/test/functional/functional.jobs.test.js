@@ -20,8 +20,8 @@ describe('Jobs Functional', function () {
     jobType: 'resync',
     titleID: 'resync',
     innerJobs: [
-      { titleID: 'students', quota: 40 },
-      { titleID: 'groups', quota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] },
+      { titleID: 'students', parentQuota: 40 },
+      { titleID: 'groups', parentQuota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] },
     ],
   };
 
@@ -125,7 +125,12 @@ describe('Jobs Functional', function () {
       members: ['success', 100],
     });
 
-    // it ended: nothing changes it anymore
+    // it ended: a progress that comes later changes nothing (it does not tell a cancel), another end is refused
+    for (const percentage of [100, 60]) {
+      const rLate = await JobsRest.put(names.id, { percentage }, _ctx);
+      chai.expect(rLate.status).to.equal(200);
+      chai.expect(rLate.value).to.deep.equal({ id: names.id, jobID, state: 'success', percentage: 100 });
+    }
     chai.expect((await JobsRest.put(names.id, { state: 'failed' }, _ctx)).status).to.equal(409);
     chai.expect((await JobsRest.put(jobID, { state: 'cancelled' }, _ctx)).status).to.equal(409);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['success', 100]);
@@ -185,7 +190,7 @@ describe('Jobs Functional', function () {
   }).timeout(20000);
 
   /**
-   * a job without activity for 5 minutes is cancelled, with everything in it that did not end; its caller then gets 409
+   * a job without activity for 5 minutes is cancelled, with everything in it that did not end; its caller then gets 410
    */
   it('should cancel a job without activity', async () => {
     const rJob = await JobsRest.post(resync, _ctx);
@@ -209,7 +214,7 @@ describe('Jobs Functional', function () {
       members: ['cancelled', 0],
     });
     const rLate = await JobsRest.put(members.id, { percentage: 10 }, _ctx);
-    chai.expect(rLate.status).to.equal(409);
+    chai.expect(rLate.status).to.equal(410);
 
     // the list cancels them too, also with a filter on the state
     const rOther = await JobsRest.post(resync, _ctx);
@@ -221,7 +226,7 @@ describe('Jobs Functional', function () {
   }).timeout(10000);
 
   /**
-   * a job that was ended only in part (its process stopped before the job itself was written) ends at the next look
+   * a job that was ended only in part (its process stopped before the job itself was set) ends at the next look
    * after the timeout, with the state of its inner jobs
    */
   it('should end a job whose inner jobs all ended', async () => {
@@ -314,7 +319,7 @@ describe('Jobs Functional', function () {
 
   /**
    * a caller does its work in steps and updates its inner job before each one; an admin cancels the job in the UI: the
-   * caller gets 409 for its next update and stops (jobs.rest.js: how a caller works)
+   * caller gets 410 for its next update and stops (jobs.rest.js: how a caller works)
    */
   it('should stop the caller of a job that is cancelled', async () => {
     const rJob = await JobsRest.post(resync, _ctx);
@@ -333,7 +338,7 @@ describe('Jobs Functional', function () {
     const doWork = async () => {
       for (let step = 0; step < 10; step++) {
         const r = await JobsRest.put(students.id, { percentage: step * 10 }, _ctx);
-        if (r.status === 409) {
+        if (r.status === 410) {
           return 'stopped';
         }
         steps.push(step);

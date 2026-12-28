@@ -7,15 +7,16 @@
  * the layers: a job, its inner jobs (at least one), and the inner jobs of an inner job (optional). The jobs are in one
  * collection, the inner jobs of both levels in another one. The examples are about this job:
  *   resync
- *     students (quota 40)
- *     groups   (quota 60)
- *       names    (quota 50, so 30 of the job)
- *       members  (quota 50, so 30 of the job)
+ *     students (parentQuota 40)
+ *     groups   (parentQuota 60)
+ *       names    (parentQuota 50: half of the groups, so 30 of the job)
+ *       members  (parentQuota 50: half of the groups, so 30 of the job)
  *
  * - the progress is given only to the inner jobs that have no inner jobs (students, names, members); the percentage and
  *   the state of the others (groups, resync) come from them (jobs.inner.service.js)
- * - the percentage and the state never go back; an update that would take them back changes nothing, but it counts as
- *   an activity of the job (its modifiedCount and its lastModifiedTimestamp)
+ * - the percentage and the state never go back; an update that would take them back changes nothing (200), but it counts
+ *   as an activity of the job (its modifiedCount and its lastModifiedTimestamp)
+ * - an update of a job that was cancelled answers 410, and only then: its caller stops its work
  * - a job without activity for InactivityTimeout is cancelled, when somebody looks at it: a job is in the collection of
  *   its school, so a timer would ask the collection of every school each minute, for almost never a job
  *
@@ -44,26 +45,26 @@ const { State, NotEndedStates } = JobsConstants;
  */
 const Utils = {
   /**
-   * the quotas of the inner jobs of the same parent: every one has its quota (100 in all), or none has (they share the
+   * the parentQuota of the inner jobs of the same parent: every one has it (100 in all), or none has it (they share the
    * parent equally)
    * example: [40, 60] or [] -> accepted; [40] or [40, 40] -> refused
    */
   checkQuotas: (innerJobs, helpers) => {
-    const quotas = innerJobs.map((innerJob) => innerJob.quota).filter((quota) => quota !== undefined);
+    const quotas = innerJobs.map((innerJob) => innerJob.parentQuota).filter((quota) => quota !== undefined);
     if (!quotas.length) {
       return innerJobs;
     }
 
     const total = quotas.reduce((sum, quota) => sum + quota, 0);
     if (quotas.length !== innerJobs.length || Math.round(total) !== 100) {
-      return helpers.message('{{#label}} must have the quota of every inner job, 100 in all, or no quota');
+      return helpers.message('{{#label}} must have the parentQuota of every inner job, 100 in all, or of none');
     }
     return innerJobs;
   },
 
   /**
    * the params are the values of the title or of the message given with them (the texts are translated when they are
-   * written)
+   * set)
    * example: { messageID: 'jobs.resync.names', params: { done: 5 } } -> accepted; { params: { done: 5 } } -> refused
    */
   checkParams: (objInfo, helpers) => {
@@ -94,11 +95,13 @@ const Schema = {
       .max(32),
   }),
 
-  Quota: Joi.number().greater(0).max(100), // the part of its parent that an inner job is, in percents
+  ParentQuota: Joi.number().greater(0).max(100), // the part of its parent that an inner job is, in percents
 };
 
 // an inner job, without its own inner jobs
-Schema.InnerJob = Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({ quota: Schema.Quota });
+Schema.InnerJob = Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({
+  parentQuota: Schema.ParentQuota,
+});
 
 // a change of a job or of an inner job: any of its fields
 Schema.Change = Schema.Texts.keys({
@@ -153,7 +156,7 @@ const Private = {
    * objInfo: { state?, percentage?, titleID?, messageID?, params? }, already validated
    */
   putAny: async (objID, objInfo, _ctx) => {
-    // an inner job: most of the changes, so it is tried first (one write)
+    // an inner job: most of the changes, so it is tried first (one call)
     const r = await JobsInnerService.put(objID, objInfo, _ctx);
     if (r.status !== 404) {
       return r;
@@ -164,7 +167,8 @@ const Private = {
   /**
    * change a job: its texts, or its end before the one of its inner jobs (cancelled, failed)
    * returns { status, value: { id, jobID, state, percentage } the job as it is now } or { status, error }: the state is
-   *   failed when one of its inner jobs failed before, also when it is cancelled; 409 when the job has ended
+   *   failed when one of its inner jobs failed before, also when it is cancelled; 410 when the job was cancelled, 409
+   *   when it has ended otherwise
    */
   putJob: async (objID, objInfo, _ctx) => {
     const { state, percentage, ...texts } = objInfo;
@@ -179,23 +183,25 @@ const Private = {
     }
     const value = { ...JobsUtils.getAnswer(rJob.value), jobID: objID };
 
-    // it has ended: the same end is the same change again
-    if (JobsUtils.isEnded(value.state)) {
-      return value.state === state
-        ? { status: 200, value }
-        : Private.error(409, `The job ${objID} has ended: ${value.state}`);
-    }
-
     // its progress comes from its inner jobs
     const isEnd = state === State.Cancelled || state === State.Failed;
     if (percentage !== undefined || (state && !isEnd)) {
       return Private.error(400, `The progress of the job ${objID} comes from its inner jobs`);
     }
 
+    // it has ended: 200 for the same end again, otherwise refused
+    if (JobsUtils.isEnded(value.state)) {
+      const status = JobsUtils.getEndedStatus(value.state, state);
+      return status === 200 ? { status, value } : Private.error(status, `The job ${objID} has ended: ${value.state}`);
+    }
+
     // its texts (without them: an activity of the job)
     JobsUtils.translate(texts, _ctx);
     const options = { filter: { state: { $in: NotEndedStates } } };
     const r = await DbOpsUtils.put(jobs, objID, texts, projection, _ctx, options);
+    if (r.status === 409) {
+      return await Private.putJob(objID, objInfo, _ctx); // it has ended meanwhile: the same change again answers how
+    }
     if (r.error) {
       return r;
     }
@@ -221,7 +227,7 @@ const Private = {
 
   /**
    * cancel a job when it has no activity for too long
-   * the job is checked by a write (another pod may have found it too, or its caller may go on), which is its last
+   * the job is checked by a change (another pod may have found it too, or its caller may go on), which is its last
    * activity: if this process stops before the job is cancelled, it is found again after the next timeout
    * returns { status, value: true when it was cancelled } or { status, error }
    */
@@ -424,10 +430,12 @@ const Public = {
 
   /**
    * post: a job with all its inner jobs, none started (an inner job is not added later: the percentage would go back)
-   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [{ titleID, messageID?, params?, quota?, innerJobs? }] }
+   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [inner job] }
+   *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
+   *   in percents
    * example: { jobType: 'resync', titleID: 'jobs.resync', innerJobs: [
-   *   { titleID: 'jobs.resync.students', quota: 40 },
-   *   { titleID: 'jobs.resync.groups', quota: 60, innerJobs: [
+   *   { titleID: 'jobs.resync.students', parentQuota: 40 },
+   *   { titleID: 'jobs.resync.groups', parentQuota: 60, innerJobs: [
    *     { titleID: 'jobs.resync.names' }, { titleID: 'jobs.resync.members' }] }] }
    * returns { status, value: the job with its inner jobs } or { status, error }
    */
@@ -486,8 +494,8 @@ const Public = {
    * example: names { percentage: 60 } -> names 60, groups 30, resync 18, all in progress
    * a percentage or a state that is not further than the one it has changes nothing, but it is an activity of the job:
    *   names { percentage: 50 } -> names is still 60; its caller can send the same progress while a long step runs
-   * returns { status, value: { id, jobID, state, percentage } as it is now } or { status, error }: 409 when it has ended
-   *   (the job was cancelled): its caller stops its work
+   * returns { status, value: { id, jobID, state, percentage } as it is now } or { status, error }: 410 when it was
+   *   cancelled (its caller stops its work), 409 when it has ended otherwise
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -525,7 +533,7 @@ const Public = {
 
   /**
    * put state: an admin of the school cancels a job; everything in it that did not end is cancelled too, and its caller
-   * gets 409 for its next update, so it stops its work
+   * gets 410 for its next update, so it stops its work
    * objInfo: { state } cancelled
    * returns { status, value: { id, jobID, state, percentage } } or { status, error }: the state is failed when one of
    *   its inner jobs failed before; 409 when the job has ended with another state

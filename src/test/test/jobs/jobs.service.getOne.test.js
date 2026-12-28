@@ -25,7 +25,7 @@ describe('Jobs Service getOne', function () {
   it('should getOne with success', async () => {
     // stub: an active job
     const job = { id: 'job1', titleID: 'resync', state: 'inprogress', lastModifiedTimestamp: new Date().toISOString() };
-    const innerJob = { id: 'students1', titleID: 'students', state: 'inprogress', percentage: 18, quota: 100 };
+    const innerJob = { id: 'students1', titleID: 'students', state: 'inprogress', percentage: 18, parentQuota: 100 };
     const saved = { ...innerJob, jobID: 'job1', parentID: 'job1', position: 0, expiresAt: new Date() };
     sinon
       .stub(DbOpsUtils, 'getOne')
@@ -81,7 +81,7 @@ describe('Jobs Service getOne', function () {
     stubGetOne.onCall(1).resolves({ status: 200, value: { ...job, state: 'cancelled' } });
     const res = await JobsService.getOne('job1', { state: 1 }, _ctx);
 
-    // check: the write that claims it has the time in its filter, then the job ends
+    // check: the change that claims it has the time in its filter, then the job ends
     const { filter } = stubPut.firstCall.args[5];
     chai.expect(filter.lastModifiedTimestamp.$lt).to.be.a('string');
     chai.expect(stubPut.secondCall.args[2].state).to.equal('cancelled');
