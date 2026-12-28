@@ -181,7 +181,7 @@ const Private = {
     if (rJob.error) {
       return rJob;
     }
-    const value = { ...JobsUtils.getAnswer(rJob.value), jobID: objID };
+    const value = { ...JobsUtils.getProjectedJob(rJob.value), jobID: objID };
 
     // its progress comes from its inner jobs
     const isEnd = state === State.Cancelled || state === State.Failed;
@@ -214,7 +214,8 @@ const Private = {
     if (rEnd.error) {
       return rEnd;
     }
-    return { status: 200, value: { ...value, state: rEnd.value } };
+    const ended = JobsUtils.getProjectedJob({ ...value, ...rEnd.value });
+    return { status: 200, value: { ...ended, jobID: objID } };
   },
 
   /**
@@ -359,7 +360,7 @@ const Public = {
     if (r.error) {
       return r;
     }
-    return { ...r, value: r.value.map(JobsUtils.getAnswer) };
+    return { ...r, value: r.value.map(JobsUtils.getProjectedJob) };
   },
 
   /**
@@ -423,7 +424,7 @@ const Public = {
     }
 
     // success
-    const job = JobsUtils.getAnswerWithInnerJobs(r.value, innerJobs);
+    const job = JobsUtils.getProjectedJobWithInnerJobs(r.value, innerJobs);
     const value = asksFields ? CommonUtils.getProjectedObj(job, projection) : job;
     return { status: 200, value };
   },
@@ -454,7 +455,7 @@ const Public = {
     // the job and its inner jobs, of both levels
     const jobID = CommonUtils.uuidc();
     const job = { ...jobInfo, id: jobID, type: JobsConstants.Type, state: State.NotStarted, percentage: 0 };
-    const innerJobsToPost = JobsUtils.getInnerJobsToPost(jobID, { id: jobID, jobQuota: 100 }, innerJobs);
+    const innerJobsToPost = JobsUtils.getInnerJobsToPost(jobID, jobID, innerJobs);
 
     // their translations, and when the database removes them (a date, for the TTL index)
     const expiresAt = new Date(Date.now() + JobsConstants.ExpiresIn * 1000);
@@ -480,7 +481,7 @@ const Public = {
     }
 
     // success
-    const value = JobsUtils.getAnswerWithInnerJobs(newJob, newInnerJobs);
+    const value = JobsUtils.getProjectedJobWithInnerJobs(newJob, newInnerJobs);
     return { status: 201, value };
   },
 

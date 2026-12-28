@@ -17,11 +17,14 @@ describe('Jobs Service putState', function () {
   const job = { id: 'job1', type: 'job', state: 'inprogress', percentage: 18, _lang_en: { title: 'Fix the school' } };
 
   /**
-   * the reads of the inner jobs: the ones that have inner jobs, or the states of the inner jobs of a parent
+   * the reads of the inner jobs: the ones that have inner jobs, or the inner jobs of a parent, with their states
    */
   const stubInnerJobs = (parents, states) => {
     return sinon.stub(DbOpsUtils, 'getAll').callsFake((config, { filter }) => {
-      return { status: 200, value: filter.parentID ? states.map((state) => ({ state })) : parents };
+      return {
+        status: 200,
+        value: filter.parentID ? states.map((state) => ({ state, percentage: 18, parentQuota: 50 })) : parents,
+      };
     });
   };
 

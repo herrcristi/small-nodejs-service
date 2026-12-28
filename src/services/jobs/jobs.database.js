@@ -114,8 +114,9 @@ const Public = {
 
     const coll = Private.DB?.collection(collName);
     await coll?.createIndex({ id: 1 }, { unique: true });
-    // all the inner jobs of a job; the states of the inner jobs of a parent, when one of them ends
-    await coll?.createIndex({ jobID: 1, parentID: 1, state: 1 });
+    // all the inner jobs of a job; the inner jobs of a parent, read at each change of one of them (without their state: a
+    // key that changes during the read could hide one of them, and its parent would be set without it)
+    await coll?.createIndex({ jobID: 1, parentID: 1 });
     await coll?.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); // the database removes the old ones
 
     console.log(`\nIndexes added for ${collName}`);

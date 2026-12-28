@@ -20,7 +20,7 @@ describe('Jobs Service getOne', function () {
   after(async function () {});
 
   /**
-   * a job with its inner jobs in it (their places in it: jobs.utils.test.js); the fields of the service are not answered
+   * a job with its inner jobs in it (their places in it: jobs.utils.test.js); the fields of the service are not returned
    */
   it('should getOne with success', async () => {
     // stub: an active job

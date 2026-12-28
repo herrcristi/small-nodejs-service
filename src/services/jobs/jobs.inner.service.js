@@ -1,12 +1,13 @@
 /**
  * Jobs inner service: the inner jobs, and how their parents (a job, or an inner job that has inner jobs) follow them
  *
- * a change of an inner job is done in three steps (put), the example is about the job of jobs.service.js:
+ * a change of an inner job is done in two steps (put), the example is about the job of jobs.service.js:
  *   names { percentage: 60 }, it was at 20
- *   1. the inner job is set                              names: 60, incremented by 40
- *   2. each parent is incremented by its part of it      groups: + 20 (parentQuota 50), resync: + 12 (jobQuota 30)
- *   3. when it ended: each parent whose inner jobs all ended, ends too
- * the other inner jobs are never read to compute a percentage; only step 3 reads the states of the inner jobs of a parent
+ *   1. the inner job is set                              names: 60
+ *   2. each parent is set from its inner jobs, the       groups: 30 (names 60, members 0)
+ *      nearest first: its percentage and its state       resync: 18 (students 0, groups 30)
+ * a parent is always set from all its inner jobs as they are now, never incremented: a step that was missed (the process
+ * stopped after step 1) is repaired by the next change, and several callers at the same time give the right percentage
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 
@@ -24,8 +25,6 @@ const Private = {
     jobID: 1,
     parentID: 1,
     hasInnerJobs: 1,
-    parentQuota: 1,
-    jobQuota: 1,
     state: 1,
     percentage: 1,
   },
@@ -39,34 +38,18 @@ const Private = {
   },
 
   /**
-   * set a change of an inner job, only when it matches the filter; its percentage never goes back
-   * example: names is at 20, { state: 'inprogress', percentage: 60 } -> { ..., percentage: 60, percentageInc: 40 }
-   * example: names is at 60, { state: 'inprogress', percentage: 50 } -> { ..., percentage: 60, percentageInc: 0 }
-   * returns { status, value: the inner job as it is now, with the increment of its percentage (percentageInc) } or
-   *   { status, error }: 409 when it does not match the filter (DbOpsUtils.put; put answers the reason instead, see
-   *   getRefused)
+   * set a change of an inner job, only when it matches the filter; its percentage never goes back (max)
+   * example: names is at 20, { state: 'inprogress', percentage: 60 } -> names is at 60
+   * example: names is at 60, { state: 'inprogress', percentage: 50 } -> names is still at 60
+   * returns { status, value: the inner job as it is now } or { status, error }: 409 when it does not match the filter
+   *   (DbOpsUtils.put; put answers the reason instead, see getRefused)
    */
   setWithFilter: async (innerJobs, objID, objInfo, filter, _ctx) => {
     const { percentage = 0, ...info } = objInfo;
     JobsUtils.translate(info, _ctx);
 
-    // the inner job as it was before tells the increment
-    const config = { ...innerJobs, returnDocument: 'before' };
     const options = { filter, max: { percentage } };
-    const r = await DbOpsUtils.put(config, objID, info, Private.Projection, _ctx, options);
-    if (r.error) {
-      return r;
-    }
-
-    const before = r.value;
-    const newPercentage = Math.max(before.percentage, percentage);
-    const innerJob = {
-      ...before,
-      state: info.state || before.state,
-      percentage: newPercentage,
-      percentageInc: newPercentage - before.percentage,
-    };
-    return { status: 200, value: innerJob };
+    return await DbOpsUtils.put(innerJobs, objID, info, Private.Projection, _ctx, options);
   },
 
   /**
@@ -118,99 +101,52 @@ const Private = {
     if (status !== 200) {
       return Private.error(status, `The inner job ${objID} has ended: ${innerJob.state}`);
     }
-    return { status, value: { ...innerJob, percentageInc: 0 } };
+    return { status, value: innerJob };
   },
 
   /**
-   * the parents of an inner job, the nearest first, each one with its part of the increment of the inner job
-   * returns [{ config, id, jobID, percentageInc }]
-   * example: names, percentageInc 40 -> [{ id: 'groups', percentageInc: 20 }, { id: 'resync', percentageInc: 12 }]
-   * example: students, percentageInc 10 -> [{ id: 'resync', percentageInc: 4 }]
+   * the parents of an inner job, the nearest first
+   * returns [{ config, id, jobID }]
+   * example: names -> [{ id: 'groups' }, { id: 'resync' }]; students -> [{ id: 'resync' }]
    */
   getParents: (configs, innerJob) => {
-    const { jobID, parentID, parentQuota, jobQuota, percentageInc } = innerJob;
-    const job = { config: configs.jobs, id: jobID, jobID, percentageInc: (percentageInc * jobQuota) / 100 };
+    const { jobID, parentID } = innerJob;
+    const job = { config: configs.jobs, id: jobID, jobID };
     if (parentID === jobID) {
       return [job];
     }
-    const parent = {
-      config: configs.innerJobs,
-      id: parentID,
-      jobID,
-      percentageInc: (percentageInc * parentQuota) / 100,
+    return [{ config: configs.innerJobs, id: parentID, jobID }, job];
+  },
+
+  /**
+   * step 2, for one parent: set its percentage and its state from its inner jobs as they are now (getParentChange); it is
+   * an activity of the parent also when they are the same; a parent that has ended is not changed
+   * several callers at the same time: each one sets its inner job, then reads all of them (on the primary), so the last
+   * one sees every change; the others have older values, so smaller ones, which never take the parent back (max)
+   * returns { status, value: { state?, percentage } } or { status, error }
+   */
+  setParent: async (configs, parent, _ctx) => {
+    // its inner jobs (at most MaxInnerJobs)
+    const filter = {
+      filter: { jobID: parent.jobID, parentID: parent.id },
+      projection: { _id: 0, state: 1, percentage: 1, parentQuota: 1 },
     };
-    return [parent, job];
-  },
-
-  /**
-   * step 2: increment the percentage of the parents by their part (0: only an activity); they are in progress once the
-   * inner job started; a parent that ended meanwhile is not changed
-   * example: names, percentageInc 40 -> groups + 20, resync + 12
-   * returns { status, value } or { status, error }
-   */
-  incParents: async (parents, innerJob, _ctx) => {
-    const objInfo = innerJob.state === State.NotStarted ? {} : { state: State.InProgress };
-    JobsUtils.translate(objInfo, _ctx);
-
-    const calls = parents.map((parent) => {
-      const options = {
-        filter: { state: { $in: NotEndedStates } },
-        inc: { percentage: parent.percentageInc },
-      };
-      return DbOpsUtils.put(parent.config, parent.id, objInfo, { _id: 0, id: 1 }, _ctx, options);
-    });
-    const results = await Promise.all(calls);
-
-    const failure = results.find((r) => r.error && r.status !== 409);
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * step 3, for one parent: end it when all its inner jobs ended, with the state that comes from theirs (getEndState); a
-   * success is exactly 100 percent
-   * two inner jobs that end at the same time: each one is set before the states are read (on the primary), so the last
-   * one sees both; the parent is ended once (its filter: it did not end)
-   * returns { status, value: its state, null when it goes on } or { status, error }
-   */
-  endParent: async (configs, parent, _ctx) => {
-    // the states of its inner jobs (at most MaxInnerJobs, read from the index)
-    const filter = { filter: { jobID: parent.jobID, parentID: parent.id }, projection: { _id: 0, state: 1 } };
     const primary = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const rInnerJobs = await DbOpsUtils.getAll(configs.innerJobs, filter, _ctx, primary);
     if (rInnerJobs.error) {
       return rInnerJobs;
     }
-    const states = rInnerJobs.value.map((innerJob) => innerJob.state);
-    const state = JobsUtils.getEndState(states);
-    if (!state) {
-      return { status: 200, value: null };
-    }
+    const change = JobsUtils.getParentChange(rInnerJobs.value);
 
-    // end it
-    const objInfo = state === State.Success ? { state, percentage: 100 } : { state };
-    JobsUtils.translate(objInfo, _ctx);
-    const options = { filter: { state: { $in: NotEndedStates } } };
-    const r = await DbOpsUtils.put(parent.config, parent.id, objInfo, { _id: 0, id: 1 }, _ctx, options);
+    // set it (409: it has ended)
+    const { percentage, ...info } = change;
+    JobsUtils.translate(info, _ctx);
+    const options = { filter: { state: { $in: NotEndedStates } }, max: { percentage } };
+    const r = await DbOpsUtils.put(parent.config, parent.id, info, { _id: 0, id: 1 }, _ctx, options);
     if (r.error && r.status !== 409) {
       return r;
     }
-    console.log(`\n${parent.config.serviceName}: ${parent.id} has ended: ${state}`);
-    return { status: 200, value: state };
-  },
-
-  /**
-   * step 3: an inner job ended: its parents end too, the nearest first, until one that goes on
-   * example: names ended -> groups ends when members ended too, then resync when students ended too
-   * returns { status, value } or { status, error }
-   */
-  endParents: async (configs, parents, _ctx) => {
-    for (const parent of parents) {
-      const r = await Private.endParent(configs, parent, _ctx);
-      if (r.error || !r.value) {
-        return r;
-      }
-    }
-    return { status: 200, value: true };
+    return { status: 200, value: change };
   },
 };
 
@@ -227,7 +163,7 @@ const Public = {
   },
 
   /**
-   * put: change an inner job, its parents follow it (the three steps at the top of the file)
+   * put: change an inner job, its parents follow it (the two steps at the top of the file)
    * objInfo: { state?, percentage?, titleID?, messageID?, params? } (validated by jobs.service.js)
    * returns { status, value: { id, jobID, state, percentage } the inner job as it is now } or { status, error }: 404
    *   when there is no such inner job, 410 when it was cancelled, 409 when it has ended otherwise
@@ -236,7 +172,7 @@ const Public = {
     const configs = await JobsDatabase.getConfigs(_ctx);
     const change = JobsUtils.getInnerJobChange(objInfo);
 
-    // 1. set it; the same end again goes on: the parents may have missed the first one
+    // 1. set it; when there is nothing to change it goes on: the parents may have missed the change
     let r = await Private.set(configs.innerJobs, objID, change, _ctx);
     if (r.status === 409) {
       r = await Private.getRefused(configs.innerJobs, objID, change, _ctx);
@@ -246,23 +182,16 @@ const Public = {
     }
     const innerJob = r.value;
 
-    // 2. its parents are incremented by their part
-    const parents = Private.getParents(configs, innerJob);
-    const rInc = await Private.incParents(parents, innerJob, _ctx);
-    if (rInc.error) {
-      return rInc;
-    }
-
-    // 3. it ended: its parents may end too
-    if (JobsUtils.isEnded(innerJob.state)) {
-      const rEnd = await Private.endParents(configs, parents, _ctx);
-      if (rEnd.error) {
-        return rEnd;
+    // 2. its parents, the nearest first: the job needs the percentage of groups
+    for (const parent of Private.getParents(configs, innerJob)) {
+      const rParent = await Private.setParent(configs, parent, _ctx);
+      if (rParent.error) {
+        return rParent;
       }
     }
 
     // success
-    const { percentage } = JobsUtils.getAnswer(innerJob);
+    const { percentage } = JobsUtils.getProjectedJob(innerJob);
     return { status: 200, value: { id: objID, jobID: innerJob.jobID, state: innerJob.state, percentage } };
   },
 
@@ -272,7 +201,7 @@ const Public = {
    * a job that was ended only in part (the process stopped) can be ended again
    * example: resync, 'cancelled' -> students, names, members are cancelled, then groups, then resync
    * state: cancelled or failed
-   * returns { status, value: the state of the job } or { status, error }
+   * returns { status, value: { state, percentage } of the job } or { status, error }
    */
   endJob: async (jobID, state, _ctx) => {
     const configs = await JobsDatabase.getConfigs(_ctx);
@@ -294,12 +223,12 @@ const Public = {
       return rParents;
     }
     for (const { id } of rParents.value) {
-      const rParent = await Private.endParent(configs, { config: configs.innerJobs, id, jobID }, _ctx);
+      const rParent = await Private.setParent(configs, { config: configs.innerJobs, id, jobID }, _ctx);
       if (rParent.error) {
         return rParent;
       }
     }
-    return await Private.endParent(configs, { config: configs.jobs, id: jobID, jobID }, _ctx);
+    return await Private.setParent(configs, { config: configs.jobs, id: jobID, jobID }, _ctx);
   },
 };
 

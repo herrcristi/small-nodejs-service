@@ -502,11 +502,10 @@ const Public = {
   /**
    * put
    * config: { serviceName, collection, maxTimeMS, returnDocument? }
-   * options: { filter?, max?, inc? }
+   * options: { filter?, max? }
    *   filter: the object is changed only when it also matches this filter (a conditional update, done in one database
    *     call: { status: 'pending' }); otherwise nothing is changed and the answer is 409 (or 404)
    *   max: fields that never go back, written only when the value is greater than the one they have ({ percentage: 40 })
-   *   inc: numbers added to the fields ({ percentage: 12.5 }, also negative)
    * return: { status, value } or { status, error: { message, error } }
    */
   put: async (config, objID, objInfo, projection, _ctx, options = null) => {
@@ -518,7 +517,7 @@ const Public = {
 
       const update = {
         $set: { ...objInfo, lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { ...options?.inc, modifiedCount: 1 },
+        $inc: { modifiedCount: 1 },
       };
       if (options?.max) {
         update.$max = options.max;
@@ -534,7 +533,7 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} put for ${objID} with ${JSON.stringify(
           CommonUtils.protectData(objInfo)
-        )}, max ${JSON.stringify(options?.max || {})}, inc ${JSON.stringify(options?.inc || {})} with filter ${JSON.stringify(
+        )}, max ${JSON.stringify(options?.max || {})} with filter ${JSON.stringify(
           CommonUtils.protectData(extraFilter) || {}
         )} returned document ${returnDocument} ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },

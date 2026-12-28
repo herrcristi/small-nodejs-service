@@ -158,30 +158,29 @@ describe('Database Functional', function () {
   }).timeout(10000);
 
   /**
-   * put with fields that never go back (max) and numbers that are added (inc); the object before the change when the
-   * config asks it
+   * put with fields that never go back (max); the object before the change when the config asks it
    */
-  it('should put with max and inc', async () => {
+  it('should put with max', async () => {
     const collection = database.collection('dbtests');
     const config = { serviceName: 'ServiceTest', collection };
-    await collection.insertOne({ id: 'id1', name: 'Jane Smith', percentage: 40, visits: 1, modifiedCount: 1 });
-    const projection = { _id: 0, percentage: 1, visits: 1, modifiedCount: 1 };
+    await collection.insertOne({ id: 'id1', name: 'Jane Smith', percentage: 40, modifiedCount: 1 });
+    const projection = { _id: 0, percentage: 1, modifiedCount: 1 };
 
     // a smaller value changes nothing, but the write is counted
     let res = await DBOpsUtils.put(config, 'id1', {}, projection, _ctx, { max: { percentage: 30 } });
-    chai.expect(res.value).to.deep.equal({ percentage: 40, visits: 1, modifiedCount: 2 });
+    chai.expect(res.value).to.deep.equal({ percentage: 40, modifiedCount: 2 });
 
-    // a greater value, a number added
-    const options = { max: { percentage: 60.5 }, inc: { visits: 2 } };
+    // a greater value
+    const options = { max: { percentage: 60.5 } };
     res = await DBOpsUtils.put(config, 'id1', { name: 'Jane Brown' }, projection, _ctx, options);
-    chai.expect(res.value).to.deep.equal({ percentage: 60.5, visits: 3, modifiedCount: 3 });
+    chai.expect(res.value).to.deep.equal({ percentage: 60.5, modifiedCount: 3 });
 
     // the object before the change
     const configBefore = { ...config, returnDocument: 'before' };
     res = await DBOpsUtils.put(configBefore, 'id1', {}, projection, _ctx, { max: { percentage: 100 } });
-    chai.expect(res.value).to.deep.equal({ percentage: 60.5, visits: 3, modifiedCount: 3 });
+    chai.expect(res.value).to.deep.equal({ percentage: 60.5, modifiedCount: 3 });
     const resGetOne = await DBOpsUtils.getOne(config, 'id1', projection, _ctx);
-    chai.expect(resGetOne.value).to.deep.equal({ percentage: 100, visits: 3, modifiedCount: 4 });
+    chai.expect(resGetOne.value).to.deep.equal({ percentage: 100, modifiedCount: 4 });
   }).timeout(10000);
 
   /**

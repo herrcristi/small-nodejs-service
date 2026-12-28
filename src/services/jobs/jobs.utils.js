@@ -6,8 +6,8 @@
  *   resync
  *     students (parentQuota 40)
  *     groups   (parentQuota 60)
- *       names    (parentQuota 50, so jobQuota 30)
- *       members  (parentQuota 50, so jobQuota 30)
+ *       names    (parentQuota 50)
+ *       members  (parentQuota 50)
  */
 const CommonUtils = require('../../core/utils/common.utils.js');
 const TranslationsUtils = require('../../core/utils/translations.utils.js');
@@ -17,15 +17,14 @@ const JobsConstants = require('./jobs.constants.js');
 const { State, NotEndedStates } = JobsConstants;
 
 const Private = {
-  // the fields that are only for the service, not in its answers
-  HiddenFields: {
+  // the projection of a job and of an inner job: without the fields that are only for the service
+  Projection: {
     _id: 0,
     expiresAt: 0,
     jobID: 0,
     parentID: 0,
     position: 0,
     hasInnerJobs: 0,
-    jobQuota: 0,
   },
 };
 
@@ -52,6 +51,38 @@ const Public = {
       return State.Cancelled;
     }
     return State.Success;
+  },
+
+  /**
+   * the change of a parent, from all its inner jobs as they are now: its percentage is their average, each one with its
+   * parentQuota; its state is their end (getEndState), or in progress once one of them started
+   * innerJobs: [{ state, percentage, parentQuota }]
+   * example: names { inprogress, 60, quota 50 }, members { notstarted, 0, quota 50 } -> { state: 'inprogress',
+   *   percentage: 30 }
+   * example: none of them started -> { percentage: 0 } (the state stays)
+   * example: all of them succeeded -> { state: 'success', percentage: 100 } (exactly 100)
+   */
+  getParentChange: (innerJobs) => {
+    const states = innerJobs.map((innerJob) => innerJob.state);
+    const endState = Public.getEndState(states);
+    if (endState === State.Success) {
+      return { state: endState, percentage: 100 };
+    }
+
+    // the average: names 60 * 50 + members 0 * 50 = 3000, their quotas are 100 -> 30
+    let sum = 0;
+    let quotas = 0;
+    for (const { percentage, parentQuota } of innerJobs) {
+      sum += percentage * parentQuota;
+      quotas += parentQuota;
+    }
+    const percentage = quotas ? sum / quotas : 0;
+
+    if (endState) {
+      return { state: endState, percentage };
+    }
+    const isStarted = states.some((state) => state !== State.NotStarted);
+    return isStarted ? { state: State.InProgress, percentage } : { percentage };
   },
 
   /**
@@ -110,14 +141,11 @@ const Public = {
   /**
    * the inner jobs of a parent as they are saved, each one followed by its own inner jobs; without a
    * parentQuota they share the parent equally
-   * parent: { id, jobQuota } the part of the job that the parent is (100: the job itself)
-   * example: resync ({ id: 'resync', jobQuota: 100 }) ->
-   *   students { parentID: 'resync', parentQuota: 40, jobQuota: 40 },
-   *   groups { parentID: 'resync', parentQuota: 60, jobQuota: 60 },
-   *   names { parentID: 'groups', parentQuota: 50, jobQuota: 30 },
-   *   members { parentID: 'groups', parentQuota: 50, jobQuota: 30 }
+   * parentID: the id of the job, or of the inner job that has them
+   * example: resync -> students { parentID: 'resync', parentQuota: 40 }, groups { parentID: 'resync', parentQuota: 60 },
+   *   names { parentID: 'groups', parentQuota: 50 }, members { parentID: 'groups', parentQuota: 50 }
    */
-  getInnerJobsToPost: (jobID, parent, innerJobs) => {
+  getInnerJobsToPost: (jobID, parentID, innerJobs) => {
     return innerJobs.flatMap((innerJob, position) => {
       const { innerJobs: nextInnerJobs = [], ...info } = innerJob;
       const parentQuota = innerJob.parentQuota ?? 100 / innerJobs.length;
@@ -126,56 +154,55 @@ const Public = {
         id: CommonUtils.uuidc(),
         type: JobsConstants.InnerJobType,
         jobID,
-        parentID: parent.id,
+        parentID,
         position, // the order among the inner jobs of the parent
         hasInnerJobs: nextInnerJobs.length > 0,
         parentQuota, // the part of its parent that it is, in percents
-        jobQuota: (parent.jobQuota * parentQuota) / 100, // the part of the whole job that it is, in percents
         state: State.NotStarted,
         percentage: 0,
       };
-      const nextToPost = Public.getInnerJobsToPost(jobID, innerJobToPost, nextInnerJobs);
+      const nextToPost = Public.getInnerJobsToPost(jobID, innerJobToPost.id, nextInnerJobs);
       return [innerJobToPost, ...nextToPost];
     });
   },
 
   /**
-   * a job or an inner job as it is answered: without the fields of the service, its percentage with two decimals (the
-   * sum of many parts is not exact)
+   * a projected job or inner job, as it is returned: without the fields of the service, its percentage with two decimals
+   * (an average is not exact)
    * example: { id: 'groups', jobID: 'resync', percentage: 33.333333333333336 } -> { id: 'groups', percentage: 33.33 }
    */
-  getAnswer: (job) => {
-    const answer = CommonUtils.applyProjection({ ...job }, Private.HiddenFields);
-    if (answer.percentage !== undefined) {
-      answer.percentage = Math.round(answer.percentage * 100) / 100;
+  getProjectedJob: (job) => {
+    const projectedJob = CommonUtils.applyProjection({ ...job }, Private.Projection);
+    if (projectedJob.percentage !== undefined) {
+      projectedJob.percentage = Math.round(projectedJob.percentage * 100) / 100;
     }
-    return answer;
+    return projectedJob;
   },
 
   /**
-   * a job as it is answered, with its inner jobs in it
+   * a projected job, as it is returned, with its projected inner jobs in it
    * innerJobs: all the inner jobs of the job, of both levels, in any order
    * example: resync, [names, groups, members, students] ->
    *   { ...resync, innerJobs: [students, { ...groups, innerJobs: [names, members] }] }
    */
-  getAnswerWithInnerJobs: (job, innerJobs) => {
+  getProjectedJobWithInnerJobs: (job, innerJobs) => {
     const sortedInnerJobs = [...innerJobs].sort((a, b) => a.position - b.position);
 
-    // the answers by id: { resync, students, groups, names, members }
-    const answers = new Map([[job.id, Public.getAnswer(job)]]);
+    // the projected ones by id: { resync, students, groups, names, members }
+    const projectedJobs = new Map([[job.id, Public.getProjectedJob(job)]]);
     for (const innerJob of sortedInnerJobs) {
-      answers.set(innerJob.id, Public.getAnswer(innerJob));
+      projectedJobs.set(innerJob.id, Public.getProjectedJob(innerJob));
     }
 
     // each inner job in its parent (the database may have removed the parent just before, when the job expires)
     for (const innerJob of sortedInnerJobs) {
-      const parent = answers.get(innerJob.parentID);
+      const parent = projectedJobs.get(innerJob.parentID);
       if (parent) {
         parent.innerJobs ??= [];
-        parent.innerJobs.push(answers.get(innerJob.id));
+        parent.innerJobs.push(projectedJobs.get(innerJob.id));
       }
     }
-    return answers.get(job.id);
+    return projectedJobs.get(job.id);
   },
 };
 

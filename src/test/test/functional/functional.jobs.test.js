@@ -167,7 +167,7 @@ describe('Jobs Functional', function () {
   }).timeout(10000);
 
   /**
-   * a job of 40 inner jobs updated at the same time: every part is added once, and the last ones that end at the same
+   * a job of 40 inner jobs updated at the same time: the job has every part, and the last ones that end at the same
    * time end the job
    */
   it('should follow inner jobs updated at the same time', async () => {
@@ -175,7 +175,7 @@ describe('Jobs Functional', function () {
     const rJob = await JobsRest.post({ jobType: 'resync', titleID: 'resync', innerJobs }, _ctx);
     const jobID = rJob.value.id;
 
-    // each one goes to 50, twice (the second time nothing is added)
+    // each one goes to 50, twice (the second time nothing changes)
     const updates = [...rJob.value.innerJobs, ...rJob.value.innerJobs].map((innerJob) =>
       JobsRest.put(innerJob.id, { percentage: 50 }, _ctx)
     );
@@ -188,6 +188,58 @@ describe('Jobs Functional', function () {
     results.forEach((r) => chai.expect(r.status).to.equal(200));
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['success', 100]);
   }).timeout(20000);
+
+  /**
+   * several callers of the same inner jobs at the same time, in any order: each inner job keeps its greatest percentage,
+   * and its parents are exactly the average of their inner jobs
+   */
+  it('should follow several callers of the same inner jobs', async () => {
+    const rJob = await JobsRest.post(resync, _ctx);
+    const jobID = rJob.value.id;
+    const [students, groups] = rJob.value.innerJobs;
+    const [names, members] = groups.innerJobs;
+
+    // 5 callers, each one with other percentages: at most 50 for students, 80 for names, 20 for members
+    const calls = [];
+    for (const part of [0.4, 1, 0.2, 0.8, 0.6]) {
+      calls.push(JobsRest.put(students.id, { percentage: 50 * part }, _ctx));
+      calls.push(JobsRest.put(names.id, { percentage: 80 * part }, _ctx));
+      calls.push(JobsRest.put(members.id, { percentage: 20 * part }, _ctx));
+    }
+    const results = await Promise.all(calls);
+    results.forEach((r) => chai.expect(r.status).to.equal(200));
+    chai.expect(await getProgress(jobID)).to.deep.equal({
+      resync: ['inprogress', 50], // 50 * 40% + 50 * 60%
+      students: ['inprogress', 50],
+      groups: ['inprogress', 50], // (80 + 20) / 2
+      names: ['inprogress', 80],
+      members: ['inprogress', 20],
+    });
+  }).timeout(20000);
+
+  /**
+   * the process stopped after an inner job was set and before its parents were: the next change repairs them, also the
+   * same progress sent again, or the one of another inner job
+   */
+  it('should repair the parents that missed a change', async () => {
+    const collection = await JobsDatabase.innerJobsCollection(_ctx);
+    for (const next of ['names', 'members']) {
+      const rJob = await JobsRest.post(resync, _ctx);
+      const jobID = rJob.value.id;
+      const [names, members] = rJob.value.innerJobs[1].innerJobs;
+
+      // names is at 60, its parents do not know it
+      await collection.updateOne({ id: names.id }, { $set: { state: 'inprogress', percentage: 60 } });
+      chai.expect((await getProgress(jobID)).resync, next).to.deep.equal(['notstarted', 0]);
+
+      // the next change
+      const innerJob = next === 'names' ? names : members;
+      await JobsRest.put(innerJob.id, { percentage: next === 'names' ? 60 : 0 }, _ctx);
+      const progress = await getProgress(jobID);
+      chai.expect(progress.groups, next).to.deep.equal(['inprogress', 30]);
+      chai.expect(progress.resync, next).to.deep.equal(['inprogress', 18]);
+    }
+  }).timeout(10000);
 
   /**
    * a job without activity for 5 minutes is cancelled, with everything in it that did not end; its caller then gets 410

@@ -38,6 +38,66 @@ describe('Jobs Utils', function () {
   }).timeout(10000);
 
   /**
+   * a parent is set from its inner jobs: the average of their percentages, each one with its parentQuota; in progress once
+   * one of them started; a success is exactly 100
+   */
+  it('should get the change of a parent from its inner jobs', async () => {
+    const cases = [
+      {
+        innerJobs: [
+          ['notstarted', 0, 40],
+          ['notstarted', 0, 60],
+        ],
+        change: { percentage: 0 },
+      },
+      {
+        innerJobs: [
+          ['started', 0, 40],
+          ['notstarted', 0, 60],
+        ],
+        change: { state: 'inprogress', percentage: 0 },
+      },
+      {
+        innerJobs: [
+          ['notstarted', 0, 40],
+          ['inprogress', 30, 60],
+        ],
+        change: { state: 'inprogress', percentage: 18 },
+      },
+      {
+        innerJobs: [
+          ['success', 100, 40],
+          ['notstarted', 0, 60],
+        ],
+        change: { state: 'inprogress', percentage: 40 },
+      },
+      {
+        innerJobs: [
+          ['success', 100, 40],
+          ['failed', 50, 60],
+        ],
+        change: { state: 'failed', percentage: 70 },
+      },
+      {
+        innerJobs: [
+          ['cancelled', 10, 40],
+          ['success', 100, 60],
+        ],
+        change: { state: 'cancelled', percentage: 64 },
+      },
+      // quotas that are not exactly 100 in all: still an average
+      { innerJobs: Array(3).fill(['success', 100, 33.33]), change: { state: 'success', percentage: 100 } },
+      { innerJobs: Array(4).fill(['inprogress', 50, 25.1]), change: { state: 'inprogress', percentage: 50 } },
+      // no inner jobs left
+      { innerJobs: [], change: { state: 'cancelled', percentage: 0 } },
+    ];
+    for (const { innerJobs, change } of cases) {
+      const objs = innerJobs.map(([state, percentage, parentQuota]) => ({ state, percentage, parentQuota }));
+      chai.expect(JobsUtils.getParentChange(objs), JSON.stringify(innerJobs)).to.deep.equal(change);
+    }
+  }).timeout(10000);
+
+  /**
    * a change after the end: only a cancelled job answers 410 (its caller stops); the same end, or a progress after a
    * success, changes nothing (200); anything else is a conflict (409)
    */
@@ -102,41 +162,39 @@ describe('Jobs Utils', function () {
   }).timeout(10000);
 
   /**
-   * the inner jobs of both levels as they are saved: each one with its part of its parent and of the job; without a parentQuota
-   * they share the parent equally
+   * the inner jobs of both levels as they are saved: each one with its part of its parent; without a
+   * parentQuota they share the parent equally
    */
   it('should get the inner jobs to post', async () => {
     const groups = { titleID: 'groups', parentQuota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] };
     const innerJobs = [{ titleID: 'students', parentQuota: 40 }, groups];
 
     // call
-    const res = JobsUtils.getInnerJobsToPost('job1', { id: 'job1', jobQuota: 100 }, innerJobs);
+    const res = JobsUtils.getInnerJobsToPost('job1', 'job1', innerJobs);
 
     // check
     const groupsID = res[1].id;
-    chai
-      .expect(res.map((o) => [o.titleID, o.parentID, o.position, o.parentQuota, o.jobQuota, o.hasInnerJobs]))
-      .to.deep.equal([
-        ['students', 'job1', 0, 40, 40, false],
-        ['groups', 'job1', 1, 60, 60, true],
-        ['names', groupsID, 0, 50, 30, false],
-        ['members', groupsID, 1, 50, 30, false],
-      ]);
+    chai.expect(res.map((o) => [o.titleID, o.parentID, o.position, o.parentQuota, o.hasInnerJobs])).to.deep.equal([
+      ['students', 'job1', 0, 40, false],
+      ['groups', 'job1', 1, 60, true],
+      ['names', groupsID, 0, 50, false],
+      ['members', groupsID, 1, 50, false],
+    ]);
     for (const innerJob of res) {
       chai.expect(innerJob).to.include({ jobID: 'job1', type: 'inner-job', state: 'notstarted', percentage: 0 });
       chai.expect(innerJob).to.not.have.property('innerJobs');
     }
 
     // case: the only one is all of its parent
-    const [only] = JobsUtils.getInnerJobsToPost('job1', { id: 'job1', jobQuota: 100 }, [{ titleID: 'students' }]);
+    const [only] = JobsUtils.getInnerJobsToPost('job1', 'job1', [{ titleID: 'students' }]);
     chai.expect(only.parentQuota).to.equal(100);
   }).timeout(10000);
 
   /**
-   * a job as it is answered: its inner jobs in it, in their order, without the fields of the service
+   * a projected job, as it is returned: its inner jobs in it, in their order, without the fields of the service
    */
-  it('should get the answer of a job with its inner jobs', async () => {
-    const inner = { jobID: 'job1', expiresAt: new Date(), jobQuota: 30, hasInnerJobs: false };
+  it('should get a projected job with its inner jobs', async () => {
+    const inner = { jobID: 'job1', expiresAt: new Date(), hasInnerJobs: false };
     const job = { _id: 'x', id: 'job1', percentage: 33.333333333333336, expiresAt: new Date() };
     const innerJobs = [
       { ...inner, id: 'members1', parentID: 'groups1', position: 1, parentQuota: 50, percentage: 0 },
@@ -147,7 +205,7 @@ describe('Jobs Utils', function () {
     ];
 
     // check
-    chai.expect(JobsUtils.getAnswerWithInnerJobs(job, innerJobs)).to.deep.equal({
+    chai.expect(JobsUtils.getProjectedJobWithInnerJobs(job, innerJobs)).to.deep.equal({
       id: 'job1',
       percentage: 33.33,
       innerJobs: [
@@ -165,7 +223,9 @@ describe('Jobs Utils', function () {
     });
 
     // case: only some fields were read; the object is not changed
-    chai.expect(JobsUtils.getAnswer({ id: 'job1', state: 'started' })).to.deep.equal({ id: 'job1', state: 'started' });
+    chai
+      .expect(JobsUtils.getProjectedJob({ id: 'job1', state: 'started' }))
+      .to.deep.equal({ id: 'job1', state: 'started' });
     chai.expect(job).to.have.property('expiresAt');
   }).timeout(10000);
 });

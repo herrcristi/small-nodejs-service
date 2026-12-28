@@ -1243,7 +1243,8 @@ await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups:
 
 - **Without activity for 5 minutes a job is cancelled**, with everything in it that did not end: its caller has stopped. It is done when the job, or the list of the jobs, is next read, not by a timer: each school has its own collection, and a timer would ask every one of them each minute.
 - **A caller ends a job early** with `JobsRest.put(jobID, { state: 'failed' }, _ctx)` (or `cancelled`), with the id of the job. Everything in it that did not end gets the same end. The job is `failed` if one of its inner jobs failed before.
-- **The cost of an update** is one write for the inner job and one for each of its parents (two or three in all), each by id; the other inner jobs are not read. When an inner job ends, one more read of an index tells if its parent ends too.
+- **A parent is set from its inner jobs**, never incremented: after each update its percentage (their average, each with its `parentQuota`) and its state are computed from all of them as they are at that moment. So several callers at the same time give the right percentage, and when the process stops in the middle of an update, the next one repairs the parents.
+- **The cost of an update** is one write for the inner job, then one read (its inner jobs, 100 at most, by an index) and one write for each of its parents: three database calls in all for one level, five for two.
 - **A job is removed 30 days after its creation**, by the database.
 
 **Cancelling a job.** A school admin cancels a job on the Jobs page (`PUT` or `PATCH /jobs/:id/state`, only `{ "state": "cancelled" }`). The job and everything in it that did not end are cancelled at once, and the event `jobs.cancel` names who did it. The work itself is done by another service, and nothing calls that service: **it finds out from its next update, which answers `410`, and it must stop there.** So every caller:

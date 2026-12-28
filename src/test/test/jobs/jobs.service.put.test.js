@@ -18,19 +18,20 @@ describe('Jobs Service put', function () {
   const ok = { status: 200, value: { id: 'dummy' } };
   const notEnded = { $in: ['notstarted', 'started', 'inprogress'] };
 
-  // names before the update: 20 percent
-  const names = {
-    id: 'names1',
-    jobID: 'job1',
-    parentID: 'groups1',
-    parentQuota: 50,
-    jobQuota: 30,
-    state: 'inprogress',
-  };
-  const getBefore = (changes) => ({ status: 200, value: { ...names, percentage: 20, ...changes } });
+  // names after its change
+  const names = { id: 'names1', jobID: 'job1', parentID: 'groups1', state: 'inprogress', percentage: 60 };
+  const getNames = (changes) => ({ status: 200, value: { ...names, ...changes } });
 
-  // the states of the inner jobs of a parent, as they are read
-  const getStates = (...states) => ({ status: 200, value: states.map((state) => ({ state })) });
+  // the inner jobs of a parent, as they are read: [state, percentage, parentQuota]
+  const getInnerJobs = (...innerJobs) => {
+    const value = innerJobs.map(([state, percentage, parentQuota]) => ({ state, percentage, parentQuota }));
+    return { status: 200, value };
+  };
+
+  // the parents as they are set: [collection, id, state, percentage]
+  const getParents = (stubPut) => {
+    return stubPut.args.slice(1).map(([c, id, info, , , o]) => [c.serviceName, id, info.state, o.max.percentage]);
+  };
 
   before(async function () {});
 
@@ -43,8 +44,8 @@ describe('Jobs Service put', function () {
   after(async function () {});
 
   /**
-   * names goes from 20 to 60: one conditional change, then its parents are incremented by their part (groups 20, the job 12); no
-   * other inner job is read; a patch is the same change
+   * names goes to 60: it is set, then each parent is set from its inner jobs, the nearest first (groups 30, the job 18);
+   * nothing is incremented; a patch is the same change
    */
   it('should put and patch the progress of an inner job', async () => {
     const calls = {
@@ -52,28 +53,37 @@ describe('Jobs Service put', function () {
       patch: () => JobsService.patch('names1', { set: { percentage: 60 } }, _ctx),
     };
     for (const [name, call] of Object.entries(calls)) {
-      // stub
+      // stub: the inner jobs of groups (names, members), then the ones of the job (students, groups)
       const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
-      stubPut.onFirstCall().resolves(getBefore());
+      stubPut.onFirstCall().resolves(getNames());
       const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
+      stubGetAll.onFirstCall().resolves(getInnerJobs(['inprogress', 60, 50], ['notstarted', 0, 50]));
+      stubGetAll.onSecondCall().resolves(getInnerJobs(['notstarted', 0, 40], ['inprogress', 30, 60]));
 
       // call
       const res = await call();
 
-      // check: the inner job, only when it did not end; its percentage never goes back; the object as it was before
+      // check: the inner job, only when it did not end; its percentage never goes back
       const [config, objID, objInfo, , , options] = stubPut.firstCall.args;
-      chai.expect([config.serviceName, config.returnDocument, objID]).to.deep.equal(['jobs-inner', 'before', 'names1']);
-      chai.expect(objInfo.state).to.equal('inprogress');
+      chai.expect([config.serviceName, objID, objInfo.state]).to.deep.equal(['jobs-inner', 'names1', 'inprogress']);
       chai.expect(objInfo).to.not.have.property('percentage');
       chai.expect(options).to.deep.equal({ filter: { hasInnerJobs: false, state: notEnded }, max: { percentage: 60 } });
 
-      // check: its parents, the nearest first
-      const parents = stubPut.args.slice(1).map(([c, id, info, , , o]) => [c.serviceName, id, info.state, o.inc]);
-      chai.expect(parents, name).to.deep.equal([
-        ['jobs-inner', 'groups1', 'inprogress', { percentage: 20 }],
-        ['jobs', 'job1', 'inprogress', { percentage: 12 }],
+      // check: the inner jobs of each parent are read on the primary, after the previous change
+      const projection = { _id: 0, state: 1, percentage: 1, parentQuota: 1 };
+      chai.expect(stubGetAll.args.map(([, filter]) => filter)).to.deep.equal([
+        { filter: { jobID: 'job1', parentID: 'groups1' }, projection },
+        { filter: { jobID: 'job1', parentID: 'job1' }, projection },
       ]);
-      chai.expect(stubGetAll.callCount).to.equal(0);
+      stubGetAll.args.forEach((args) => chai.expect(args[3]).to.deep.equal({ readPreference: 'primary' }));
+      sinon.assert.callOrder(stubPut, stubGetAll, stubPut, stubGetAll, stubPut);
+
+      // check: the parents, only the ones that did not end; their percentage never goes back
+      chai.expect(getParents(stubPut), name).to.deep.equal([
+        ['jobs-inner', 'groups1', 'inprogress', 30],
+        ['jobs', 'job1', 'inprogress', 18],
+      ]);
+      chai.expect(stubPut.lastCall.args[5]).to.deep.equal({ filter: { state: notEnded }, max: { percentage: 18 } });
       const value = { id: 'names1', jobID: 'job1', state: 'inprogress', percentage: 60 };
       chai.expect(res, name).to.deep.equal({ status: 200, value });
       sinon.restore();
@@ -81,19 +91,20 @@ describe('Jobs Service put', function () {
   }).timeout(10000);
 
   /**
-   * a smaller percentage changes nothing, but it is an activity: the parents are set with nothing more
+   * a smaller percentage changes nothing, but it is an activity: the parents are set again with what they have
    */
   it('should put count a smaller percentage as an activity', async () => {
-    // stub: names has 60 already
+    // stub: names has 60 already, it is an inner job of the job
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
-    stubPut.onFirstCall().resolves(getBefore({ percentage: 60 }));
+    stubPut.onFirstCall().resolves(getNames({ parentID: 'job1' }));
+    sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['inprogress', 60, 100]));
 
     // call
     const res = await JobsService.put('names1', { percentage: 50 }, _ctx);
 
     // check
     chai.expect(res.value.percentage).to.equal(60);
-    chai.expect(stubPut.args.slice(1).map((args) => args[5].inc.percentage)).to.deep.equal([0, 0]);
+    chai.expect(getParents(stubPut)).to.deep.equal([['jobs', 'job1', 'inprogress', 60]]);
   }).timeout(10000);
 
   /**
@@ -103,7 +114,8 @@ describe('Jobs Service put', function () {
   it('should put only the message', async () => {
     // stub
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
-    stubPut.onFirstCall().resolves(getBefore({ state: 'notstarted', percentage: 0 }));
+    stubPut.onFirstCall().resolves(getNames({ state: 'notstarted', percentage: 0 }));
+    sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['notstarted', 0, 100]));
 
     // call
     const objInfo = { messageID: 'waiting for {school}', params: { school: 'North' } };
@@ -124,10 +136,11 @@ describe('Jobs Service put', function () {
    */
   it('should put not go back to started', async () => {
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
+    sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['inprogress', 20, 100]));
 
     // case: in progress already (the first filter matches nothing)
     stubPut.onCall(0).resolves(conflict);
-    stubPut.onCall(1).resolves(getBefore());
+    stubPut.onCall(1).resolves(getNames({ percentage: 20 }));
     let res = await JobsService.put('names1', { state: 'started', messageID: 'again' }, _ctx);
     chai.expect(stubPut.firstCall.args[5].filter).to.deep.equal({ hasInnerJobs: false, state: 'notstarted' });
     chai.expect(stubPut.secondCall.args[2].messageID).to.equal('again');
@@ -136,40 +149,31 @@ describe('Jobs Service put', function () {
 
     // case: started for the first time
     stubPut.resetHistory();
-    stubPut.onCall(0).resolves(getBefore({ state: 'notstarted', percentage: 0 }));
+    stubPut.onCall(0).resolves(getNames({ state: 'started', percentage: 0 }));
     res = await JobsService.put('names1', { state: 'started' }, _ctx);
     chai.expect(res.value.state).to.equal('started');
   }).timeout(10000);
 
   /**
-   * names ends: groups ends when all its inner jobs ended, then the job; the states are read on the primary
+   * names ends: groups ends when all its inner jobs ended, then the job
    */
   it('should put end the parents after the last inner job', async () => {
-    // stub: names was at 20; in groups all succeeded, in the job one was cancelled
+    // stub: in groups all succeeded, in the job one was cancelled
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
-    stubPut.onFirstCall().resolves(getBefore());
+    stubPut.onFirstCall().resolves(getNames({ state: 'success', percentage: 100 }));
     const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
-    stubGetAll.onFirstCall().resolves(getStates('success', 'success'));
-    stubGetAll.onSecondCall().resolves(getStates('success', 'cancelled'));
+    stubGetAll.onFirstCall().resolves(getInnerJobs(['success', 100, 50], ['success', 100, 50]));
+    stubGetAll.onSecondCall().resolves(getInnerJobs(['cancelled', 10, 40], ['success', 100, 60]));
 
     // call: a success is 100 percent
     const res = await JobsService.put('names1', { state: 'success', percentage: 80 }, _ctx);
 
-    // check: only the states are read
-    const projection = { _id: 0, state: 1 };
-    chai.expect(stubGetAll.args.map(([, filter]) => filter)).to.deep.equal([
-      { filter: { jobID: 'job1', parentID: 'groups1' }, projection },
-      { filter: { jobID: 'job1', parentID: 'job1' }, projection },
-    ]);
-    chai.expect(stubGetAll.firstCall.args[3]).to.deep.equal({ readPreference: 'primary' });
-
-    // check: the ends, only of the parents that did not end
-    const ends = stubPut.args.slice(3).map(([c, id, info]) => [c.serviceName, id, info.state, info.percentage]);
-    chai.expect(ends).to.deep.equal([
+    // check
+    chai.expect(stubPut.firstCall.args[5].max).to.deep.equal({ percentage: 100 });
+    chai.expect(getParents(stubPut)).to.deep.equal([
       ['jobs-inner', 'groups1', 'success', 100],
-      ['jobs', 'job1', 'cancelled', undefined],
+      ['jobs', 'job1', 'cancelled', 64],
     ]);
-    chai.expect(stubPut.lastCall.args[5]).to.deep.equal({ filter: { state: notEnded } });
     chai.expect(res.value).to.deep.equal({ id: 'names1', jobID: 'job1', state: 'success', percentage: 100 });
   }).timeout(10000);
 
@@ -179,16 +183,20 @@ describe('Jobs Service put', function () {
   it('should put not end a parent with an inner job that goes on', async () => {
     // stub
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(ok);
-    stubPut.onFirstCall().resolves(getBefore());
-    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves(getStates('failed', 'inprogress'));
+    stubPut.onFirstCall().resolves(getNames({ state: 'failed', percentage: 20 }));
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll');
+    stubGetAll.onFirstCall().resolves(getInnerJobs(['failed', 20, 50], ['inprogress', 0, 50]));
+    stubGetAll.onSecondCall().resolves(getInnerJobs(['notstarted', 0, 40], ['inprogress', 10, 60]));
 
     // call
     const res = await JobsService.put('names1', { state: 'failed' }, _ctx);
 
-    // check: names and the activity of its parents
+    // check
     chai.expect(res.value).to.deep.equal({ id: 'names1', jobID: 'job1', state: 'failed', percentage: 20 });
-    chai.expect(stubPut.callCount).to.equal(3);
-    chai.expect(stubGetAll.callCount).to.equal(1);
+    chai.expect(getParents(stubPut)).to.deep.equal([
+      ['jobs-inner', 'groups1', 'inprogress', 10],
+      ['jobs', 'job1', 'inprogress', 6],
+    ]);
   }).timeout(10000);
 
   /**
@@ -201,7 +209,7 @@ describe('Jobs Service put', function () {
     sinon.stub(DbOpsUtils, 'put').resolves(conflict);
     const ended = { ...names, parentID: 'job1', state: 'success', percentage: 100, hasInnerJobs: false };
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: ended });
-    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves(getStates('success'));
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['success', 100, 100]));
 
     // case: the same end
     const res = await JobsService.put('names1', { state: 'success' }, _ctx);
@@ -241,7 +249,7 @@ describe('Jobs Service put', function () {
     sinon.stub(DbOpsUtils, 'put').resolves(conflict);
     const cancelled = { ...names, parentID: 'job1', state: 'cancelled', percentage: 20, hasInnerJobs: false };
     sinon.stub(DbOpsUtils, 'getOne').resolves({ status: 200, value: cancelled });
-    sinon.stub(DbOpsUtils, 'getAll').resolves(getStates('cancelled'));
+    sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['cancelled', 20, 100]));
 
     // case: any change
     const changes = [{ percentage: 20 }, { state: 'started' }, { state: 'success' }, { state: 'failed' }];
@@ -285,9 +293,9 @@ describe('Jobs Service put', function () {
 
     // case: it failed, with a message
     stubGetAll.onFirstCall().resolves({ status: 200, value: [] });
-    stubGetAll.onSecondCall().resolves(getStates('success', 'failed'));
+    stubGetAll.onSecondCall().resolves(getInnerJobs(['success', 100, 40], ['failed', 0.01, 60]));
     res = await JobsService.put('job1', { state: 'failed', messageID: 'no connection' }, _ctx);
-    chai.expect(res.value).to.deep.equal({ ...value, state: 'failed' });
+    chai.expect(res.value).to.deep.equal({ ...value, state: 'failed', percentage: 40.01 });
     chai.expect(stubPutAll.firstCall.args[2].state).to.equal('failed');
 
     // case: it has ended: the same end again, another change
@@ -332,7 +340,8 @@ describe('Jobs Service put', function () {
   it('should put not change a job that ended meanwhile', async () => {
     // stub: names is set, its parent (the job) matches nothing
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves(conflict);
-    stubPut.onFirstCall().resolves(getBefore({ parentID: 'job1' }));
+    stubPut.onFirstCall().resolves(getNames({ parentID: 'job1' }));
+    sinon.stub(DbOpsUtils, 'getAll').resolves(getInnerJobs(['inprogress', 60, 100]));
 
     // call
     const res = await JobsService.put('names1', { percentage: 50 }, _ctx);
@@ -366,18 +375,17 @@ describe('Jobs Service put', function () {
     // case: the inner job can not be set
     chai.expect(await JobsService.put('names1', { percentage: 5 }, _ctx)).to.deep.equal(fail);
 
-    // case: a parent can not be set
-    stubPut.onSecondCall().resolves(getBefore());
-    chai.expect(await JobsService.put('names1', { percentage: 5 }, _ctx)).to.deep.equal(fail);
-
-    // case: the states can not be read, a parent can not be ended
-    for (const states of [fail, getStates('success')]) {
-      stubPut.reset();
-      stubPut.resolves(ok);
-      stubPut.onFirstCall().resolves(getBefore());
-      stubPut.onCall(3).resolves(fail); // the end of groups
-      stubGetAll.resolves(states);
-      chai.expect(await JobsService.put('names1', { state: 'success' }, _ctx)).to.deep.equal(fail);
+    // case: the inner jobs of a parent can not be read, a parent can not be set
+    const innerJobs = getInnerJobs(['inprogress', 60, 100]);
+    for (const { read, set } of [
+      { read: fail, set: ok },
+      { read: innerJobs, set: fail },
+    ]) {
+      stubPut.resolves(set);
+      stubPut.onFirstCall().resolves(getNames());
+      stubPut.resetHistory();
+      stubGetAll.resolves(read);
+      chai.expect(await JobsService.put('names1', { percentage: 5 }, _ctx)).to.deep.equal(fail);
     }
 
     // case: neither an inner job nor a job; the job can not be set
