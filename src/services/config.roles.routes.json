@@ -40,6 +40,11 @@
       "events": {
         "GET": ["/api/v1/events/global", "/api/v1/events/global/:id"]
       },
+      "jobs": {
+        "GET": ["/api/v1/jobs", "/api/v1/jobs/:id"],
+        "PUT": ["/api/v1/jobs/:id/state"],
+        "PATCH": ["/api/v1/jobs/:id/state"]
+      },
       "schools": {
         "GET": ["/api/v1/schools", "/api/v1/schools/:id"],
         "DELETE": ["/api/v1/schools/:id"],

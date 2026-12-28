@@ -19,6 +19,7 @@ const RolesPermissions = require('../roles.permissions.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const WebServerConstants = require('../../web-server/web-server.constants.js');
 const UsersAuthSessionsService = require('./users-auth.sessions.service.js'); // the sessions and the emailed links
+const UsersAuthEmailsService = require('./users-auth.emails.service.js'); // the emails, with their jobs
 const UsersAuthServiceLocal = require('./users-local-auth.service.js'); // use local auth service
 const UsersAuthServiceFirebase = require('./users-firebase-auth.service.js'); // use firebase auth service
 
@@ -506,6 +507,21 @@ const Private = {
       return false;
     }
     return true;
+  },
+
+  /**
+   * the reset of a password asked by the public form, after its answer: nobody waits for it, so it never throws
+   * an address without an account is not a failure
+   */
+  resetPasswordInBackground: async (objInfo, _ctx) => {
+    try {
+      const r = await Public.resetPassword(objInfo, _ctx);
+      if (r.error && r.status !== 404) {
+        console.log(`\n${UsersAuthConstants.ServiceName}: the reset failed (status ${r.status})`);
+      }
+    } catch (e) {
+      console.log(`\n${UsersAuthConstants.ServiceName}: the reset failed: ${e.stack}`);
+    }
   },
 
   /**
@@ -1475,12 +1491,12 @@ const Public = {
       return { status: 200, value: { username, type: UsersAuthConstants.Type } };
     }
 
-    // send email (not waited for: a failed delivery is only logged)
+    // send email (not waited for: its job shows if it was sent, a failed delivery is also logged)
     const Providers = {
       firebase: UsersAuthServiceFirebase.sendEmail,
       local: UsersAuthServiceLocal.sendEmail,
     };
-    Providers[Private.UsersAuthProviderType](config, username, args, _ctx);
+    UsersAuthEmailsService.send(Providers[Private.UsersAuthProviderType], config, username, args, _ctx);
 
     // raise event for reset password
     const newObj = { id: username, name: username, type: UsersAuthConstants.Type };
@@ -1530,9 +1546,8 @@ const Public = {
       // encrypt token again
       const token = JwtUtils.encrypt(r.value, Private.Issuer, _ctx).value;
 
-      // send email with token, not waited for (the time of the answer must not tell if the account exists; a failed
-      // delivery is only logged)
-      UsersAuthServiceLocal.sendEmail(config, username, { ...args, token }, _ctx);
+      // send email with token, not waited for (a failed delivery is logged, and its job shows it)
+      UsersAuthEmailsService.send(UsersAuthServiceLocal.sendEmail, config, username, { ...args, token }, _ctx);
     }
 
     // raise event for reset password
@@ -1541,6 +1556,26 @@ const Public = {
 
     // success
     return { status: 200, value: { username, type: UsersAuthConstants.Type } };
+  },
+
+  /**
+   * reset password for a request (the public form): the answer is given before any work, so neither its content nor its
+   * time tells if the account exists; the work goes on after it, and a failure is only logged (without the address)
+   * objInfo: { username, language? }
+   * returns { status: 200, value: { username, type } } or { status, error } (400: the request is not valid)
+   */
+  resetPasswordForReq: async (objInfo, _ctx) => {
+    // validate
+    const v = Validators.ResetPassword.validate(objInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
+    }
+    objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
+
+    // the work, not waited for
+    Private.resetPasswordInBackground(objInfo, _ctx);
+
+    return { status: 200, value: { username: objInfo.username, type: UsersAuthConstants.Type } };
   },
 
   /**

@@ -34,6 +34,10 @@ const Public = {
   // the states of a job that did not end
   NotEndedStates: [State.NotStarted, State.Started, State.InProgress],
 
+  // the user of a job that no logged-in user created (its id and its username are this name): the start of the service, a
+  // regular task
+  SystemUser: 'system',
+
   // the most inner jobs of a job, and of an inner job
   MaxInnerJobs: 100,
 

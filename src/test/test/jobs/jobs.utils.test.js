@@ -20,6 +20,25 @@ describe('Jobs Utils', function () {
   after(async function () {});
 
   /**
+   * the user who creates a job: the logged-in user, anonymous for a public form, or the system for the other calls made
+   * without a login
+   */
+  it('should get the user who creates a job', async () => {
+    const system = { id: 'system', username: 'system' };
+    const cases = [
+      { userID: 'user1', username: 'jane.smith@testdomain.test', user: ['user1', 'jane.smith@testdomain.test'] },
+      { userID: 'anonymous', username: 'anonymous', user: ['anonymous', 'anonymous'] }, // a public form
+      { userID: 'setup', username: 'setup', user: ['system', 'system'] }, // the start
+      { userID: 'cleanup pending', username: 'cleanup pending', user: ['system', 'system'] }, // a regular task
+    ];
+    for (const { userID, username, user } of cases) {
+      const [id, name] = user;
+      chai.expect(JobsUtils.getUser({ ..._ctx, userID, username })).to.deep.equal({ id, username: name });
+    }
+    chai.expect(JobsUtils.getUser(_ctx)).to.deep.equal(system);
+  }).timeout(10000);
+
+  /**
    * a parent ends when all its inner jobs ended; failed is stronger than cancelled, which is stronger than success
    */
   it('should get the state of a parent from its inner jobs', async () => {

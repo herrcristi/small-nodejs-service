@@ -1,7 +1,7 @@
 <template>
-  <v-card v-if="read || write">
+  <v-card v-if="read || write" class="jobs">
     <!-- 
-          the jobs of the school: the progress of the long works done by the services
+          the jobs of the school (for a portal admin: of the Portal School): the progress of the works done by the services
     -->
     <ApiTableServer
       ref="tableServer"
@@ -33,21 +33,24 @@
       </template>
 
       <!-- 
-        cancel, for a job that did not end
+        cancel, for a job that did not end (always in a div: a slot without any element shows the default actions of the
+        table, the edit icon)
       -->
       <template #item.actions="{ item }">
-        <ActionIcon
-          v-if="write && !ComponentsUtils.isJobEnded(item.state)"
-          icon="mdi-cancel"
-          :title="t('job.cancel')"
-          :disabled="cancelCalls.isInProgress(item.id)"
-          :loading="cancelCalls.isLoading(item.id)"
-          @click="openCancel(item)"
-        />
+        <div>
+          <ActionIcon
+            v-if="write && !ComponentsUtils.isJobEnded(item.state)"
+            icon="mdi-cancel"
+            :title="t('job.cancel')"
+            :disabled="cancelCalls.isInProgress(item.id)"
+            :loading="cancelCalls.isLoading(item.id)"
+            @click="openCancel(item)"
+          />
+        </div>
       </template>
 
       <!-- 
-        more info: its last update and its inner jobs
+        more info: who created it, its last update and its inner jobs
       -->
       <template v-slot:expanded-row="{ item, columns }">
         <tr>
@@ -107,7 +110,7 @@ const write = app?.rolesPermissions?.jobs?.write || 0;
  * fields
  */
 const apiFields = {
-  fields: ['title', 'jobType', 'state', 'percentage', 'createdTimestamp'], // the title with the message under it
+  fields: ['jobType', 'title', 'state', 'percentage', 'createdTimestamp'], // the title with the message under it
   projectionFields: ['jobType', 'state', 'percentage', 'createdTimestamp', 'modifiedCount'],
   sortFields: ['jobType', 'state', 'percentage', 'createdTimestamp'], // not sorted: the newest first
   filterFields: ['_lang.title', 'jobType', '_lang.state', '_lang.message', 'createdTimestamp'],
@@ -178,5 +181,14 @@ function mounted() {}
 </script>
 
 <style scoped>
-/* component styles */
+/* the columns of the list closer to each other, so the title has at least half of the table also in a small window (the
+   tables inside an expanded row are not changed) */
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > thead > tr > th),
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > tbody > tr > td:not([colspan])) {
+  padding-inline: 4px;
+}
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > thead > tr > th:first-child),
+.jobs > :deep(.v-data-table > .v-table__wrapper > table > tbody > tr > td:first-child:not([colspan])) {
+  padding-inline-start: 16px;
+}
 </style>

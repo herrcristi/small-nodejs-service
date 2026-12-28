@@ -193,7 +193,9 @@
     <!-- jobType -->
     <template v-slot:item.jobType="{ item }">
       <slot name="item.jobType" :item="item">
-        <div class="">{{ ComponentUtils.getJobTypeText(item.jobType, t, te) }}</div>
+        <div class="">
+          <v-chip color="indigo" :text="ComponentUtils.getJobTypeText(item.jobType, t, te)" size="small" label></v-chip>
+        </div>
       </slot>
     </template>
 
@@ -230,7 +232,7 @@
     <!-- createdTimestamp -->
     <template v-slot:item.createdTimestamp="{ item }">
       <slot name="item.createdTimestamp" :item="item">
-        <div class="">{{ item.createdTimestamp }}</div>
+        <Timestamp :timestamp="item.createdTimestamp" />
       </slot>
     </template>
 
@@ -370,6 +372,7 @@ import ActionIcon from './base.action.icon.vue';
 import ShowDelete from './base.show.delete.vue';
 import JobProgress from './base.job.progress.vue';
 import JobTitle from './base.job.title.vue';
+import Timestamp from './base.timestamp.vue';
 import ComponentUtils from './components.utils.js';
 import { useI18n } from 'vue-i18n';
 const { t, te, locale } = useI18n();

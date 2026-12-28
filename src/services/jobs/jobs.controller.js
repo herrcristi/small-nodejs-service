@@ -171,7 +171,7 @@ const Public = {
   },
 
   /**
-   * put state (admins of the school): cancel a job
+   * put state (the admins of the school; the portal admins in the Portal School): cancel a job
    */
   putState: async (req, res, next) => {
     let _ctx = req._ctx;
@@ -202,7 +202,7 @@ const Public = {
   },
 
   /**
-   * patch state (admins of the school): cancel a job
+   * patch state (the admins of the school; the portal admins in the Portal School): cancel a job
    */
   patchState: async (req, res, next) => {
     let _ctx = req._ctx;

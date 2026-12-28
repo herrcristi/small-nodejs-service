@@ -32,7 +32,8 @@ describe('Jobs Service post', function () {
     const groups = { titleID: 'groups', parentQuota: 60, innerJobs: [{ titleID: 'names' }, { titleID: 'members' }] };
     const students = { titleID: 'students', parentQuota: 40, messageID: 'of {school}', params: { school: 'North' } };
     const job = { jobType: 'resync', titleID: 'Fix {school}', params: { school: 'North' } };
-    const res = await JobsService.post({ ...job, innerJobs: [students, groups] }, _ctx);
+    const userCtx = { ..._ctx, userID: 'user1', username: 'jane.smith@testdomain.test' };
+    const res = await JobsService.post({ ...job, innerJobs: [students, groups] }, userCtx);
 
     // check: the inner jobs are posted first, in their collection; the database removes all of them later
     chai.expect(stubPostAll.calledBefore(stubPost)).to.equal(true);
@@ -44,6 +45,12 @@ describe('Jobs Service post', function () {
       chai.expect(obj.expiresAt).to.be.a('date');
       chai.expect(obj.jobID || obj.id).to.equal(postedJob.id);
     }
+
+    // check: the job has the user who created it (not its inner jobs)
+    const user = { id: 'user1', username: 'jane.smith@testdomain.test' };
+    chai.expect(postedJob.user).to.deep.equal(user);
+    chai.expect(res.value.user).to.deep.equal(user);
+    chai.expect(posted.filter((obj) => obj.user)).to.deep.equal([]);
 
     // check: the translated texts, with their params
     chai.expect(postedJob).to.include({ type: 'job', jobType: 'resync', titleID: 'Fix {school}' });

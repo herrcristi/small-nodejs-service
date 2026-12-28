@@ -19,8 +19,10 @@ const AdminsConstants = require('../../../services/admins/admins.constants.js');
 const ClassesConstants = require('../../../services/classes/classes.constants.js');
 const EventsConstants = require('../../../services/events/events.constants.js');
 const JobsConstants = require('../../../services/jobs/jobs.constants.js');
+const JobsRest = require('../../../services/rest/jobs.rest.js');
 
 const EventsDatabase = require('../../../services/events/events.database.js');
+const JobsDatabase = require('../../../services/jobs/jobs.database.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
 const UsersAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
@@ -52,7 +54,7 @@ describe('Users Auth Functional', function () {
   const otherStudentEmail = 'john.brown@testdomain.test';
   const professorEmail = 'david.miller@testdomain.test';
 
-  // the emails sent: { to, subject, body }
+  // the emails sent: { to, subject, body, token } token: of its setup / reset link (null: it has none)
   let mails = [];
 
   /**
@@ -76,17 +78,53 @@ describe('Users Auth Functional', function () {
   };
 
   /**
-   * the token of the last setup / reset link sent to an email (/setup-account#token=... or /reset-password#token=...)
+   * wait until something that is done in the background is seen, at most 5 seconds (the checks after it tell what is
+   * missing)
+   */
+  const waitFor = async (isDone) => {
+    for (let i = 0; i < 250; i++) {
+      if (await isDone()) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  /**
+   * the job of an email of a school, once it ended, with its inner jobs
+   */
+  const getEmailJob = async (schoolID, email) => {
+    const schoolCtx = { ..._ctx, tenantID: schoolID };
+    let job;
+    await waitFor(async () => {
+      const r = await JobsRest.getAll('', schoolCtx);
+      job = r.value.find((item) => item.params.email === email);
+      return job && !JobsConstants.NotEndedStates.includes(job.state);
+    });
+    chai.expect(job, `the job of the email to ${email}`).to.exist;
+    return (await JobsRest.getOne(job.id, null, schoolCtx)).value;
+  };
+
+  /**
+   * the token of the setup / reset link of an email (/setup-account#token=... or /reset-password#token=...), or null
+   */
+  const getLinkToken = (body) => {
+    // the link is in the html of the email: its & is written &amp;
+    const match = /\/(?:setup-account|reset-password)#token=([^"'<\s&]+)/.exec(body);
+    return match ? decodeURIComponent(match[1]) : null;
+  };
+
+  /**
+   * the token of the link sent to an email, each link once: the emails are sent without waiting for them (after their job
+   * is started), so a link that was used by the test before is not the one that it waits for
    */
   const linkToken = async (email) => {
-    // the emails are sent without waiting for them
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const mail = mails.filter((item) => item.to === email).pop();
-    chai.expect(mail, `an email to ${email}`).to.exist;
-    // the link is in the html of the email: its & is written &amp;
-    const match = /\/(?:setup-account|reset-password)#token=([^"'<\s&]+)/.exec(mail.body);
-    chai.expect(match, `a link in the email to ${email}`).to.exist;
-    return decodeURIComponent(match[1]);
+    const getMail = () => mails.findLast((item) => item.to === email && item.token && !item.used);
+    await waitFor(getMail);
+    const mail = getMail();
+    chai.expect(mail, `an email with a link to ${email}`).to.exist;
+    mail.used = true;
+    return mail.token;
   };
 
   // the versions of the agreements, as a person accepts them (all the checkboxes)
@@ -180,6 +218,7 @@ describe('Users Auth Functional', function () {
       const schoolCtx = { ..._ctx, tenantID: school.id };
       for (const database of [
         EventsDatabase,
+        JobsDatabase,
         AdminsDatabase,
         StudentsDatabase,
         ProfessorsDatabase,
@@ -190,6 +229,7 @@ describe('Users Auth Functional', function () {
       ]) {
         await (await database.collection(schoolCtx)).deleteMany();
       }
+      await (await JobsDatabase.innerJobsCollection(schoolCtx)).deleteMany();
     }
     for (const database of [SchoolsDatabase, UsersDatabase, UsersAuthDatabase, UsersAuthSessionsDatabase]) {
       await (await database.collection(_ctx)).deleteMany();
@@ -204,7 +244,7 @@ describe('Users Auth Functional', function () {
     await cleanup();
     mails = [];
     sinon.stub(EmailsUtils, 'sendEmail').callsFake(async (to, subject, body) => {
-      mails.push({ to, subject, body });
+      mails.push({ to, subject, body, token: getLinkToken(body) });
       return { status: 200, value: { messageID: `message-${mails.length}` } };
     });
   });
@@ -326,6 +366,17 @@ describe('Users Auth Functional', function () {
       chai.expect(statuses, role).to.deep.equal(expected[role]);
     }
 
+    // check: the portal admin reads and cancels the jobs of the portal school (404: allowed, no such job)
+    const inPortal = { cookie: portalCookie, tenant: portalID() };
+    chai.expect((await api('get', JobsConstants.ApiPath, inPortal)).status).to.equal(200);
+    for (const [method, body] of [
+      ['put', { state: 'cancelled' }],
+      ['patch', { set: { state: 'cancelled' } }],
+    ]) {
+      const rCancel = await api(method, `${JobsConstants.ApiPath}/unknown/state`, { ...inPortal, body });
+      chai.expect(rCancel.status, method).to.equal(404);
+    }
+
     // check: the schools (a route of the portal) only for the portal admin, in the portal school
     const rPortal = await api('get', SchoolsConstants.ApiPath, { cookie: portalCookie, tenant: portalID() });
     chai.expect(rPortal.status).to.equal(200);
@@ -390,6 +441,109 @@ describe('Users Auth Functional', function () {
     chai.expect(student.user.status).to.equal('active');
     const rClasses = await api('get', ClassesConstants.ApiPath, { cookie, tenant: schoolID });
     chai.expect(rClasses.status).to.equal(200);
+  }).timeout(30000);
+
+  /**
+   * the emails of a school have a job, that its admins read: who asked the email, and how it ended; the email of a
+   * cancelled job is not sent; the jobs of what a portal admin asked and of the reset of a password are in the Portal
+   * School, only the portal admins read them
+   */
+  it('should follow the emails with jobs', async () => {
+    // the start invites the portal admin (the system), the portal admin signs up a school, its admin invites a student
+    const portalCookie = await startPortal();
+    const { schoolID, adminCookie } = await startSchool(portalCookie);
+    const invite = async (email) => {
+      const body = { email, school: { role: 'student' } };
+      const r = await api('post', `${AuthPath}/invite`, { cookie: adminCookie, tenant: schoolID, body });
+      chai.expect(r.status, `invite ${email}`).to.equal(200);
+    };
+    await invite(studentEmail);
+
+    // check: the job of each email, its user and its end
+    const portalJob = await getEmailJob(portalID(), portalAdminEmail);
+    chai.expect(portalJob.user).to.deep.equal({ id: 'system', username: 'system' });
+    // the first admin of the school, asked by the portal admin: a job of the portal school
+    chai.expect((await getEmailJob(portalID(), schoolAdminEmail)).user.username).to.equal(portalAdminEmail);
+    const job = await getEmailJob(schoolID, studentEmail);
+    chai.expect(job).to.include({ jobType: 'email', state: 'success', percentage: 100 });
+    chai.expect(job.user.username).to.equal(schoolAdminEmail);
+    chai.expect(job._lang_en.title).to.equal(`Account setup email to '${studentEmail}'`);
+    chai.expect(job.innerJobs.map((item) => item._lang_en.message)).to.deep.equal(['Accepted by the mail server']);
+
+    // check: the token of the link is not in the job
+    const token = await linkToken(studentEmail);
+    chai.expect(JSON.stringify(job)).to.not.include(token);
+
+    // case: the mail server refuses the email; the invite succeeds, the list of the admin shows it
+    EmailsUtils.sendEmail.callsFake(async () => ({ status: 500, error: { message: 'Failed to send email' } }));
+    await invite(otherStudentEmail);
+    const failedJob = await getEmailJob(schoolID, otherStudentEmail);
+    chai.expect(failedJob.innerJobs[0].state).to.equal('failed');
+    const query = `${JobsConstants.ApiPath}?limit=1&projection=id,state,_lang_en`;
+    const rJobs = await api('get', query, { cookie: adminCookie, tenant: schoolID });
+    chai.expect(rJobs.body.data[0]).to.include({ id: failedJob.id, state: 'failed' });
+    chai.expect(rJobs.body.data[0]._lang_en.message).to.equal('The email could not be sent');
+
+    // case: the mail server refuses the emails asked by the portal admin (the first admin of a new school, which has
+    // nobody else to see it, and another admin of a school): the list of the portal admin shows them
+    const inPortal = { cookie: portalCookie, tenant: portalID() };
+    const firstAdminEmail = 'first.admin@testdomain.test';
+    const newSchool = { email: firstAdminEmail, school: { name: 'South High School' } };
+    chai.expect((await api('post', `${AuthPath}/signup`, { ...inPortal, body: newSchool })).status).to.equal(201);
+    await getEmailJob(portalID(), firstAdminEmail);
+    const otherAdminEmail = 'other.admin@testdomain.test';
+    const newAdmin = { email: otherAdminEmail, school: { id: schoolID, role: 'admin' } };
+    chai.expect((await api('post', `${AuthPath}/invite`, { ...inPortal, body: newAdmin })).status).to.equal(200);
+    await getEmailJob(portalID(), otherAdminEmail);
+    const failedQuery = `${JobsConstants.ApiPath}?state=failed&projection=id,params,user`;
+    const rFailed = await api('get', failedQuery, inPortal);
+    const failedEmails = rFailed.body.data.map((item) => item.params.email);
+    chai.expect(failedEmails).to.have.members([firstAdminEmail, otherAdminEmail]);
+    const failedUsers = rFailed.body.data.map((item) => item.user.username);
+    chai.expect(failedUsers).to.deep.equal([portalAdminEmail, portalAdminEmail]);
+
+    // case: the job is cancelled before the email is sent: no email
+    EmailsUtils.sendEmail.resetHistory();
+    const post = JobsRest.post;
+    sinon.stub(JobsRest, 'post').callsFake(async (objInfo, jobCtx) => {
+      const r = await post(objInfo, jobCtx);
+      await JobsRest.put(r.value.id, { state: 'cancelled' }, jobCtx);
+      return r;
+    });
+    await invite(professorEmail);
+    chai.expect((await getEmailJob(schoolID, professorEmail)).state).to.equal('cancelled');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    chai.expect(EmailsUtils.sendEmail.callCount).to.equal(0);
+
+    // case: the reset of a password, a public form (its school header is not used): a job of the portal school
+    JobsRest.post.restore();
+    const body = { username: studentEmail };
+    const rReset = await api('post', `${AuthPath}/reset-password`, { tenant: schoolID, body });
+    chai.expect(rReset.status).to.equal(200);
+    const resetJob = await getEmailJob(portalID(), studentEmail);
+    chai.expect(resetJob.user).to.deep.equal({ id: 'anonymous', username: 'anonymous' });
+    chai.expect(EmailsUtils.sendEmail.callCount).to.equal(1);
+
+    // check: the portal admin reads the jobs of the portal school, the newest first, and nothing of the school
+    const portalQuery = `${JobsConstants.ApiPath}?projection=id,_lang_en`;
+    const rPortalJobs = await api('get', portalQuery, { cookie: portalCookie, tenant: portalID() });
+    chai
+      .expect(rPortalJobs.body.data.map((item) => item._lang_en.title))
+      .to.deep.equal([
+        `Password reset email to '${studentEmail}'`,
+        `Account setup email to '${otherAdminEmail}'`,
+        `Account setup email to '${firstAdminEmail}'`,
+        `Account setup email to '${schoolAdminEmail}'`,
+        `Account setup email to '${portalAdminEmail}'`,
+      ]);
+    const inSchool = { cookie: portalCookie, tenant: schoolID };
+    chai.expect((await api('get', JobsConstants.ApiPath, inSchool)).status).to.equal(403);
+
+    // check: the admin of the school does not see who forgot a password
+    const jobPath = `${JobsConstants.ApiPath}/${resetJob.id}`;
+    chai.expect((await api('get', jobPath, { cookie: adminCookie, tenant: schoolID })).status).to.equal(404);
+    chai.expect((await api('get', jobPath, { cookie: adminCookie, tenant: portalID() })).status).to.equal(403);
+    chai.expect((await api('get', jobPath, { cookie: portalCookie, tenant: portalID() })).status).to.equal(200);
   }).timeout(30000);
 
   /**
@@ -792,12 +946,14 @@ describe('Users Auth Functional', function () {
     chai.expect((await api('get', SchoolsConstants.ApiPath, { cookie, tenant: portalID() })).status).to.equal(403);
 
     // call: the next start (no active portal admin)
+    mails = [];
     process.env.SMALL_API_PORTAL_ADMIN_EMAIL = portalAdminEmail;
     const invited = await UsersAuthSetupService.init();
 
     // check: invited again (an active user: the invitation), a portal admin again
     chai.expect(invited).to.equal(true);
-    chai.expect(mails.pop().to).to.equal(portalAdminEmail);
+    await waitFor(() => mails.length > 0);
+    chai.expect(mails.map((mail) => mail.to)).to.deep.equal([portalAdminEmail]);
     const { cookie: cookieAgain } = await login(portalAdminEmail);
     chai
       .expect((await api('get', SchoolsConstants.ApiPath, { cookie: cookieAgain, tenant: portalID() })).status)

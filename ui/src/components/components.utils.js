@@ -275,13 +275,23 @@ const Utils = {
       }
     }
     // small width
-    const smallWidthFields = new Set(['credits', 'required', 'severity', 'state']);
+    const smallWidthFields = new Set(['credits', 'required', 'severity', 'type', 'state', 'progress']);
     for (const hitem of h) {
       if (
         smallWidthFields.has(Utils.fieldsTitlesMap[hitem.key]) ||
         smallWidthFields.has(Utils.fieldsTitlesMap[hitem.value])
       ) {
         hitem.width = 100;
+      }
+    }
+    // a time is on two rows (base.timestamp.vue); the title of a job, with its message, has more than half of the table
+    for (const hitem of h) {
+      const field = hitem.key || hitem.value;
+      if (field === 'createdTimestamp') {
+        hitem.width = 100;
+      }
+      if (field === 'title') {
+        hitem.width = '60%';
       }
     }
 
@@ -419,6 +429,25 @@ const Utils = {
   getJobTypeText: (jobType, t, te) => {
     const key = `job.type.${jobType}`;
     return te(key) ? t(key) : jobType;
+  },
+
+  /**
+   * text for the user who created a job: its username, or a translation job.user.<id> when nobody was logged in: the
+   * system (the start, a regular task), anonymous (a public form)
+   * user: { id, username } (none: not loaded yet, or a job created before the jobs had a user)
+   */
+  getJobUserText: (user, t, te) => {
+    const key = `job.user.${user?.id}`;
+    return te(key) ? t(key) : user?.username;
+  },
+
+  /**
+   * a time on two rows, the date and the time, without the milliseconds
+   * example: '2026-12-28T16:16:43.087Z' -> { date: '2026-12-28', time: '16:16:43Z' }
+   */
+  getTimestampRows: (timestamp) => {
+    const [date, time = ''] = (timestamp || '').split('T');
+    return { date, time: time.replace(/\.\d+/, '') };
   },
 
   /**
