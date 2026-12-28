@@ -1264,7 +1264,7 @@ for (const [index, ids] of chunks.entries()) {
 await JobsRest.put(students.id, { state: 'success' }, _ctx);
 ```
 
-**The Jobs page** (school admins) lists the jobs with their type, state, progress and message; the expanded row shows the inner jobs. The list does not refresh by itself: the refresh button next to its title reads it again, with the inner jobs of an expanded job when that job changed.
+**The Jobs page** (school admins) lists the jobs, the newest first: the title with the message under it, the type, the state, the progress and the time it was created. The list can be sorted by all of them except the title, and searched by all of them except the progress. The more info of a job (its expanded row) shows its last update and its inner jobs. The list does not refresh by itself: the refresh button next to its title reads it again, with the inner jobs of an expanded job when that job changed.
 
 ```js
 await Api.getJobs('limit=20&skip=0'); // the jobs, without their inner jobs

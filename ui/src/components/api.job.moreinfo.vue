@@ -1,7 +1,7 @@
 <template>
   <!--
-        more info of a job: its inner jobs, each one followed by its own inner jobs (the same compact list as the more info
-        of the other pages)
+        more info of a job: its last update, then its inner jobs, each one followed by its own inner jobs (the same
+        compact list as the more info of the other pages)
   -->
   <v-card v-if="read">
     <!-- 
@@ -22,6 +22,10 @@
     <v-card-text>
       <v-row class="d-flex justify-end">
         <v-col cols="12" md="10">
+          <v-sheet class="mb-4" rounded="lg" border>
+            <key-value :items="jobInfo" :loading="loading && !job"></key-value>
+          </v-sheet>
+
           <ApiTableData
             title="job.parts"
             :items="innerJobs"
@@ -36,9 +40,7 @@
               title: an inner job of another inner job is shown under it, to the right
             -->
             <template #item.title="{ item }">
-              <div :class="{ 'ml-6': item.level > 1 }">
-                {{ ComponentsUtils.getServerText(item, 'title', locale) }}
-              </div>
+              <JobTitle :item="item" :class="{ 'ml-6': item.level > 1 }" />
             </template>
           </ApiTableData>
         </v-col>
@@ -48,14 +50,13 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import ApiDetails from './api.base.details.vue';
 import ApiTableData from './api.base.table.data.vue';
-import ComponentsUtils from './components.utils.js';
+import JobTitle from './base.job.title.vue';
+import KeyValue from './base.keyvalue.vue';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';
-import { useI18n } from 'vue-i18n';
-const { locale } = useI18n();
 
 /**
  * props
@@ -73,10 +74,16 @@ const app = useAppStore();
 const read = app?.rolesPermissions?.jobs?.read || 0;
 
 /**
+ * the job: what is not in the list
+ */
+const job = ref(null);
+const jobInfo = computed(() => [{ key: 'job.updated', value: job.value?.lastModifiedTimestamp, translate: true }]);
+
+/**
  * the inner jobs, in their order (not sortable by the other fields: an inner job stays under its parent)
  */
 const innerJobsFields = {
-  fields: ['title', 'state', 'percentage', 'message'],
+  fields: ['title', 'state', 'percentage'], // the title with the message under it
   sortFields: ['order'],
   filterFields: ['_lang.title', '_lang.state', '_lang.message'],
 };
@@ -98,6 +105,7 @@ function getRows(jobs, level) {
  */
 function onItemDetails(data) {
   // null: another item is loading
+  job.value = data;
   const rows = getRows(data?.innerJobs || [], 1);
   innerJobs.value = rows.map((row, order) => ({ ...row, order }));
 }

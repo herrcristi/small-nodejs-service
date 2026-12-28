@@ -92,6 +92,7 @@
   "job.cancel.confirm": "Cancel the job '{title}'? Its work stops at its next step; what is already done stays done.",
   "job.cancel.success": "The job was cancelled",
   "job.parts": "Parts",
+  "job.updated": "Last update",
   "jobs": "Jobs",
   "key": "Key",
   "language": "Language",

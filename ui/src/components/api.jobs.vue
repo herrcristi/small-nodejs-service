@@ -47,7 +47,7 @@
       </template>
 
       <!-- 
-        more info: the inner jobs
+        more info: its last update and its inner jobs
       -->
       <template v-slot:expanded-row="{ item, columns }">
         <tr>
@@ -107,9 +107,9 @@ const write = app?.rolesPermissions?.jobs?.write || 0;
  * fields
  */
 const apiFields = {
-  fields: ['title', 'jobType', 'state', 'percentage', 'message', 'createdTimestamp'],
+  fields: ['title', 'jobType', 'state', 'percentage', 'createdTimestamp'], // the title with the message under it
   projectionFields: ['jobType', 'state', 'percentage', 'createdTimestamp', 'modifiedCount'],
-  sortFields: ['jobType', 'state', 'percentage', 'createdTimestamp'],
+  sortFields: ['jobType', 'state', 'percentage', 'createdTimestamp'], // not sorted: the newest first
   filterFields: ['_lang.title', 'jobType', '_lang.state', '_lang.message', 'createdTimestamp'],
 };
 

@@ -183,10 +183,10 @@
       </slot>
     </template>
 
-    <!-- title -->
+    <!-- title: of a job, with its message -->
     <template v-slot:item.title="{ item }">
       <slot name="item.title" :item="item">
-        <div class="">{{ ComponentUtils.getServerText(item, 'title', locale) }}</div>
+        <JobTitle :item="item" />
       </slot>
     </template>
 
@@ -369,6 +369,7 @@ import ConfirmDialog from './base.confirm.dialog.vue';
 import ActionIcon from './base.action.icon.vue';
 import ShowDelete from './base.show.delete.vue';
 import JobProgress from './base.job.progress.vue';
+import JobTitle from './base.job.title.vue';
 import ComponentUtils from './components.utils.js';
 import { useI18n } from 'vue-i18n';
 const { t, te, locale } = useI18n();

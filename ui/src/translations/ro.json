@@ -92,6 +92,7 @@
   "job.cancel.confirm": "Anulați operațiunea '{title}'? Se oprește la următorul pas; ce este deja făcut rămâne făcut.",
   "job.cancel.success": "Operațiunea a fost anulată",
   "job.parts": "Părți",
+  "job.updated": "Ultima actualizare",
   "jobs": "Operațiuni",
   "key": "Cheie",
   "language": "Limba",
