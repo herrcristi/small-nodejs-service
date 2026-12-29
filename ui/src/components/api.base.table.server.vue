@@ -325,6 +325,8 @@
     <!-- actions -->
     <template #item.actions="{ item }">
       <slot name="item.actions" :item="item" :deleteCalls="deleteCalls" :showDelete="showDelete">
+        <!-- the actions of a page, before the default ones -->
+        <slot name="item.actions.more" :item="item" />
         <ActionIcon
           v-if="props.write && props.apiFn?.update"
           class="mr-2"

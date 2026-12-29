@@ -14,7 +14,7 @@
             <v-progress-linear v-if="loading" indeterminate color="primary" />
 
             <v-list density="compact">
-              <!-- the removed members: kept as traces, or deleted with what they are part of -->
+              <!-- the removed users: kept as traces, or deleted with what they are part of -->
               <v-list-item :title="`${t('settings.removedMembers')}: ${removedMembersText}`">
                 <template #append>
                   <ActionIcon
@@ -39,13 +39,20 @@
                   />
                 </template>
               </v-list-item>
+
+              <!-- resync the references of the school now (it is also done regularly) -->
+              <v-list-item :title="t('school.resync')" :subtitle="t('school.resync.description')" lines="three">
+                <template #append>
+                  <ApiSchoolResync :schoolID="appStore.tenantID" :schoolName="schoolName" :disabled="loading" />
+                </template>
+              </v-list-item>
             </v-list>
           </v-card>
         </v-col>
       </v-row>
 
       <!--
-          disable the school: all its members, this admin too, can not use it anymore; only a portal admin makes it
+          disable the school: all its users, this admin too, can not use it anymore; only a portal admin makes it
           active again (the admin asks for it). Shown on demand, here (no accidental disable, as the delete of the
           account in the profile), and confirmed with the current password
       -->
@@ -191,12 +198,13 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import Api from '../api/api.js';
+import ApiSchoolResync from './api.school.resync.vue';
 import ActionIcon from './base.action.icon.vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
 import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
 import ShowDelete from './base.show.delete.vue';
 import ComponentsUtils from './components.utils.js';
-import { useAppStore } from '../stores/stores.js';
+import { useAppStore, useAuthStore } from '../stores/stores.js';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
@@ -206,6 +214,7 @@ const router = useRouter();
  * props
  */
 const appStore = useAppStore();
+const authStore = useAuthStore();
 const loading = ref(false);
 const DefaultSettings = { removedMembers: 'keep', classmates: 'show' }; // the defaults of the server
 const saved = ref({ ...DefaultSettings }); // the settings of the school (the defaults until they are read)
@@ -221,6 +230,15 @@ const showDisable = ref(false); // the disable of the school is hidden until the
 const snackbar = ref(false);
 const snackbarText = ref('');
 const snackbarColor = ref('');
+
+/**
+ * the name of the current school (from the schools of the user)
+ */
+const schoolName = computed(() => {
+  const schools = authStore.raw?.schools || [];
+  const school = schools.find((item) => item.id === appStore.tenantID);
+  return school?.name || '';
+});
 
 /**
  * the current choice, in one line
@@ -307,7 +325,7 @@ function openClassmates() {
 }
 
 /**
- * save: the delete choice is confirmed first (it can not be undone for the members removed after it)
+ * save: the delete choice is confirmed first (it can not be undone for the users removed after it)
  */
 async function onSaveClicked() {
   if (edit.value.removedMembers === 'delete') {

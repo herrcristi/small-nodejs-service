@@ -657,7 +657,7 @@ A change of a school does not wait for the timer: the target service is called a
 - When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.
 - The services that failed (`failedTargetServicesNames` in the record of the school) are called again 5 minutes later, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
 
-An admin starts it at any time: a school admin for its school, a portal admin for any school. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of who asked (of a portal admin: in the Portal School), and cancelling it stops the resync. When it fails it is not done again: the admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
+An admin starts it at any time: a school admin in Settings ("Resync references"), a portal admin on the list of the schools. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of who asked (of a portal admin: in the Portal School), and cancelling it stops the resync. When it fails it is not done again: the admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
 
 ```sh
 curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync/$TENANT_ID"
@@ -1067,7 +1067,7 @@ School status can be edited so disabled schools are unavailable in tenant select
 
 **Deleting a school** (`DELETE /schools/:id`, a portal admin only) removes everything of it: the school, its collections in every service (admins, students, professors, classes, locations, groups, schedules, events, jobs, resync: each service drops its own, notified of the deleted school after the users), the users invited only to it that never logged in (with their login), and the memberships of the other users, who keep their accounts. The event of the delete is in the log of the Portal School.
 
-The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings.
+The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings. The same page starts the [resync of the references](#notifications-that-could-not-be-delivered) of the school.
 
 ```js
 await Api.getSchoolSettings('school-id');
