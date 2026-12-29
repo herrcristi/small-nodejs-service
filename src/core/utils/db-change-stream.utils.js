@@ -147,10 +147,15 @@ const Private = {
         follower.isFromPast = Private.isReopenedFromPast(e);
       }
 
-      // lost: the application is told before anything else, then it is opened again (its close is not waited for: a
-      // database that does not answer would not answer it either)
+      // 1. lost: tell the application before anything else
       follower.handlers.onLost();
-      Private.closeStream(follower);
+
+      // 2. close the lost stream
+      // a database that does not answer does not answer the close either, and the stream would not be opened
+      // again until then
+      /* no await */ Private.closeStream(follower);
+
+      // 3. wait, then open it again
       await Private.pause(follower);
     }
   },
@@ -195,7 +200,9 @@ const Public = {
       isClosed: false,
       failures: 0, // the failures since it was open
     };
-    Private.run(follower);
+
+    // it ends only when the application closes the stream
+    /* no await */ Private.run(follower);
 
     return {
       close: async () => {

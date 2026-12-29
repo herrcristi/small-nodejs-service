@@ -223,6 +223,24 @@ describe('Gateway Proxy', function () {
   }).timeout(10000);
 
   /**
+   * a request that can not be sent: 500 without the details of the error, and the next requests are still sent
+   */
+  it('should answer 500 when a request can not be sent', async () => {
+    const request = await startGateway();
+    sinon.stub(AffinityUtils, 'getHosts').onFirstCall().rejects(new Error('secret cause')).resolves(['localhost']);
+
+    // call: it fails
+    const res = await request.get('/api/v1/classes');
+    chai.expect(res.status).to.equal(500);
+    chai.expect(res.text).to.equal('Internal Server Error');
+
+    // call: the next one
+    const nextRes = await request.get('/api/v1/classes');
+    chai.expect(nextRes.status).to.equal(200);
+    chai.expect(nextRes.body.name).to.equal('classes');
+  }).timeout(10000);
+
+  /**
    * a process with several pods: the requests of a session go to the same pod; before the login, the ones of an address
    */
   it('should send the requests of a session to the same pod', async () => {

@@ -1432,12 +1432,14 @@ const Public = {
       return { status: 200, value: { username, type: UsersAuthConstants.Type } };
     }
 
-    // send email (not waited for: its job shows if it was sent, a failed delivery is also logged)
+    // send email
     const Providers = {
       firebase: UsersAuthServiceFirebase.sendEmail,
       local: UsersAuthServiceLocal.sendEmail,
     };
-    UsersAuthEmailsService.send(Providers[Private.UsersAuthProviderType], config, username, args, _ctx);
+
+    // the mail server can be slow; its job shows if the email was sent, a failed delivery is also logged
+    /* no await */ UsersAuthEmailsService.send(Providers[Private.UsersAuthProviderType], config, username, args, _ctx);
 
     // raise event for reset password
     const newObj = { id: username, name: username, type: UsersAuthConstants.Type };
@@ -1487,8 +1489,15 @@ const Public = {
       // encrypt token again
       const token = JwtUtils.encrypt(r.value, Private.Issuer, _ctx).value;
 
-      // send email with token, not waited for (a failed delivery is logged, and its job shows it)
-      UsersAuthEmailsService.send(UsersAuthServiceLocal.sendEmail, config, username, { ...args, token }, _ctx);
+      // send email with token
+      // the mail server can be slow; its job shows if the email was sent, a failed delivery is also logged
+      /* no await */ UsersAuthEmailsService.send(
+        UsersAuthServiceLocal.sendEmail,
+        config,
+        username,
+        { ...args, token },
+        _ctx
+      );
     }
 
     // raise event for reset password
@@ -1513,8 +1522,9 @@ const Public = {
     }
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
-    // the work, not waited for
-    Private.resetPasswordInBackground(objInfo, _ctx);
+    // reset the password
+    // the work is longer when the account exists, so the time of the answer would tell it to anybody
+    /* no await */ Private.resetPasswordInBackground(objInfo, _ctx);
 
     return { status: 200, value: { username: objInfo.username, type: UsersAuthConstants.Type } };
   },

@@ -181,6 +181,7 @@ Use the constants of the owning service. Do not repeat the literal values in con
 - Keep status and role values in the constants of the owning service.
 - Comment boundaries and non-obvious rules with short block comments; separate flows with a comment before each group of statements.
 - No generators (`yield`): a work on very many objects goes through them with `DbOpsUtils.enumAll` and an iterator (an empty object at the start), in a plain loop, until the answer is empty.
+- Wait for an async function (`await`). Only a work that must go on after its caller is not waited for, and its call is marked, with the reason in a comment above it: `// the mail server can be slow`, then `/* no await */ UsersAuthEmailsService.send(...)`.
 - Put a condition of a read in its filter, not in another parameter.
 - Keep the UI thin: permissions shown in the UI come from the selected school's roles, and the API is authoritative.
 - Translate visible UI text through `ui/src/translations/`.

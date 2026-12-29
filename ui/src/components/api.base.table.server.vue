@@ -447,9 +447,9 @@ onBeforeUnmount(() => clearTimeout(filterTimeoutID));
 
 // another language (the flag at the top): a search of a translated field (_lang.status) is in the text of the language
 // shown, so the list is searched again
-watch(locale, () => {
+watch(locale, async () => {
   if (filter.value) {
-    fetchAll(lastRequestParams.value);
+    await fetchAll(lastRequestParams.value);
   }
 });
 

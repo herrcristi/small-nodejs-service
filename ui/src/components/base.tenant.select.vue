@@ -118,8 +118,8 @@ function selectTenant(t) {
   router.push(ComponentsUtils.getSafeNext(route.query.next));
 }
 
-onMounted(() => {
-  loadTenants();
+onMounted(async () => {
+  await loadTenants();
 });
 </script>
 

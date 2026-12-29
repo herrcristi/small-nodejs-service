@@ -112,9 +112,9 @@ async function updateFieldStudents(newIDs, removeIDs) {
 /**
  * clear
  */
-function clear() {
+async function clear() {
   fieldStudents.value = [];
-  fieldDetailsStudentsComponent.value.clear();
+  await fieldDetailsStudentsComponent.value.clear();
 }
 
 /**

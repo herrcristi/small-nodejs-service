@@ -307,12 +307,13 @@ function openClassmates() {
 /**
  * save: the delete choice is confirmed first (it can not be undone for the members removed after it)
  */
-function onSaveClicked() {
+async function onSaveClicked() {
   if (edit.value.removedMembers === 'delete') {
     confirmDelete.value = true;
     return;
   }
-  handleSave();
+
+  await handleSave();
 }
 
 async function handleSave() {
@@ -357,8 +358,8 @@ async function disableSchool(password) {
   }
 }
 
-onMounted(() => {
-  loadSettings();
+onMounted(async () => {
+  await loadSettings();
 });
 </script>
 
