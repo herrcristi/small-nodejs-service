@@ -40,7 +40,11 @@ const Public = {
     // the fields they keep (previousID: a trace linked to the user invited again, see relinkTraces)
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, user: 1, previousID: 1 };
     for (const rest of [GroupsRest, SchedulesRest]) {
-      await StudentsRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+      await StudentsRest.subscribe({
+        serviceName: rest.Constants.ServiceName,
+        callback: rest.notification,
+        projection: { ...projection },
+      });
     }
   },
 

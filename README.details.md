@@ -569,7 +569,11 @@ references: [
 initNotifications: async () => {
   const projection = { ...BaseServiceUtils.Constants.DefaultProjection, description: 1, credits: 1, required: 1 };
   for (const rest of [StudentsRest, ProfessorsRest, SchedulesRest]) {
-    await ClassesRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+    await ClassesRest.subscribe({
+      serviceName: rest.Constants.ServiceName,
+      callback: rest.notification,
+      projection: { ...projection },
+    });
   }
 },
 ```
@@ -612,7 +616,7 @@ Examples from this project:
 #### Caveats
 
 - **Write amplification:** one change fans out to every collection that references it, and one change can touch several levels of referenced objects (user, student, group, schedule). Keep the projections small. The notification projection of the owner limits what is sent.
-- **Consistency:** notifications are delivered synchronously, right after the write (a direct call in one process, a REST call to the process of the subscriber otherwise). A failing subscriber does not stop the request and is not rolled back: its handler logs the failed object and still does the next ones, and returns the failure. The delivery is then tried again with a backoff (4 attempts in all, the handlers are idempotent), except when the subscriber answers `503` (overloaded: another attempt adds load). A delivery that still fails is logged with its type and its objects, and leaves a stale referenced object until the next change. The memberships of a user are the exception that is checked: after an invite or a change of roles the schools are read again, so a school disabled meanwhile is applied at once. The queue-based asynchronous delivery (`broadcast` and `consume` in `base-service.notifications.utils.js`) is a placeholder and is not implemented yet.
+- **Consistency:** notifications are delivered synchronously, right after the write (a direct call in one process, a REST call to the process of the subscriber otherwise). A failing subscriber does not stop the request and is not rolled back: its handler logs the failed object and still does the next ones, and returns the failure. The delivery is then tried again with a backoff (4 attempts in all, the handlers are idempotent), except when the subscriber answers `503` (overloaded: another attempt adds load). A delivery that still fails is logged with its type, its objects and the service that did not get it, and leaves a stale referenced object until the next change. `raiseNotification` also returns it (`{ status, error, failed: [{ subscriber, notification }] }`); the answer of the request does not change. A notification has at most 1000 objects and 4 MB (the body of a call has 5 MB at most): more objects are sent in several notifications. The memberships of a user are the exception that is checked: after an invite or a change of roles the schools are read again, so a school disabled meanwhile is applied at once. The queue-based asynchronous delivery (`broadcast` and `consume` in `base-service.notifications.utils.js`) is a placeholder and is not implemented yet.
 - **Embed only what lists need:** fields that are shown in `GET` and rarely change (names, statuses, addresses). Fields that change often should be joined (mode 1) or fetched with the detail request.
 
 ### Choosing a mode

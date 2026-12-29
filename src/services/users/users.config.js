@@ -47,7 +47,11 @@ const Public = {
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, email: 1, schools: 1 };
     for (const rest of [AdminsRest, StudentsRest, ProfessorsRest, UsersAuthRest]) {
-      await UsersRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+      await UsersRest.subscribe({
+        serviceName: rest.Constants.ServiceName,
+        callback: rest.notification,
+        projection: { ...projection },
+      });
     }
   },
 

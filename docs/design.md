@@ -158,7 +158,7 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 ### Add a relationship (a reference)
 
 1. In the service that stores the copy, add the reference to its configuration: the field, the service it points to, and the projection (the fields to copy).
-2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with a projection that contains the fields it keeps. Write its handler (`on...Notification`) in `<service>.references.service.js`.
+2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with its name and a projection that contains the fields it keeps. Write its handler (`on...Notification`) in `<service>.references.service.js`.
 3. Choose the mode: copy on write with notifications, or join on read. [Data modes](../README.details.md#data-modes-joins-or-notifications) explains both.
 4. If the copied objects are people (students, professors) in a group or a schedule, the new place is filtered in `roles.permissions.js`: a test fills every place of people of the configuration and fails when one is not.
 
