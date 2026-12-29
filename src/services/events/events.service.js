@@ -146,7 +146,9 @@ const Private = {
     const expiresIn = ConfigSettings.getEventsExpiresIn();
     const interval = Math.min(EventsConstants.ExpiredCleanupInterval, expiresIn) * 1000;
     console.log(
-      `\n${EventsConstants.ServiceName}: the events expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
+      `\n${EventsConstants.ServiceName}: the events expire ${expiresIn} s after they were created, checked every ${
+        interval / 1000
+      } s`
     );
     Private.ExpiredCleanupTimer = setInterval(async () => {
       // no logged-in user: the cleanup names itself (no tenant: it reads the schools, then does each log)

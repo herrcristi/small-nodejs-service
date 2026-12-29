@@ -110,7 +110,9 @@ const Private = {
     const expiresIn = ConfigSettings.getPendingExpiresIn();
     const interval = Math.min(SchoolsConstants.PendingCleanupInterval, expiresIn) * 1000;
     console.log(
-      `\n${SchoolsConstants.ServiceName}: the pending schools expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
+      `\n${
+        SchoolsConstants.ServiceName
+      }: the pending schools expire ${expiresIn} s after they were created, checked every ${interval / 1000} s`
     );
     Private.PendingCleanupTimer = setInterval(async () => {
       // the events of the cleanup are written in the log of the portal school

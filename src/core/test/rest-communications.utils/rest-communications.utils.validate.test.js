@@ -129,9 +129,7 @@ describe('Rest Communications Utils', function () {
       chai.expect(config.method).to.equal('get');
       chai
         .expect(config.url)
-        .to.equal(
-          `${configUrl}/api/internal_v1/service/validate/validate?method=get&route=%2Fapi%2Fv1%2Fschools`
-        );
+        .to.equal(`${configUrl}/api/internal_v1/service/validate/validate?method=get&route=%2Fapi%2Fv1%2Fschools`);
       chai.expect(config.headers.cookie).to.equal('cookieTokenName=token');
 
       return [200, true];

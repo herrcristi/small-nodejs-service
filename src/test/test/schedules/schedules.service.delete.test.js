@@ -4,7 +4,6 @@ const sinon = require('sinon');
 const chai = require('chai');
 const supertest = require('supertest');
 
-
 const BaseServiceUtils = require('../../../core/utils/base-service.utils.js');
 const TranslationsUtils = require('../../../core/utils/translations.utils.js');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
