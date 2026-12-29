@@ -3,7 +3,7 @@ const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
-const SchoolsService = require('../../../services/schools/schools.service.js');
+const SchoolsReferencesService = require('../../../services/schools/schools.references.service.js');
 
 describe('Schools Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Schools', tenantID: 'school1' };
@@ -27,7 +27,7 @@ describe('Schools Service', function () {
 
     // call
     const notification = { serviceName: 'users', modified: [{ id: 'user1', name: 'Jane Smith' }] };
-    const res = await SchoolsService.notification(notification, _ctx);
+    const res = await SchoolsReferencesService.notification(notification, _ctx);
 
     // check: ignored
     chai.expect(res).to.deep.equal({ status: 200, value: false });
@@ -39,7 +39,7 @@ describe('Schools Service', function () {
    */
   it('should notification fail validation', async () => {
     // call: no service name
-    const res = await SchoolsService.notification({ modified: [{ id: 'user1' }] }, _ctx);
+    const res = await SchoolsReferencesService.notification({ modified: [{ id: 'user1' }] }, _ctx);
 
     // check
     chai.expect(res.status).to.equal(400);

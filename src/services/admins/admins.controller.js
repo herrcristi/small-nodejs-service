@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const AdminsConstants = require('./admins.constants.js');
 const AdminsService = require('./admins.service.js');
+const AdminsReferencesService = require('./admins.references.service.js');
 
 /**
  * controller functions called from router
@@ -188,7 +189,7 @@ const Public = {
       );
 
       // post
-      const r = await AdminsService.notification(req.body, _ctx);
+      const r = await AdminsReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

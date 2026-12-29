@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const JobsConstants = require('./jobs.constants.js');
 const JobsService = require('./jobs.service.js');
+const JobsReferencesService = require('./jobs.references.service.js');
 
 /**
  * controller functions called from router
@@ -245,7 +246,7 @@ const Public = {
       );
 
       // notification
-      const r = await JobsService.notification(req.body, _ctx);
+      const r = await JobsReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

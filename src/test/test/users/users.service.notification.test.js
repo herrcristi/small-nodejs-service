@@ -3,7 +3,7 @@ const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
-const UsersService = require('../../../services/users/users.service.js');
+const UsersReferencesService = require('../../../services/users/users.references.service.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
 
@@ -40,7 +40,7 @@ describe('Users Service', function () {
     const northSchool = { id: 'school1', name: 'North High School', status: 'disabled', modifiedCount: 3, extra: 1 };
     const southSchool = { id: 'school2', name: 'South High School' };
     const notification = { serviceName: 'schools', modified: [northSchool], removed: [southSchool] };
-    const res = await UsersService.notification(notification, _ctx);
+    const res = await UsersReferencesService.notification(notification, _ctx);
 
     // check: the referenced school (only its fields), the removed school, nothing notified
     chai.expect(res).to.deep.equal({ status: 200, value: ['user1'] });
@@ -53,16 +53,22 @@ describe('Users Service', function () {
     chai.expect(UsersRest.raiseNotification.callCount).to.equal(0);
 
     // case: only one kind of change
-    const resRemoved = await UsersService.notification({ serviceName: 'schools', removed: [southSchool] }, _ctx);
+    const resRemoved = await UsersReferencesService.notification(
+      { serviceName: 'schools', removed: [southSchool] },
+      _ctx
+    );
     chai.expect(resRemoved).to.deep.equal({ status: 200, value: [] });
-    const resModified = await UsersService.notification({ serviceName: 'schools', modified: [northSchool] }, _ctx);
+    const resModified = await UsersReferencesService.notification(
+      { serviceName: 'schools', modified: [northSchool] },
+      _ctx
+    );
     chai.expect(resModified).to.deep.equal({ status: 200, value: ['user1'] });
 
     // case: failures
     stubRemove.resolves(fail);
-    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     stubUpdateReferences.resolves(fail);
-    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
   }).timeout(10000);
 
   /**
@@ -82,7 +88,7 @@ describe('Users Service', function () {
     const southSchool = { id: 'school2', name: 'South High School', modifiedCount: 2 };
     const westSchool = { id: 'school3', name: 'West High School' };
     const notification = { serviceName: 'schools', modified: [northSchool, southSchool], removed: [westSchool] };
-    const res = await UsersService.notification(notification, _ctx);
+    const res = await UsersReferencesService.notification(notification, _ctx);
 
     // check: the first failure is returned, school2 and school3 are still done
     chai.expect(res).to.deep.equal(fail);
@@ -103,7 +109,7 @@ describe('Users Service', function () {
 
     // call
     const notification = { serviceName: 'schools', removed: [{ id: 'school2', name: 'South High School' }] };
-    const res = await UsersService.notification(notification, _ctx);
+    const res = await UsersReferencesService.notification(notification, _ctx);
 
     // check: the pending users of only this school (read on the primary) are removed, then the memberships
     chai.expect(res).to.deep.equal({ status: 200, value: [] });
@@ -119,14 +125,14 @@ describe('Users Service', function () {
     stubDelete.onFirstCall().resolves(fail);
     stubDelete.onSecondCall().resolves({ status: 200, value: { id: 'john' } });
     stubRemove.resetHistory();
-    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     chai.expect(stubDelete.callCount).to.equal(2);
     chai.expect(stubRemove.callCount).to.equal(1);
 
     // case: the pending users can not be read: the memberships are still removed, the failure at the end
     stubGet.resolves(fail);
     stubRemove.resetHistory();
-    chai.expect(await UsersService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     chai.expect(stubRemove.callCount).to.equal(1);
   }).timeout(10000);
 
@@ -135,11 +141,14 @@ describe('Users Service', function () {
    */
   it('should notification fail validation', async () => {
     // call: another service
-    const res = await UsersService.notification({ serviceName: 'events', modified: [{ id: 'event1' }] }, _ctx);
+    const res = await UsersReferencesService.notification(
+      { serviceName: 'events', modified: [{ id: 'event1' }] },
+      _ctx
+    );
     chai.expect(res).to.deep.equal({ status: 200, value: false });
 
     // call: no service name
-    const resInvalid = await UsersService.notification({ modified: [{ id: 'school1' }] }, _ctx);
+    const resInvalid = await UsersReferencesService.notification({ modified: [{ id: 'school1' }] }, _ctx);
     chai.expect(resInvalid.status).to.equal(400);
     chai.expect(resInvalid.error.message).to.equal('Failed to validate schema. Error: "serviceName" is required');
   }).timeout(10000);

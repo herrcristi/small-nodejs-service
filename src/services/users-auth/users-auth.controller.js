@@ -7,6 +7,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthService = require('./users-auth.service.js');
+const UsersAuthReferencesService = require('./users-auth.references.service.js');
 const RolesPermissions = require('../roles.permissions.js');
 
 const Private = {
@@ -605,7 +606,7 @@ const Public = {
       );
 
       // post
-      const r = await UsersAuthService.notification(req.body, _ctx);
+      const r = await UsersAuthReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

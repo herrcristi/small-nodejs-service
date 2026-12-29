@@ -39,9 +39,11 @@ const StudentsDatabase = require('../../../services/students/students.database.j
 const ProfessorsService = require('../../../services/professors/professors.service.js');
 const ProfessorsDatabase = require('../../../services/professors/professors.database.js');
 const ClassesService = require('../../../services/classes/classes.service.js');
+const ClassesReferencesService = require('../../../services/classes/classes.references.service.js');
 const ClassesDatabase = require('../../../services/classes/classes.database.js');
 const ClassesRouter = require('../../../services/classes/classes.router.js');
 const LocationsService = require('../../../services/locations/locations.service.js');
+const LocationsReferencesService = require('../../../services/locations/locations.references.service.js');
 const LocationsDatabase = require('../../../services/locations/locations.database.js');
 const LocationsRouter = require('../../../services/locations/locations.router.js');
 const GroupsService = require('../../../services/groups/groups.service.js');
@@ -223,9 +225,9 @@ describe('Config Services', function () {
     // the direct calls: its services
     chai.expect(comms.local).to.deep.equal({
       classes: ClassesService,
-      'classes-internal': ClassesService,
+      'classes-internal': { ...ClassesService, ...ClassesReferencesService },
       locations: LocationsService,
-      'locations-internal': LocationsService,
+      'locations-internal': { ...LocationsService, ...LocationsReferencesService },
     });
 
     // the REST calls: every service, on the port of its process
@@ -308,7 +310,11 @@ describe('Config Services', function () {
     ];
     chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2);
     names.forEach((name, index) => {
-      chai.expect(comms.local[`${name}-internal`], name).to.equal(localServices[index]);
+      // the internal calls: the service and its references service (the notifications)
+      const referencesService = require(`../../../services/${name}/${name}.references.service.js`);
+      chai
+        .expect(comms.local[`${name}-internal`], name)
+        .to.deep.equal({ ...localServices[index], ...referencesService });
       chai.expect(comms.local[name], name).to.equal(localServices[index]);
     });
 

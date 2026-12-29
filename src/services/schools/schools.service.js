@@ -94,6 +94,7 @@ const Private = {
    * once
    */
   PendingCleanupTimer: null,
+
   PendingCleanupBatch: 100,
 
   /**
@@ -169,7 +170,7 @@ const Private = {
     }
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     let rf = await ReferencesUtils.populateReferences({ ...config, fillReferences: true }, objInfo, _ctx);
@@ -197,6 +198,7 @@ const Private = {
     // success
     return BaseServiceUtils.getProjectedResponse(r, null /*default projection */, _ctx);
   },
+
   Notification: NotificationsUtils.Constants.Notification,
 
   /**
@@ -234,7 +236,9 @@ const Private = {
    */
   isPortalSchool: (schoolID) =>
     !!process.env.SMALL_API_PORTAL_SCHOOL_ID && schoolID === process.env.SMALL_API_PORTAL_SCHOOL_ID,
+};
 
+const Public = {
   /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, translate, references, fillReferences, events }
@@ -249,9 +253,7 @@ const Private = {
     };
     return config;
   },
-};
 
-const Public = {
   /**
    * init
    */
@@ -313,7 +315,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAll: async (filter, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAll(config, filter, _ctx, options);
   },
 
@@ -324,7 +326,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAllCount: async (filter, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
   },
 
@@ -337,7 +339,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
@@ -346,7 +348,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getOne: async (objID, projection, _ctx) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getOne(config, objID, projection, _ctx);
   },
 
@@ -365,7 +367,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     let rf = await ReferencesUtils.populateReferences({ ...config, fillReferences: true }, objInfo, _ctx);
@@ -406,7 +408,7 @@ const Public = {
     }
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
     const r = await DbOpsUtils.delete(config, objID, projection, _ctx);
@@ -450,7 +452,7 @@ const Public = {
 
     // not pending (anymore): the school is not changed, its current status is returned (the write changed nothing,
     // there is no object in its answer: read on the primary)
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
     const rget = await DbOpsUtils.getOne(config, objID, projection, _ctx, {
       readPreference: DbOpsUtils.Constants.ReadPrimary,
@@ -463,7 +465,7 @@ const Public = {
    * returns { status, value: settings } or { status, error }
    */
   getSettings: async (objID, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     // read on the primary: the settings decide what happens to a removed member, and the page reads them after a save
     const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const r = await DbOpsUtils.getOne(config, objID, { _id: 0, id: 1, settings: 1 }, _ctx, options);
@@ -488,7 +490,7 @@ const Public = {
     settings = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // put
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const projection = { _id: 0, id: 1, name: 1, type: 1, settings: 1 };
     const r = await DbOpsUtils.put(config, objID, { settings }, projection, _ctx);
     if (r.error) {
@@ -515,7 +517,7 @@ const Public = {
    * returns { status, value: [ removed ids ] } or { status, error }
    */
   deleteExpiredPending: async (_ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const expiresIn = ConfigSettings.getPendingExpiresIn() * 1000;
     const expiredBefore = new Date(Date.now() - expiresIn).toISOString();
     const filter = {
@@ -584,7 +586,7 @@ const Public = {
     }
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     const configRef = { ...config, fillReferences: true };
@@ -612,24 +614,6 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, null /*default projection */, _ctx);
-  },
-
-  /**
-   * notification
-   */
-  notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
-
-    // the schools reference no objects of other services: nothing to do (no subscription)
-    console.log(
-      `\n${SchoolsConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
-    );
-    return { status: 200, value: false };
   },
 
   /**

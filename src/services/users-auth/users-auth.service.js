@@ -179,6 +179,7 @@ const Private = {
     PatchPassword: 'patchPassword',
     PatchID: 'patchID',
   },
+
   Notification: NotificationsUtils.Constants.Notification,
 
   Issuer: UsersAuthConstants.ServiceName,
@@ -214,19 +215,6 @@ const Private = {
   UsersAuthProviderType: null,
 
   RolesApiAccess: {},
-
-  /**
-   * config
-   * returns { serviceName, references, fillReferences, events }
-   */
-  getConfig: async (_ctx) => {
-    const config = {
-      serviceName: UsersAuthConstants.ServiceName,
-      //collection: ... // will be added only for local auth
-      references: [],
-    };
-    return config;
-  },
 
   /**
    * a new session of the user and its token (the cookie): the record of the session keeps the hash of a secret, the
@@ -296,7 +284,7 @@ const Private = {
     }
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // check the token and its link
     const r = await Private.checkLink(config, v.value.token, purpose, _ctx);
@@ -316,7 +304,7 @@ const Private = {
    */
   putLinkPassword: async (token, purpose, password, _ctx) => {
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // check the token and its link
     const rT = await Private.checkLink(config, token, purpose, _ctx);
@@ -408,85 +396,6 @@ const Private = {
    */
   isLoginRefused: (status) => {
     return status === UsersRest.Constants.Status.Disabled;
-  },
-
-  /**
-   * delete the login of a user (its email) from the provider: a login that does not exist anymore is not an error
-   * returns { status, value: true when it was deleted } or { status, error }
-   */
-  deleteLogin: async (config, email, _ctx) => {
-    const Providers = {
-      firebase: UsersAuthServiceFirebase.delete,
-      local: UsersAuthServiceLocal.delete,
-    };
-    const r = await Providers[Private.UsersAuthProviderType](config, email, _ctx);
-    if (r.status === 404) {
-      return { status: 200, value: false };
-    }
-    if (r.error) {
-      return r;
-    }
-    return { status: 200, value: true };
-  },
-
-  /**
-   * the removed users that do not exist anymore (a user removed because its invitation was not used in time): their
-   * login is deleted and all their sessions and emailed links are ended
-   * users: [ { id, email } ]
-   * a failure is logged and the next users are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onUsersRemoved: async (users, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-
-    let failure = null; // the first failure (the next users are still done)
-    for (const user of users) {
-      console.log(`${UsersAuthConstants.ServiceName}: the account of ${user.id} was removed, its login is removed`);
-
-      const rLogin = await Private.deleteLogin(config, user.email, _ctx);
-      if (rLogin.error) {
-        console.log(
-          `\n${UsersAuthConstants.ServiceName}: failed to delete the login of ${user.id}: ${rLogin.error.message}`
-        );
-        failure ??= rLogin;
-        continue;
-      }
-
-      const rEnd = await UsersAuthSessionsService.endAll(user.id, _ctx);
-      if (rEnd.error) {
-        console.log(
-          `\n${UsersAuthConstants.ServiceName}: failed to end the sessions of ${user.id}: ${rEnd.error.message}`
-        );
-        failure ??= rEnd;
-      }
-    }
-
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * the users notification: the logins of the removed users are removed (a user removed because its invitation was
-   * not used in time; a deleted account was already removed by delete)
-   * removed is only for a user that does not exist anymore: the users service deleted it, its notification has the
-   * status deleted (the answer of the delete, not read again), which is checked too; a removed role is roleRemoved
-   * (the user still exists): its login is kept, so it is not read here
-   * returns { status, value } or { status, error }
-   */
-  onUsersNotification: async (notification, _ctx) => {
-    const removedUsers = (notification[Private.Notification.Removed] || []).filter((user) => user.email);
-
-    // the users that do not exist anymore (once each)
-    const users = [];
-    for (const user of removedUsers) {
-      const isDeleted = user.status === UsersRest.Constants.Status.Deleted;
-      if (isDeleted && !users.some((item) => item.id === user.id)) {
-        users.push(user);
-      }
-    }
-    if (!users.length) {
-      return { status: 200, value: false };
-    }
-    return await Private.onUsersRemoved(users, _ctx);
   },
 
   /**
@@ -749,6 +658,19 @@ const Private = {
 
 const Public = {
   /**
+   * config
+   * returns { serviceName, references, fillReferences, events }
+   */
+  getConfig: async (_ctx) => {
+    const config = {
+      serviceName: UsersAuthConstants.ServiceName,
+      //collection: ... // will be added only for local auth
+      references: [],
+    };
+    return config;
+  },
+
+  /**
    * init
    */
   init: async () => {
@@ -780,6 +702,25 @@ const Public = {
   },
 
   /**
+   * delete the login of a user (its email) from the provider: a login that does not exist anymore is not an error
+   * returns { status, value: true when it was deleted } or { status, error }
+   */
+  deleteLogin: async (config, email, _ctx) => {
+    const Providers = {
+      firebase: UsersAuthServiceFirebase.delete,
+      local: UsersAuthServiceLocal.delete,
+    };
+    const r = await Providers[Private.UsersAuthProviderType](config, email, _ctx);
+    if (r.status === 404) {
+      return { status: 200, value: false };
+    }
+    if (r.error) {
+      return r;
+    }
+    return { status: 200, value: true };
+  },
+
+  /**
    * login
    * objInfo: { username, password }
    */
@@ -795,7 +736,7 @@ const Public = {
     _ctx.username = objInfo.username;
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // events
     const eventO = { id: objInfo.username, name: objInfo.username, type: UsersAuthConstants.Type };
@@ -915,7 +856,7 @@ const Public = {
   logout: async (_ctx) => {
     // _ctx: { userID, username, sessionID }
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     ///
     // logout
@@ -955,7 +896,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     ///
     // decrypt token
@@ -1075,7 +1016,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // post
     const Providers = {
@@ -1124,7 +1065,7 @@ const Public = {
     }
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // the user first: from now the user can not log in (a user that does not exist is refused), even if the next steps
     // fail
@@ -1134,7 +1075,7 @@ const Public = {
     }
 
     // its login
-    const r = await Private.deleteLogin(config, _ctx.username, _ctx);
+    const r = await Public.deleteLogin(config, _ctx.username, _ctx);
     if (r.error) {
       return r;
     }
@@ -1181,7 +1122,7 @@ const Public = {
     }
 
     // the provider checks it as a login
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const ProvidersLogin = {
       firebase: UsersAuthServiceFirebase.login,
       local: UsersAuthServiceLocal.login,
@@ -1212,7 +1153,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // put
     const Providers = {
@@ -1267,7 +1208,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // put
     const Providers = {
@@ -1452,7 +1393,7 @@ const Public = {
     }
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     // read on the primary: a record created by the request before is found (it would be created again: 409)
     const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const rAuth = await UsersAuthServiceLocal.getOne(config, objInfo.username, _ctx, options);
@@ -1479,7 +1420,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     const username = objInfo.username;
     const action = Private.Action.Invite;
@@ -1519,7 +1460,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // config: { serviceName }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     const username = objInfo.username;
     const action = resetType;
@@ -1655,29 +1596,6 @@ const Public = {
     const username = r.value.username;
     await Private.notifyPasswordSet(username, Private.Action.SetupAccount, _ctx);
     return { status: 200, value: { username, type: UsersAuthConstants.Type } };
-  },
-
-  /**
-   * notification
-   * notification: { serviceName, added?, modified?, removed? }
-   */
-  notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
-
-    switch (notification.serviceName) {
-      case UsersRest.Constants.ServiceName:
-        return await Private.onUsersNotification(notification, _ctx);
-      default:
-        console.log(
-          `\n${UsersAuthConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
-        );
-        return { status: 200, value: false };
-    }
   },
 };
 

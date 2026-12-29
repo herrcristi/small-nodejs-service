@@ -3,7 +3,7 @@ const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
-const GroupsService = require('../../../services/groups/groups.service.js');
+const GroupsReferencesService = require('../../../services/groups/groups.references.service.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 
 describe('Groups Service', function () {
@@ -50,7 +50,7 @@ describe('Groups Service', function () {
 
     // call
     const notification = { serviceName: 'students', modified: [janeSmith], removed: [johnBrown] };
-    const res = await GroupsService.notification(notification, _ctx);
+    const res = await GroupsReferencesService.notification(notification, _ctx);
 
     // check: the referenced student (only its fields, with its status), the removed student
     chai.expect(stubUpdateReferences.firstCall.args[1].fieldName).to.equal('students[]');
@@ -69,23 +69,29 @@ describe('Groups Service', function () {
     chai.expect(stubRead.firstCall.args[4]).to.deep.equal({ readPreference: DbOpsUtils.Constants.ReadPrimary });
 
     // case: only a deleted student
-    const resRemoved = await GroupsService.notification({ serviceName: 'students', removed: [johnBrown] }, _ctx);
+    const resRemoved = await GroupsReferencesService.notification(
+      { serviceName: 'students', removed: [johnBrown] },
+      _ctx
+    );
     chai.expect(resRemoved).to.deep.equal({ status: 200, value: ['group2'] });
 
     // case: failures
     stubRead.resolves(fail);
-    chai.expect(await GroupsService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await GroupsReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     stubRemove.resolves(fail);
-    chai.expect(await GroupsService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await GroupsReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     stubHaving.resolves(fail);
-    chai.expect(await GroupsService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await GroupsReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     stubUpdateReferences.resolves(fail);
-    chai.expect(await GroupsService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await GroupsReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
 
     // case: no changed group: nothing is notified
     stubUpdateReferences.resolves({ status: 200, value: 0, ids: [] });
     GroupsRest.raiseNotification.resetHistory();
-    const resNone = await GroupsService.notification({ serviceName: 'students', modified: [janeSmith] }, _ctx);
+    const resNone = await GroupsReferencesService.notification(
+      { serviceName: 'students', modified: [janeSmith] },
+      _ctx
+    );
     chai.expect(resNone).to.deep.equal({ status: 200, value: [] });
     chai.expect(GroupsRest.raiseNotification.callCount).to.equal(0);
   }).timeout(10000);
@@ -108,7 +114,7 @@ describe('Groups Service', function () {
     // call: user1 and user2 changed, user3 was deleted
     const emilyClark = { id: 'user3', type: 'student', user: { name: 'Emily Clark' } };
     const notification = { serviceName: 'students', modified: [janeSmith, johnBrown], removed: [emilyClark] };
-    const res = await GroupsService.notification(notification, _ctx);
+    const res = await GroupsReferencesService.notification(notification, _ctx);
 
     // check: the first failure is returned
     chai.expect(res).to.deep.equal(fail);
@@ -137,7 +143,7 @@ describe('Groups Service', function () {
     // call
     const linked = { id: 'user1', name: 'Jane Smith', modifiedCount: 3, previousID: 'old1' };
     const notification = { serviceName: 'students', modified: [linked] };
-    const res = await GroupsService.notification(notification, _ctx);
+    const res = await GroupsReferencesService.notification(notification, _ctx);
 
     // check: the new id first, then the referenced object (without previousID)
     chai.expect(res).to.deep.equal({ status: 200, value: ['group1'] });
@@ -148,7 +154,7 @@ describe('Groups Service', function () {
 
     // case: the new id can not be written
     stubID.resolves(fail);
-    chai.expect(await GroupsService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect(await GroupsReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
   }).timeout(10000);
 
   /**
@@ -168,7 +174,7 @@ describe('Groups Service', function () {
     const referencedOnly = { id: 'schedule2', name: 'Physics Tuesday', modifiedCount: 4 };
     const deleted = { id: 'schedule3', name: 'Chemistry Friday' };
     const notification = { serviceName: 'schedules', added: [listed], modified: [referencedOnly], removed: [deleted] };
-    const res = await GroupsService.notification(notification, _ctx);
+    const res = await GroupsReferencesService.notification(notification, _ctx);
 
     // check: added to its groups, removed from the others, where it is referenced, the deleted one from all
     chai.expect(res).to.deep.equal({ status: 200, value: true });
@@ -179,27 +185,35 @@ describe('Groups Service', function () {
     chai.expect(stubRemove.secondCall.args[2]).to.deep.equal({ id: 'schedule3' });
 
     // case: only one kind of change
-    const resRemoved = await GroupsService.notification({ serviceName: 'schedules', removed: [deleted] }, _ctx);
+    const resRemoved = await GroupsReferencesService.notification(
+      { serviceName: 'schedules', removed: [deleted] },
+      _ctx
+    );
     chai.expect(resRemoved).to.deep.equal({ status: 200, value: true });
-    const resModified = await GroupsService.notification({ serviceName: 'schedules', modified: [listed] }, _ctx);
+    const resModified = await GroupsReferencesService.notification(
+      { serviceName: 'schedules', modified: [listed] },
+      _ctx
+    );
     chai.expect(resModified).to.deep.equal({ status: 200, value: true });
 
     // case: failures (the calls so far: 4 removals)
     stubRemove.onCall(4).resolves(fail);
     chai
-      .expect(await GroupsService.notification({ serviceName: 'schedules', removed: [deleted] }, _ctx))
+      .expect(await GroupsReferencesService.notification({ serviceName: 'schedules', removed: [deleted] }, _ctx))
       .to.deep.equal(fail);
     stubUpdateReferences.resolves(fail);
     chai
-      .expect(await GroupsService.notification({ serviceName: 'schedules', modified: [referencedOnly] }, _ctx))
+      .expect(
+        await GroupsReferencesService.notification({ serviceName: 'schedules', modified: [referencedOnly] }, _ctx)
+      )
       .to.deep.equal(fail);
     stubRemove.resolves(fail);
     chai
-      .expect(await GroupsService.notification({ serviceName: 'schedules', modified: [listed] }, _ctx))
+      .expect(await GroupsReferencesService.notification({ serviceName: 'schedules', modified: [listed] }, _ctx))
       .to.deep.equal(fail);
     stubAdd.resolves(fail);
     chai
-      .expect(await GroupsService.notification({ serviceName: 'schedules', modified: [listed] }, _ctx))
+      .expect(await GroupsReferencesService.notification({ serviceName: 'schedules', modified: [listed] }, _ctx))
       .to.deep.equal(fail);
   }).timeout(10000);
 
@@ -209,7 +223,7 @@ describe('Groups Service', function () {
   it('should notification failed tenant', async () => {
     // call: each source, without a school
     for (const serviceName of ['students', 'schedules']) {
-      const res = await GroupsService.notification(
+      const res = await GroupsReferencesService.notification(
         { serviceName, modified: [{ id: 'id1' }] },
         { ..._ctx, tenantID: undefined }
       );
@@ -225,11 +239,14 @@ describe('Groups Service', function () {
    */
   it('should ignore other services and refuse an invalid notification', async () => {
     // call: another service
-    const res = await GroupsService.notification({ serviceName: 'locations', modified: [{ id: 'location1' }] }, _ctx);
+    const res = await GroupsReferencesService.notification(
+      { serviceName: 'locations', modified: [{ id: 'location1' }] },
+      _ctx
+    );
     chai.expect(res).to.deep.equal({ status: 200, value: false });
 
     // call: no service name
-    const resInvalid = await GroupsService.notification({ modified: [{ id: 'group1' }] }, _ctx);
+    const resInvalid = await GroupsReferencesService.notification({ modified: [{ id: 'group1' }] }, _ctx);
     chai.expect(resInvalid.status).to.equal(400);
     chai.expect(resInvalid.error.message).to.equal('Failed to validate schema. Error: "serviceName" is required');
   }).timeout(10000);

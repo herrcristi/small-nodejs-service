@@ -3,6 +3,7 @@
  */
 const JobsConstants = require('./jobs.constants.js');
 const JobsService = require('./jobs.service.js');
+const JobsReferencesService = require('./jobs.references.service.js');
 const JobsDatabase = require('./jobs.database.js');
 const JobsRouter = require('./jobs.router.js');
 
@@ -42,7 +43,8 @@ const Public = {
     setupRemote[JobsConstants.ServiceName] = { path: JobsConstants.ApiPath };
 
     // the internal calls (only between services): 'jobs-internal' -> '/api/internal_v1/jobs'
-    setupLocal[JobsConstants.ServiceNameInternal] = JobsService;
+    // the notifications are in JobsReferencesService
+    setupLocal[JobsConstants.ServiceNameInternal] = { ...JobsService, ...JobsReferencesService };
     setupRemote[JobsConstants.ServiceNameInternal] = { path: JobsConstants.ApiPathInternal };
   },
 

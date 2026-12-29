@@ -5,6 +5,7 @@ const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 
 const ClassesConstants = require('./classes.constants.js');
 const ClassesService = require('./classes.service.js');
+const ClassesReferencesService = require('./classes.references.service.js');
 const ClassesDatabase = require('./classes.database.js');
 const ClassesRouter = require('./classes.router.js');
 const ClassesRest = require('../rest/classes.rest.js');
@@ -55,7 +56,8 @@ const Public = {
     setupRemote[ClassesConstants.ServiceName] = { path: ClassesConstants.ApiPath };
 
     // the internal calls (only between services): 'classes-internal' -> '/api/internal_v1/classes'
-    setupLocal[ClassesConstants.ServiceNameInternal] = ClassesService;
+    // the notifications are in ClassesReferencesService
+    setupLocal[ClassesConstants.ServiceNameInternal] = { ...ClassesService, ...ClassesReferencesService };
     setupRemote[ClassesConstants.ServiceNameInternal] = { path: ClassesConstants.ApiPathInternal };
   },
 

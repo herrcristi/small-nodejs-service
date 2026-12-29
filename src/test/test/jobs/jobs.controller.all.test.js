@@ -8,6 +8,7 @@ const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js
 const TestConstants = require('../../test-constants.js');
 const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 const JobsService = require('../../../services/jobs/jobs.service.js');
+const JobsReferencesService = require('../../../services/jobs/jobs.references.service.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 
 describe('Jobs Controller', function () {
@@ -55,6 +56,7 @@ describe('Jobs Controller', function () {
     {
       method: 'post',
       path: `${JobsConstants.ApiPathInternal}/notifications`,
+      service: JobsReferencesService,
       fn: 'notification',
       body: { serviceName: 'schools' },
       params: [{ serviceName: 'schools' }],
@@ -90,7 +92,9 @@ describe('Jobs Controller', function () {
       const label = `${route.method} ${route.path}`;
 
       // stub
-      const stubService = sinon.stub(JobsService, route.fn).resolves({ status: 200, value: { id: 'job1' } });
+      const stubService = sinon
+        .stub(route.service || JobsService, route.fn)
+        .resolves({ status: 200, value: { id: 'job1' } });
 
       // call
       const res = await callRoute(route);
@@ -113,7 +117,7 @@ describe('Jobs Controller', function () {
   it('should answer the failures of the service', async () => {
     for (const route of routes) {
       const label = `${route.method} ${route.path}`;
-      const stubService = sinon.stub(JobsService, route.fn);
+      const stubService = sinon.stub(route.service || JobsService, route.fn);
 
       // case: refused
       stubService.resolves(fail);

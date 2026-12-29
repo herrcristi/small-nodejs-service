@@ -425,6 +425,7 @@ describe('Users Service', function () {
       .stub(DbOpsUtils, 'updateManyReferences')
       .resolves({ status: 200, value: true, ids: ['user1'] });
     const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: true });
+    sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] }); // no pending users
     const patchReq = () => ({ add: { schools: [{ id: 'A', roles: ['student'] }] } });
 
     // call

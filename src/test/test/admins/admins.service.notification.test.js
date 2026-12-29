@@ -4,7 +4,7 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const ReferencesUtils = require('../../../core/utils/base-service.references.utils.js');
 
-const AdminsService = require('../../../services/admins/admins.service.js');
+const AdminsReferencesService = require('../../../services/admins/admins.references.service.js');
 const AdminsRest = require('../../../services/rest/admins.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
@@ -112,7 +112,7 @@ describe('Admins Service', function () {
 
     // call: user1 got the role, user2 logged in, user3 got the role again, user4 was invited again (pending)
     const notification = { serviceName: 'users', added: [janeSmith, michaelDavis], modified: [johnBrown, emilyClark] };
-    const res = await AdminsService.notification(notification, _ctx);
+    const res = await AdminsReferencesService.notification(notification, _ctx);
 
     // check: the new admin, with its referenced user
     chai.expect(res).to.deep.equal({ status: 200, value: true });
@@ -162,7 +162,7 @@ describe('Admins Service', function () {
       serviceName: 'users',
       removed: [janeSmith, deletedAccount, emilyClark, michaelDavis, noRecord],
     };
-    const res = await AdminsService.notification(notification, _ctx);
+    const res = await AdminsReferencesService.notification(notification, _ctx);
 
     // check: the setting of the school
     chai.expect(res).to.deep.equal({ status: 200, value: true });
@@ -201,7 +201,7 @@ describe('Admins Service', function () {
 
     // call
     const notification = { serviceName: 'users', removed: [janeSmith, johnBrown] };
-    const res = await AdminsService.notification(notification, _ctx);
+    const res = await AdminsReferencesService.notification(notification, _ctx);
 
     // check: deleted, with the removed notification, no trace
     chai.expect(res).to.deep.equal({ status: 200, value: true });
@@ -230,8 +230,11 @@ describe('Admins Service', function () {
     });
 
     // call: user2 changed, user1 lost the role
-    const resModified = await AdminsService.notification({ serviceName: 'users', modified: [johnBrown] }, _ctx);
-    const resRemoved = await AdminsService.notification({ serviceName: 'users', removed: [janeSmith] }, _ctx);
+    const resModified = await AdminsReferencesService.notification(
+      { serviceName: 'users', modified: [johnBrown] },
+      _ctx
+    );
+    const resRemoved = await AdminsReferencesService.notification({ serviceName: 'users', removed: [janeSmith] }, _ctx);
 
     // check: done
     chai.expect(resModified).to.deep.equal({ status: 200, value: true });
@@ -260,7 +263,7 @@ describe('Admins Service', function () {
     const stubSettings = sinon.stub(SchoolsRest, 'getSettings').resolves(fail);
     const modified = { serviceName: 'users', modified: [janeSmith] };
     const removed = { serviceName: 'users', removed: [janeSmith] };
-    const notify = (notification) => AdminsService.notification(notification, _ctx);
+    const notify = (notification) => AdminsReferencesService.notification(notification, _ctx);
 
     // case: the existing admins can not be read
     chai.expect(await notify(modified)).to.deep.equal(fail);
@@ -311,7 +314,7 @@ describe('Admins Service', function () {
 
     // call: user1 and user2 got the role, user3 lost it
     const notification = { serviceName: 'users', added: [janeSmith, johnBrown], removed: [emilyClark] };
-    const res = await AdminsService.notification(notification, _ctx);
+    const res = await AdminsReferencesService.notification(notification, _ctx);
 
     // check: the first failure is returned
     chai.expect(res).to.deep.equal(fail);
@@ -327,11 +330,14 @@ describe('Admins Service', function () {
    */
   it('should ignore other services and refuse an invalid notification', async () => {
     // call: another service
-    const res = await AdminsService.notification({ serviceName: 'locations', modified: [{ id: 'location1' }] }, _ctx);
+    const res = await AdminsReferencesService.notification(
+      { serviceName: 'locations', modified: [{ id: 'location1' }] },
+      _ctx
+    );
     chai.expect(res).to.deep.equal({ status: 200, value: false });
 
     // call: no service name
-    const resInvalid = await AdminsService.notification({ modified: [{ id: 'user1' }] }, _ctx);
+    const resInvalid = await AdminsReferencesService.notification({ modified: [{ id: 'user1' }] }, _ctx);
     chai.expect(resInvalid.status).to.equal(400);
     chai.expect(resInvalid.error.message).to.equal('Failed to validate schema. Error: "serviceName" is required');
   }).timeout(10000);
@@ -356,7 +362,7 @@ describe('Admins Service', function () {
       { id: 'school2', roles: ['admin'] },
     ];
     const notification = { serviceName: 'users', roleRemoved: [{ ...janeSmith, schools }] };
-    const res = await AdminsService.notification(notification, _ctx);
+    const res = await AdminsReferencesService.notification(notification, _ctx);
 
     // check: the failure of school1 is returned, school2 was still done (its trace)
     chai.expect(res).to.deep.equal(fail);

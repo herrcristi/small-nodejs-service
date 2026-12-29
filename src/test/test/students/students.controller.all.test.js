@@ -7,6 +7,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const StudentsConstants = require('../../../services/students/students.constants.js');
 const StudentsService = require('../../../services/students/students.service.js');
+const StudentsReferencesService = require('../../../services/students/students.references.service.js');
 const ProfessorsConstants = require('../../../services/professors/professors.constants.js');
 const AdminsConstants = require('../../../services/admins/admins.constants.js');
 const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
@@ -590,7 +591,7 @@ describe('Students Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(StudentsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(StudentsReferencesService, 'notification').callsFake(() => {
       console.log(`\nStudentsService.notification called\n`);
       return {
         status: 200,
@@ -620,7 +621,7 @@ describe('Students Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(StudentsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(StudentsReferencesService, 'notification').callsFake(() => {
       console.log(`\nStudentsService.notification called\n`);
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error').toString() } };
     });
@@ -647,7 +648,7 @@ describe('Students Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(StudentsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(StudentsReferencesService, 'notification').callsFake(() => {
       console.log(`\nStudentsService.notification called\n`);
       throw new Error('Test error message');
     });

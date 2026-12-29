@@ -3,6 +3,7 @@
  */
 const EventsConstants = require('./events.constants.js');
 const EventsService = require('./events.service.js');
+const EventsReferencesService = require('./events.references.service.js');
 const EventsDatabase = require('./events.database.js');
 const EventsRouter = require('./events.router.js');
 
@@ -41,7 +42,8 @@ const Public = {
     setupRemote[EventsConstants.ServiceName] = { path: EventsConstants.ApiPath };
 
     // the internal calls (only between services): 'events-internal' -> '/api/internal_v1/events'
-    setupLocal[EventsConstants.ServiceNameInternal] = EventsService;
+    // the notifications are in EventsReferencesService
+    setupLocal[EventsConstants.ServiceNameInternal] = { ...EventsService, ...EventsReferencesService };
     setupRemote[EventsConstants.ServiceNameInternal] = { path: EventsConstants.ApiPathInternal };
   },
 

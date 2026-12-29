@@ -7,6 +7,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const ClassesConstants = require('../../../services/classes/classes.constants.js');
 const ClassesService = require('../../../services/classes/classes.service.js');
+const ClassesReferencesService = require('../../../services/classes/classes.references.service.js');
 const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
@@ -652,7 +653,7 @@ describe('Classes Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(ClassesService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(ClassesReferencesService, 'notification').callsFake(() => {
       console.log(`\nClassesService.notification called\n`);
       return {
         status: 200,
@@ -682,7 +683,7 @@ describe('Classes Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(ClassesService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(ClassesReferencesService, 'notification').callsFake(() => {
       console.log(`\nClassesService.notification called\n`);
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error').toString() } };
     });
@@ -709,7 +710,7 @@ describe('Classes Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(ClassesService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(ClassesReferencesService, 'notification').callsFake(() => {
       console.log(`\nClassesService.notification called\n`);
       throw new Error('Test error message');
     });

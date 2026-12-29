@@ -5,6 +5,7 @@ const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 
 const GroupsConstants = require('./groups.constants.js');
 const GroupsService = require('./groups.service.js');
+const GroupsReferencesService = require('./groups.references.service.js');
 const GroupsDatabase = require('./groups.database.js');
 const GroupsRouter = require('./groups.router.js');
 const GroupsRest = require('../rest/groups.rest.js');
@@ -54,7 +55,8 @@ const Public = {
     setupRemote[GroupsConstants.ServiceName] = { path: GroupsConstants.ApiPath };
 
     // the internal calls (only between services): 'groups-internal' -> '/api/internal_v1/groups'
-    setupLocal[GroupsConstants.ServiceNameInternal] = GroupsService;
+    // the notifications are in GroupsReferencesService
+    setupLocal[GroupsConstants.ServiceNameInternal] = { ...GroupsService, ...GroupsReferencesService };
     setupRemote[GroupsConstants.ServiceNameInternal] = { path: GroupsConstants.ApiPathInternal };
   },
 

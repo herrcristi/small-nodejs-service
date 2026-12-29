@@ -7,6 +7,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersAuthReferencesService = require('../../../services/users-auth/users-auth.references.service.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
 const CommonUtils = require('../../../core/utils/common.utils.js');
@@ -1664,7 +1665,7 @@ describe('Users Auth Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(UsersAuthReferencesService, 'notification').callsFake(() => {
       console.log(`\nUsersAuthService.notification called\n`);
       return {
         status: 200,
@@ -1698,7 +1699,7 @@ describe('Users Auth Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(UsersAuthReferencesService, 'notification').callsFake(() => {
       console.log(`\nUsersAuthService.notification called\n`);
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error') } };
     });
@@ -1729,7 +1730,7 @@ describe('Users Auth Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(UsersAuthService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(UsersAuthReferencesService, 'notification').callsFake(() => {
       console.log(`\nUsersAuthService.notification called\n`);
       throw new Error('Test error message');
     });
