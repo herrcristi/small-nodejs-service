@@ -75,7 +75,7 @@ describe('Resync Targets Service', function () {
    * the services that have references, in the order of the services
    */
   it('should get the services with references', async () => {
-    const names = ResyncTargetsService.getTargetsNames(_ctx);
+    const names = ResyncTargetsService.getTargetServicesNames(_ctx);
     chai.expect(names).to.deep.equal(['users', 'admins', 'professors', 'students', 'groups', 'schedules']);
 
     const references = getReferences();
@@ -88,7 +88,7 @@ describe('Resync Targets Service', function () {
    */
   it('should call only the users service in the Portal School', async () => {
     const portalCtx = { ..._ctx, tenantID: SchoolsRest.getPortalSchoolID() };
-    chai.expect(ResyncTargetsService.getTargetsNames(portalCtx)).to.deep.equal(['users']);
+    chai.expect(ResyncTargetsService.getTargetServicesNames(portalCtx)).to.deep.equal(['users']);
 
     // without a Portal School in the configuration no tenant is the Portal School
     sinon.stub(process, 'env').value({ ...process.env, SMALL_API_PORTAL_SCHOOL_ID: '' });
@@ -118,7 +118,7 @@ describe('Resync Targets Service', function () {
     // each of them can be sent again what it did not get (the resync service itself finds the deleted schools)
     for (const [serviceName, names] of Object.entries(subscriptions)) {
       for (const name of names.filter((item) => item !== ResyncConstants.ServiceName)) {
-        chai.expect(ResyncTargetsService.isTarget(serviceName, name), `${serviceName} ${name}`).to.equal(true);
+        chai.expect(ResyncTargetsService.isTargetService(serviceName, name), `${serviceName} ${name}`).to.equal(true);
       }
     }
 
@@ -126,11 +126,11 @@ describe('Resync Targets Service', function () {
     const others = { classes: ['jobs', 'users', 'users-auth'], users: ['classes', 'events'], students: ['students'] };
     for (const [serviceName, names] of Object.entries(others)) {
       for (const name of names) {
-        chai.expect(ResyncTargetsService.isTarget(serviceName, name), `${serviceName} ${name}`).to.equal(false);
+        chai.expect(ResyncTargetsService.isTargetService(serviceName, name), `${serviceName} ${name}`).to.equal(false);
       }
     }
     for (const name of ['unknown', 'resync', 'students-internal', 'http://localhost/', 'constructor', '__proto__']) {
-      chai.expect(ResyncTargetsService.isTarget('schools', name), name).to.equal(false);
+      chai.expect(ResyncTargetsService.isTargetService('schools', name), name).to.equal(false);
     }
   }).timeout(10000);
 
@@ -142,8 +142,8 @@ describe('Resync Targets Service', function () {
     const names = ResyncTargetsService.getServicesNames();
     const references = getReferences();
     for (const [serviceName, referencedNames] of Object.entries(references)) {
-      // example: the students reference the users, the classes, the groups and the schedules; the groups and the schedules
-      // reference the students too, so only the users and the classes are checked
+      // example: the students reference the users, the classes, the groups and the schedules; the groups and the
+      // schedules reference the students too, so only the users and the classes are checked
       const checkedNames = referencedNames.filter((name) => !references[name].includes(serviceName));
       for (const referencedName of checkedNames) {
         const isBefore = names.indexOf(referencedName) < names.indexOf(serviceName);
@@ -156,7 +156,7 @@ describe('Resync Targets Service', function () {
    * each inner job has a text
    */
   it('should have the texts of the inner jobs', async () => {
-    const names = ['notifications', ...ResyncTargetsService.getTargetsNames('school1')];
+    const names = ['notifications', ...ResyncTargetsService.getTargetServicesNames('school1')];
     for (const lang of ['en', 'ro']) {
       const strings = require(`../../../translations/${lang}.json`);
       for (const name of names) {
@@ -172,7 +172,7 @@ describe('Resync Targets Service', function () {
    * the service is called once, with its inner job and the school of the job; then the end of its work is waited
    */
   it('should call a service and wait for its work', async () => {
-    const res = await ResyncTargetsService.resync(lockedSchool, innerJob, referencesInfo, _ctx);
+    const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
     chai.expect(res).to.deep.equal(done);
     const resyncInfo = { job: { id: 'J2', tenantID: 'portal' }, ...referencesInfo };
     chai.expect(StudentsRest.resync.args).to.deep.equal([[resyncInfo, _ctx]]);
@@ -187,7 +187,7 @@ describe('Resync Targets Service', function () {
     ResyncJobsService.get.resolves({ status: 200, value: { state: 'started' } });
     for (const call of [async () => fail, async () => Promise.reject(new Error('Stopped'))]) {
       StudentsRest.resync.callsFake(call);
-      const res = await ResyncTargetsService.resync(lockedSchool, innerJob, referencesInfo, _ctx);
+      const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
       chai.expect(res).to.deep.equal(done);
     }
     chai.expect(ResyncJobsService.end.callCount).to.equal(0);
@@ -202,7 +202,7 @@ describe('Resync Targets Service', function () {
     ResyncJobsService.get.onFirstCall().resolves({ status: 200, value: { state: 'notstarted' } });
     ResyncJobsService.get.onSecondCall().resolves(fail);
     for (let i = 0; i < 2; i++) {
-      const res = await ResyncTargetsService.resync(lockedSchool, innerJob, referencesInfo, _ctx);
+      const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
       chai.expect(res).to.deep.equal(fail);
     }
     const failed = [innerJob, 'failed'];

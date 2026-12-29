@@ -7,7 +7,7 @@
  *      { id: 'N1', referenceServiceName: 'classes', targetServiceName: 'students', referenceID: 'math' }
  *      { id: 'N2', referenceServiceName: 'classes', targetServiceName: 'schedules', referenceID: 'math' }
  * 2. the resync service goes through them, 5000 at a time (enumAll), and calls the students service, then the schedules
- *    service, with the ids (notifyAll):
+ *    service, with the ids (notifyAllTargetServices):
  *      resync({ job, referenceServiceName: 'classes', referenceIDs: ['math'] })
  * 3. each of them reads the class from the classes service, as it is now, and updates its own objects
  * 4. the resync service removes each notification after its target service ended the work
@@ -38,7 +38,7 @@ const Private = {
 
   /**
    * enum the saved notifications of a school, ChunkSize at a time
-   * filter: { previousID } which ones (see notifyAll)
+   * filter: { previousID } which ones (see notifyAllTargetServices)
    * iterator: {} the first time, then the same one each time (DbOpsUtils.enumAll)
    * returns { status, value: [notifications] } or { status, error }
    *   value: the next ones, empty when all of them were given
@@ -47,13 +47,13 @@ const Private = {
     // only between known services: a service can be renamed or removed after its notifications were saved
     const servicesNames = ResyncTargetsService.getServicesNames();
 
-    const areKnown = {
+    const areKnownServices = {
       referenceServiceName: { $in: servicesNames },
       targetServiceName: { $in: servicesNames },
     };
 
     const enumFilter = {
-      filter: { ...areKnown, ...filter },
+      filter: { ...areKnownServices, ...filter },
       projection: { _id: 0, id: 1, referenceServiceName: 1, targetServiceName: 1, referenceID: 1, previousID: 1 },
     };
 
@@ -66,11 +66,12 @@ const Private = {
   },
 
   /**
-   * get the calls for some notifications: one call for each target service and each service that has changes
+   * group some notifications by their services: the target service is called once for all the notifications of a group
    * notifications: [{ id, referenceServiceName, targetServiceName, referenceID, previousID? }]
-   * returns [{ targetServiceName, referencesInfo, notificationsIDs }]
-   *   referencesInfo: { referenceServiceName, referenceIDs, previousIDs } see ResyncTargetsService.resync
-   *   notificationsIDs: the notifications that this call is for
+   * returns [{ referenceServiceName, targetServiceName, referenceIDs, previousIDs, notificationsIDs }]
+   *   referenceIDs: the changed objects, each one once
+   *   previousIDs: the ones that got another id: [{ id: 'new id of jane', previousID: 'old id of jane' }]
+   *   notificationsIDs: the notifications of the group
    * example: the class math was renamed twice, and the students service did not get both notifications
    *   notifications: [
    *     { id: 'N1', referenceServiceName: 'classes', targetServiceName: 'students', referenceID: 'math' },
@@ -78,63 +79,61 @@ const Private = {
    *   ]
    *   returns: [
    *     {
+   *       referenceServiceName: 'classes',
    *       targetServiceName: 'students',
-   *       referencesInfo: { referenceServiceName: 'classes', referenceIDs: ['math'], previousIDs: [] },
+   *       referenceIDs: ['math'],
+   *       previousIDs: [],
    *       notificationsIDs: ['N1', 'N2'],
    *     },
    *   ]
    */
-  getCalls: (notifications) => {
-    const servicesNames = ResyncTargetsService.getServicesNames();
-    const calls = [];
+  groupNotificationsByServices: (notifications) => {
+    // 1. the groups, by the names of their services
+    // example: { 'classes students': { referenceIDs: Set('math'), ... }, 'classes schedules': { ... } }
+    const groups = {};
+    for (const { id, referenceServiceName, targetServiceName, referenceID, previousID } of notifications) {
+      const group = (groups[`${referenceServiceName} ${targetServiceName}`] ??= {
+        referenceServiceName,
+        targetServiceName,
+        referenceIDs: new Set(),
+        previousIDs: [],
+        notificationsIDs: [],
+      });
 
-    // in the order of the services: the changed users are done before the changed students, ...
-    for (const referenceServiceName of servicesNames) {
-      for (const targetServiceName of servicesNames) {
-        // the notifications between these two services
-        const callNotifications = notifications.filter((notification) => {
-          const isFrom = notification.referenceServiceName === referenceServiceName;
-          return isFrom && notification.targetServiceName === targetServiceName;
-        });
-        if (!callNotifications.length) {
-          continue;
-        }
-
-        // the ids of the changed objects, each one once
-        const referenceIDs = [...new Set(callNotifications.map(({ referenceID }) => referenceID))];
-
-        // the objects that got another id: [{ id: 'new id of jane', previousID: 'old id of jane' }]
-        const previousIDs = callNotifications
-          .filter(({ previousID }) => previousID)
-          .map(({ referenceID, previousID }) => ({ id: referenceID, previousID }));
-
-        calls.push({
-          targetServiceName,
-          referencesInfo: { referenceServiceName, referenceIDs, previousIDs },
-          notificationsIDs: callNotifications.map(({ id }) => id),
-        });
+      group.referenceIDs.add(referenceID);
+      group.notificationsIDs.push(id);
+      if (previousID) {
+        group.previousIDs.push({ id: referenceID, previousID });
       }
     }
 
-    return calls;
+    // 2. in the order of the services: the changed users are done before the changed students, ...
+    const servicesNames = ResyncTargetsService.getServicesNames();
+    const getOrder = (serviceName) => servicesNames.indexOf(serviceName);
+    const sortedGroups = Object.values(groups).sort((a, b) => {
+      const order = getOrder(a.referenceServiceName) - getOrder(b.referenceServiceName);
+      return order || getOrder(a.targetServiceName) - getOrder(b.targetServiceName);
+    });
+
+    return sortedGroups.map((group) => ({ ...group, referenceIDs: [...group.referenceIDs] }));
   },
 
   /**
    * notify a target service again of the changed objects of another one, and wait for the end of its work
-   * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lock)
-   * call: { targetServiceName, referencesInfo } (getCalls)
+   * lockedSchool: the school, locked by this work (ResyncSchoolsService.lockSchoolForNotifications)
+   * notifications: { referenceServiceName, targetServiceName, referenceIDs, previousIDs } the ones between these two
+   *   services (groupNotificationsByServices)
    * returns { status, value: count of the changed objects } or { status, error }
    */
-  notifyTarget: async (lockedSchool, call, _ctx) => {
-    const { targetServiceName, referencesInfo } = call;
-    const { referenceServiceName, referenceIDs } = referencesInfo;
+  notifyTargetService: async (lockedSchool, notifications, _ctx) => {
+    const { referenceServiceName, targetServiceName, referenceIDs, previousIDs } = notifications;
     console.log(
       `\n${ResyncConstants.ServiceName}: ${targetServiceName} is notified of ${referenceIDs.length} ${referenceServiceName}`
     );
 
     // the schools: only the users service references them, the others only drop the collections of a deleted school
-    const isSchools = referenceServiceName === SchoolsRest.Constants.ServiceName;
-    if (isSchools && targetServiceName !== UsersRest.Constants.ServiceName) {
+    const isSchoolsService = referenceServiceName === SchoolsRest.Constants.ServiceName;
+    if (isSchoolsService && targetServiceName !== UsersRest.Constants.ServiceName) {
       return await ResyncTargetsService.notifyDeletedSchools(targetServiceName, referenceIDs, _ctx);
     }
 
@@ -144,7 +143,8 @@ const Private = {
       return rJob;
     }
 
-    return await ResyncTargetsService.resync(lockedSchool, rJob.value, referencesInfo, _ctx);
+    const referencesInfo = { referenceServiceName, referenceIDs, previousIDs };
+    return await ResyncTargetsService.resyncTargetService(lockedSchool, rJob.value, referencesInfo, _ctx);
   },
 };
 
@@ -164,24 +164,24 @@ const Public = {
       return r;
     }
 
-    // 2. the school has notifications now; after they were saved (see ResyncSchoolsService.lockToNotify)
-    const rSet = await ResyncSchoolsService.setHasNotifications(_ctx.tenantID, _ctx);
+    // 2. the school has notifications now; after they were saved (see ResyncSchoolsService.lockSchoolForNotifications)
+    const rSet = await ResyncSchoolsService.setSchoolHasNotifications(_ctx.tenantID, _ctx);
     return rSet.error ? rSet : { status: 201, value: r.value.length };
   },
 
   /**
    * delete the notifications that are not needed anymore, after a resync of all the references of a school (the tenant
    * of _ctx)
-   * targetsNames: the services that the resync has updated
+   * targetServicesNames: the services that the resync has updated
    * startedAt: when the resync started; the ones that were saved after it stay, they can be about newer changes
    * returns { status, value: deleted count } or { status, error }
    */
-  deleteAll: async (targetsNames, startedAt, _ctx) => {
+  deleteAll: async (targetServicesNames, startedAt, _ctx) => {
     const config = await Private.getConfig(_ctx);
 
     // the changes of the schools stay: they are saved in the Portal School, and they are for the users of every school
     const filter = {
-      targetServiceName: { $in: targetsNames },
+      targetServiceName: { $in: targetServicesNames },
       referenceServiceName: { $ne: SchoolsRest.Constants.ServiceName },
       createdTimestamp: { $lt: startedAt },
     };
@@ -191,12 +191,12 @@ const Public = {
   /**
    * notify the target services again, for all the saved notifications of a school (the tenant of _ctx)
    * when a target service fails its notifications stay saved, and the other services are still done
-   * lockedSchool: the school, locked by this work (ResyncSchoolsService.lockToNotify)
+   * lockedSchool: the school, locked by this work (ResyncSchoolsService.lockSchoolForNotifications)
    * returns { status, value: count of the changed objects } or { status, error } (the first failure)
    */
-  notifyAll: async (lockedSchool, _ctx) => {
+  notifyAllTargetServices: async (lockedSchool, _ctx) => {
     const config = await Private.getConfig(_ctx);
-    const failedTargets = []; // the names of the services that failed: they are not called again now
+    const failedTargetServicesNames = new Set(); // they are not called again now
     let failure = null; // the first failure (the other services are still done)
     let changedCount = 0;
 
@@ -215,26 +215,26 @@ const Public = {
           break; // these were all
         }
 
-        for (const call of Private.getCalls(rNotifications.value)) {
-          const { targetServiceName, notificationsIDs } = call;
-          if (failedTargets.includes(targetServiceName)) {
+        for (const notifications of Private.groupNotificationsByServices(rNotifications.value)) {
+          const { targetServiceName, notificationsIDs } = notifications;
+          if (failedTargetServicesNames.has(targetServiceName)) {
             continue;
           }
 
           // 2. keep the school locked; another process has it now: it does the rest of them
-          const rLock = await ResyncSchoolsService.extendLock(lockedSchool, _ctx);
+          const rLock = await ResyncSchoolsService.extendSchoolLock(lockedSchool, _ctx);
           if (rLock.error) {
             return rLock;
           }
 
           // 3. the target service updates its objects
-          const rTarget = await Private.notifyTarget(lockedSchool, call, _ctx);
+          const rTarget = await Private.notifyTargetService(lockedSchool, notifications, _ctx);
           if (rTarget.error) {
             console.log(
               `\n${ResyncConstants.ServiceName}: ${targetServiceName} was not updated: ${rTarget.status} ${rTarget.error.message}`
             );
             failure ??= rTarget;
-            failedTargets.push(targetServiceName);
+            failedTargetServicesNames.add(targetServiceName);
             continue;
           }
           changedCount += rTarget.value;

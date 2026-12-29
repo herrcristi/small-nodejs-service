@@ -16,6 +16,7 @@
  */
 const EventsRest = require('../rest/events.rest.js');
 const JobsRest = require('../rest/jobs.rest.js');
+const SchoolsRest = require('../rest/schools.rest.js');
 const UsersRest = require('../rest/users.rest.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 
@@ -38,7 +39,7 @@ const Private = {
       return _ctx;
     }
 
-    const jobCtx = { ..._ctx, tenantID: process.env.SMALL_API_PORTAL_SCHOOL_ID };
+    const jobCtx = { ..._ctx, tenantID: SchoolsRest.getPortalSchoolID() };
     if (!jobCtx.userID) {
       jobCtx.userID = EventsRest.Constants.NoLoginUsers.Anonymous;
       jobCtx.username = EventsRest.Constants.NoLoginUsers.Anonymous;

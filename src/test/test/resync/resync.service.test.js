@@ -24,9 +24,11 @@ describe('Resync Service', function () {
   const portalID = SchoolsRest.getPortalSchoolID();
   const fail = { status: 500, error: { message: 'Failed' } };
   const conflict = { status: 409, error: { message: 'Locked' } };
-  const lockedSchool = { id: 'school1', lockID: 'L1', failedTargets: null };
-  const result = { lastResyncTimestamp: '2026-12-28T10:00:00.000Z', failedTargets: null };
-  const targetsNames = ['users', 'students'];
+  const lockedSchool = { id: 'school1', lockID: 'L1', failedTargetServicesNames: null };
+  const startedAt = '2026-12-28T10:00:00.000Z';
+  const result = { startedAt, isCancelled: false, failedTargetServicesNames: [] };
+  const doneInfo = { lastResyncTimestamp: startedAt, failedTargetServicesNames: null };
+  const targetServicesNames = ['users', 'students'];
   const job = { id: 'job1', innerJobs: [{ id: 'J1' }, { id: 'J2' }] };
 
   // the works in the background that can go on do it
@@ -39,16 +41,16 @@ describe('Resync Service', function () {
     sinon.stub(SchoolsRest, 'getAll').resolves({ status: 200, value: [{ id: 'school1', name: 'North' }] });
     sinon.stub(SchoolsRest, 'getAllByIDs').resolves({ status: 200, value: [] });
     sinon.stub(EventsRest, 'raiseEventForObject').resolves({ status: 201 });
-    for (const fn of ['lock', 'lockToNotify', 'lockToResync']) {
+    for (const fn of ['lockSchool', 'lockSchoolForNotifications', 'lockSchoolForResync']) {
       sinon.stub(ResyncSchoolsService, fn).resolves({ status: 200, value: lockedSchool });
     }
-    sinon.stub(ResyncSchoolsService, 'unlock').resolves({ status: 200, value: {} });
-    sinon.stub(ResyncSchoolsService, 'postResync').resolves({ status: 201, value: {} });
-    sinon.stub(ResyncSchoolsService, 'getAllIDs').resolves({ status: 200, value: ['school1'] });
+    sinon.stub(ResyncSchoolsService, 'unlockSchool').resolves({ status: 200, value: {} });
+    sinon.stub(ResyncSchoolsService, 'postSchoolResync').resolves({ status: 201, value: {} });
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsIDs').resolves({ status: 200, value: ['school1'] });
     sinon.stub(ResyncJobsService, 'post').resolves({ status: 201, value: job });
-    sinon.stub(ResyncTargetsService, 'getTargetsNames').returns(targetsNames);
+    sinon.stub(ResyncTargetsService, 'getTargetServicesNames').returns(targetServicesNames);
     sinon.stub(ResyncAllService, 'resyncAll').resolves(result);
-    sinon.stub(ResyncNotificationsService, 'notifyAll').resolves({ status: 200, value: 1 });
+    sinon.stub(ResyncNotificationsService, 'notifyAllTargetServices').resolves({ status: 200, value: 1 });
   });
 
   afterEach(async function () {
@@ -56,7 +58,7 @@ describe('Resync Service', function () {
   });
 
   after(async function () {
-    // the timers as at the start
+    // the timer as at the start
     await ResyncService.init();
   });
 
@@ -127,25 +129,27 @@ describe('Resync Service', function () {
 
     // check: answered, the work still runs
     chai.expect(res).to.deep.equal({ status: 202, value: { id: 'school1', jobID: 'job1' } });
-    chai.expect(ResyncSchoolsService.unlock.callCount).to.equal(0);
+    chai.expect(ResyncSchoolsService.unlockSchool.callCount).to.equal(0);
     const school = { id: 'school1', name: 'North' };
-    chai.expect(ResyncJobsService.post.args).to.deep.equal([[school, targetsNames, _ctx]]);
+    chai.expect(ResyncJobsService.post.args).to.deep.equal([[school, targetServicesNames, _ctx]]);
     const target = { id: 'school1', name: 'North', type: 'resync' };
     chai.expect(EventsRest.raiseEventForObject.args).to.deep.equal([['resync', 'start', target, {}, _ctx]]);
 
     // the work is of the school, nobody is logged in
-    chai.expect(ResyncTargetsService.getTargetsNames.firstCall.args[0]).to.include({ tenantID: 'school1' });
+    chai.expect(ResyncTargetsService.getTargetServicesNames.firstCall.args[0]).to.include({ tenantID: 'school1' });
     const [workSchool, workJob, workCtx] = ResyncAllService.resyncAll.firstCall.args;
     chai.expect([workSchool, workJob]).to.deep.equal([lockedSchool, job]);
     chai.expect(workCtx).to.include({ tenantID: 'school1', userID: 'resync', username: 'resync' });
-    chai.expect(ResyncSchoolsService.lockToNotify.callCount).to.equal(0);
+    chai.expect(ResyncSchoolsService.lockSchoolForNotifications.callCount).to.equal(0);
     endResync(result);
     await waitNextTurn();
 
-    // unlocked with its next time, then notified for what was saved meanwhile
-    chai.expect(ResyncSchoolsService.unlock.firstCall.args).to.deep.equal([lockedSchool, result, workCtx]);
-    chai.expect(ResyncSchoolsService.lockToNotify.calledAfter(ResyncSchoolsService.unlock)).to.equal(true);
-    chai.expect(ResyncNotificationsService.notifyAll.args).to.deep.equal([[lockedSchool, workCtx]]);
+    // unlocked with the time of this resync, then notified for what was saved meanwhile
+    chai.expect(ResyncSchoolsService.unlockSchool.firstCall.args).to.deep.equal([lockedSchool, doneInfo, workCtx]);
+    chai
+      .expect(ResyncSchoolsService.lockSchoolForNotifications.calledAfter(ResyncSchoolsService.unlockSchool))
+      .to.equal(true);
+    chai.expect(ResyncNotificationsService.notifyAllTargetServices.args).to.deep.equal([[lockedSchool, workCtx]]);
 
     // the work throws: only logged
     ResyncAllService.resyncAll.rejects(new Error('Stopped'));
@@ -158,65 +162,77 @@ describe('Resync Service', function () {
   it('should refuse the resync that can not start', async () => {
     // the first resync of the school: it gets its record
     const notFound = { status: 404, error: { message: 'Not found' } };
-    ResyncSchoolsService.lock.onFirstCall().resolves(notFound);
+    ResyncSchoolsService.lockSchool.onFirstCall().resolves(notFound);
     chai.expect((await ResyncService.resyncOneSchool('school1', _ctx)).status).to.equal(202);
-    chai.expect(ResyncSchoolsService.postResync.callCount).to.equal(1);
-    chai.expect(ResyncSchoolsService.lock.args.map(([id]) => id)).to.deep.equal(['school1', 'school1']);
+    chai.expect(ResyncSchoolsService.postSchoolResync.callCount).to.equal(1);
+    chai.expect(ResyncSchoolsService.lockSchool.args.map(([id]) => id)).to.deep.equal(['school1', 'school1']);
 
     ResyncJobsService.post.resetHistory();
-    ResyncSchoolsService.lock.resolves(conflict);
+    ResyncSchoolsService.lockSchool.resolves(conflict);
     const res = await ResyncService.resyncOneSchool('school1', _ctx);
     const msg = 'The resync of this school is already in progress';
     chai.expect([res.status, res.error.message]).to.deep.equal([409, msg]);
-    ResyncSchoolsService.lock.resolves(fail);
+    ResyncSchoolsService.lockSchool.resolves(fail);
     chai.expect(await ResyncService.resyncOneSchool('school1', _ctx)).to.deep.equal(fail);
-    ResyncSchoolsService.lock.resolves(notFound);
-    ResyncSchoolsService.postResync.resolves(fail);
+    ResyncSchoolsService.lockSchool.resolves(notFound);
+    ResyncSchoolsService.postSchoolResync.resolves(fail);
     chai.expect(await ResyncService.resyncOneSchool('school1', _ctx)).to.deep.equal(fail);
 
     // an unknown school is not locked
-    ResyncSchoolsService.lock.resetHistory();
+    ResyncSchoolsService.lockSchool.resetHistory();
     SchoolsRest.getOne.resolves(notFound);
     chai.expect(await ResyncService.resyncOneSchool('unknown', _ctx)).to.deep.equal(notFound);
-    chai.expect(ResyncSchoolsService.lock.callCount).to.equal(0);
+    chai.expect(ResyncSchoolsService.lockSchool.callCount).to.equal(0);
     chai.expect(ResyncJobsService.post.callCount).to.equal(0);
 
     // the jobs service does not answer: nothing is done, the school is unlocked
     SchoolsRest.getOne.resolves({ status: 200, value: { id: 'school1', name: 'North' } });
-    ResyncSchoolsService.lock.reset();
-    ResyncSchoolsService.lock.resolves({ status: 200, value: lockedSchool });
+    ResyncSchoolsService.lockSchool.reset();
+    ResyncSchoolsService.lockSchool.resolves({ status: 200, value: lockedSchool });
     ResyncJobsService.post.resolves(fail);
-    ResyncSchoolsService.unlock.resetHistory();
+    ResyncSchoolsService.unlockSchool.resetHistory();
     ResyncAllService.resyncAll.resetHistory();
     EventsRest.raiseEventForObject.resetHistory();
     chai.expect(await ResyncService.resyncOneSchool('school1', _ctx)).to.deep.equal(fail);
-    chai.expect(ResyncSchoolsService.unlock.args).to.deep.equal([[lockedSchool, {}, _ctx]]);
+    chai.expect(ResyncSchoolsService.unlockSchool.args).to.deep.equal([[lockedSchool, {}, _ctx]]);
     chai.expect(ResyncAllService.resyncAll.callCount).to.equal(0);
     chai.expect(EventsRest.raiseEventForObject.callCount).to.equal(0);
   }).timeout(10000);
 
   /**
-   * the saved notifications of the schools, every minute; a school that another process locked is left to it, and one
-   * that fails has notifications for the next minute
+   * the saved notifications of the schools; a school that another process locked is left to it, and one that fails has
+   * notifications for the next time
    */
   it('should notify all the schools with saved notifications', async () => {
     const schools = ['A', 'B', 'C', 'D'].map((id) => ({ id }));
-    sinon.stub(ResyncSchoolsService, 'getAllToNotify').resolves({ status: 200, value: schools });
-    ResyncSchoolsService.lockToNotify.onSecondCall().resolves(conflict);
-    const { notifyAll } = ResyncNotificationsService;
-    notifyAll.onSecondCall().resolves(fail);
-    notifyAll.onThirdCall().rejects(new Error('Stopped'));
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsWithNotifications').resolves({ status: 200, value: schools });
+    ResyncSchoolsService.lockSchoolForNotifications.onSecondCall().resolves(conflict);
+    const { notifyAllTargetServices } = ResyncNotificationsService;
+    notifyAllTargetServices.onSecondCall().resolves(fail);
+    notifyAllTargetServices.onThirdCall().rejects(new Error('Stopped'));
 
-    chai.expect(await ResyncService.notifyAllSchools()).to.deep.equal({ status: 200, value: 4 });
-    chai.expect(ResyncSchoolsService.lockToNotify.args.map(([id]) => id)).to.deep.equal(['A', 'B', 'C', 'D']);
-    chai.expect(notifyAll.args.map(([, ctx]) => ctx.tenantID)).to.deep.equal(['A', 'C', 'D']);
+    // call: the first failure is returned, all of them are done
+    chai.expect(await ResyncService.notifyAllSchools()).to.deep.equal(fail);
+    chai
+      .expect(ResyncSchoolsService.lockSchoolForNotifications.args.map(([id]) => id))
+      .to.deep.equal(['A', 'B', 'C', 'D']);
+    chai.expect(notifyAllTargetServices.args.map(([, ctx]) => ctx.tenantID)).to.deep.equal(['A', 'C', 'D']);
 
     // the last one was stopped in the middle: its lock expires
-    const results = ResyncSchoolsService.unlock.args.map(([, item]) => item);
+    const results = ResyncSchoolsService.unlockSchool.args.map(([, item]) => item);
     chai.expect(results).to.deep.equal([{}, { hasNotifications: true }]);
     chai.expect(ResyncJobsService.post.callCount).to.equal(0);
 
-    ResyncSchoolsService.getAllToNotify.resolves(fail);
+    // a school of another process, or that was just deleted, is not a failure
+    ResyncSchoolsService.getAllSchoolsWithNotifications.resolves({ status: 200, value: [{ id: 'B' }] });
+    for (const status of [409, 404]) {
+      ResyncSchoolsService.lockSchoolForNotifications.resolves({ status, error: { message: 'Not locked' } });
+      chai.expect(await ResyncService.notifyAllSchools()).to.deep.equal({ status: 200, value: 1 });
+    }
+    ResyncSchoolsService.lockSchoolForNotifications.resolves(fail);
+    chai.expect(await ResyncService.notifyAllSchools()).to.deep.equal(fail);
+
+    ResyncSchoolsService.getAllSchoolsWithNotifications.resolves(fail);
     chai.expect(await ResyncService.notifyAllSchools()).to.deep.equal(fail);
   }).timeout(10000);
 
@@ -230,41 +246,45 @@ describe('Resync Service', function () {
       { id: 'B', name: 'B' },
     ];
     SchoolsRest.getAll.resolves({ status: 200, value: schools });
-    ResyncSchoolsService.getAllIDs.resolves({ status: 200, value: ['A', 'new', 'deleted'] });
+    ResyncSchoolsService.getAllSchoolsIDs.resolves({ status: 200, value: ['A', 'new', 'deleted'] });
     SchoolsRest.getAllByIDs.resolves({ status: 200, value: [{ id: 'new', name: 'New' }] });
     const stubDrop = sinon.stub(ResyncDatabase, 'drop').resolves({ status: 200, value: true });
-    const stubDelete = sinon.stub(ResyncSchoolsService, 'delete').resolves({ status: 200, value: true });
+    const stubDelete = sinon.stub(ResyncSchoolsService, 'deleteSchoolResync').resolves({ status: 200, value: true });
     const toResync = [{ id: 'A' }, { id: 'new' }, { id: 'deleted' }];
-    sinon.stub(ResyncSchoolsService, 'getAllToResync').resolves({ status: 200, value: toResync });
-    ResyncSchoolsService.lockToResync.onFirstCall().resolves(conflict);
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves({ status: 200, value: toResync });
+    ResyncSchoolsService.lockSchoolForResync.onFirstCall().resolves(conflict);
 
     // call
     chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal({ status: 200, value: 2 });
 
     // check
-    chai.expect(ResyncSchoolsService.postResync.args.map(([id]) => id)).to.deep.equal(['B']);
+    chai.expect(ResyncSchoolsService.postSchoolResync.args.map(([id]) => id)).to.deep.equal(['B']);
     chai.expect(stubDrop.args.map(([ctx]) => ctx.tenantID)).to.deep.equal(['deleted']);
     chai.expect(stubDelete.args.map(([id]) => id)).to.deep.equal(['deleted']);
-    chai.expect(ResyncSchoolsService.lockToResync.args.map(([id]) => id)).to.deep.equal(['A', 'new']);
+    chai.expect(ResyncSchoolsService.lockSchoolForResync.args.map(([id]) => id)).to.deep.equal(['A', 'new']);
     chai.expect(ResyncJobsService.post.args.map(([school]) => school.id)).to.deep.equal(['new']);
     const [, names, ctx, options] = ResyncJobsService.post.firstCall.args;
-    chai.expect([names, options]).to.deep.equal([targetsNames, { isRetry: false }]);
+    chai.expect([names, options]).to.deep.equal([targetServicesNames, { isInternal: false }]);
     chai.expect(ctx).to.include({ tenantID: 'new', userID: 'resync' });
-    chai.expect(ResyncSchoolsService.unlock.firstCall.args[1]).to.deep.equal(result);
+    chai.expect(ResyncSchoolsService.unlockSchool.firstCall.args[1]).to.deep.equal(doneInfo);
 
     // no job: the school is unlocked, its time did not change
     ResyncAllService.resyncAll.resetHistory();
     ResyncJobsService.post.resolves(fail);
-    await ResyncService.resyncAllSchools();
+    chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal(fail);
     chai.expect(ResyncAllService.resyncAll.callCount).to.equal(0);
-    chai.expect(ResyncSchoolsService.unlock.lastCall.args[1]).to.deep.equal({});
+    chai.expect(ResyncSchoolsService.unlockSchool.lastCall.args[1]).to.deep.equal({});
+
+    // a failure of the database, not another process
+    ResyncSchoolsService.lockSchoolForResync.resolves(fail);
+    chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal(fail);
 
     // failures: nothing is removed when the schools can not be read
     stubDrop.resetHistory();
-    ResyncSchoolsService.getAllToResync.resolves(fail);
+    ResyncSchoolsService.getAllSchoolsToResync.resolves(fail);
     SchoolsRest.getAllByIDs.resolves({ status: 200, value: [{ id: 'new' }, { id: 'deleted' }] });
     chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal(fail);
-    for (const stub of [SchoolsRest.getAllByIDs, SchoolsRest.getAll, ResyncSchoolsService.getAllIDs]) {
+    for (const stub of [SchoolsRest.getAllByIDs, SchoolsRest.getAll, ResyncSchoolsService.getAllSchoolsIDs]) {
       stub.resolves(fail);
       chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal(fail);
     }
@@ -272,53 +292,102 @@ describe('Resync Service', function () {
   }).timeout(10000);
 
   /**
-   * a resync that failed: every minute, only the services that failed, and the admins do not see these jobs; a service
-   * that is not in the list anymore is not called, then all of them are
+   * a regular resync that failed: the next time only the services that failed, and the admins do not see these jobs; a
+   * service that is not in the list anymore is not called, then all of them are
    */
   it('should call again only the services that failed', async () => {
     SchoolsRest.getAll.resolves({ status: 200, value: [{ id: 'school1', name: 'North' }] });
-    sinon.stub(ResyncSchoolsService, 'getAllToResync').resolves({ status: 200, value: [{ id: 'school1' }] });
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves({ status: 200, value: [{ id: 'school1' }] });
     const calls = [
       [['students'], ['students'], true],
       [['students', 'renamed'], ['students'], true],
-      [['renamed'], targetsNames, false],
-      [null, targetsNames, false],
+      [['renamed'], targetServicesNames, false],
+      [null, targetServicesNames, false],
     ];
-    for (const [failedTargets, names, isRetry] of calls) {
-      ResyncSchoolsService.lockToResync.resolves({ status: 200, value: { ...lockedSchool, failedTargets } });
+    for (const [failedTargetServicesNames, names, isInternal] of calls) {
+      ResyncSchoolsService.lockSchoolForResync.resolves({
+        status: 200,
+        value: { ...lockedSchool, failedTargetServicesNames },
+      });
       await ResyncService.resyncAllSchools();
       const [, postedNames, , options] = ResyncJobsService.post.lastCall.args;
-      chai.expect([postedNames, options]).to.deep.equal([names, { isRetry }]);
+      chai.expect([postedNames, options]).to.deep.equal([names, { isInternal }]);
     }
   }).timeout(10000);
 
   /**
-   * the timers: both every minute; a work that still runs is not started again
+   * what a resync changes in the record of the school: a regular one that failed is done again, only by the services
+   * that failed; one that an admin asked for is not, when it failed or was cancelled
    */
-  it('should do the regular works with timers', async () => {
-    const clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    let end = null;
-    const stubNotify = sinon.stub(ResyncSchoolsService, 'getAllToNotify');
-    stubNotify.returns(new Promise((resolve) => (end = resolve)));
-    const stubResync = sinon.stub(ResyncSchoolsService, 'getAllToResync').rejects(new Error('Stopped'));
-    const settle = async () => await new Promise((resolve) => setImmediate(resolve));
+  it('should do again only a regular resync', async () => {
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves({ status: 200, value: [{ id: 'school1' }] });
+    const failedResult = { ...result, failedTargetServicesNames: ['students'] };
+    const cancelledResult = { ...result, isCancelled: true };
+    const cases = [
+      { ofResync: result, regular: doneInfo, asked: doneInfo },
+      { ofResync: failedResult, regular: { failedTargetServicesNames: ['students'] }, asked: {} },
+      { ofResync: cancelledResult, regular: doneInfo, asked: {} },
+    ];
+    for (const { ofResync, regular, asked } of cases) {
+      ResyncAllService.resyncAll.resolves(ofResync);
+      const isFailed = ofResync === failedResult;
+
+      ResyncSchoolsService.unlockSchool.resetHistory();
+      chai.expect((await ResyncService.resyncAllSchools()).status).to.equal(isFailed ? 500 : 200);
+      chai.expect(ResyncSchoolsService.unlockSchool.firstCall.args[1]).to.deep.equal(regular);
+
+      ResyncSchoolsService.unlockSchool.resetHistory();
+      chai.expect((await ResyncService.resyncOneSchool('school1', _ctx)).status).to.equal(202);
+      await waitNextTurn();
+      chai.expect(ResyncSchoolsService.unlockSchool.firstCall.args[1]).to.deep.equal(asked);
+    }
+  }).timeout(10000);
+
+  /**
+   * the timer: every minute after the end of the works, or 5 minutes after a failure
+   */
+  it('should do the regular works with a timer', async () => {
+    const { TimerInterval, TimerRetryInterval } = ResyncConstants;
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true });
+    const none = { status: 200, value: [] };
+    const stubNotify = sinon.stub(ResyncSchoolsService, 'getAllSchoolsWithNotifications').resolves(none);
+    const stubResync = sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves(none);
+    const wait = async (time) => {
+      clock.tick(time);
+      await waitNextTurn();
+      return [stubNotify.callCount, stubResync.callCount];
+    };
+
+    // once, also when it is started again
     await ResyncService.init();
+    await ResyncService.init();
+    chai.expect(await wait(TimerInterval - 1)).to.deep.equal([0, 0]);
+    chai.expect(await wait(1)).to.deep.equal([1, 1]);
 
-    // the notifications still run, the resync does not wait for them
-    clock.tick(ResyncConstants.TimerInterval);
-    await settle();
-    clock.tick(ResyncConstants.TimerInterval);
-    await settle();
-    chai.expect(stubNotify.callCount).to.equal(1);
-    chai.expect(stubResync.callCount).to.equal(2);
+    // the notifications still run: nothing is started again
+    let end = null;
+    stubNotify.returns(new Promise((resolve) => (end = resolve)));
+    chai.expect(await wait(TimerInterval)).to.deep.equal([2, 1]);
+    chai.expect(await wait(TimerRetryInterval)).to.deep.equal([2, 1]);
 
-    // they ended: again the next minute
+    // they failed: the resync is still done, and the next time is in 5 minutes
     end(fail);
-    await settle();
-    clock.tick(ResyncConstants.TimerInterval);
-    await settle();
-    chai.expect(stubNotify.callCount).to.equal(2);
-    chai.expect(stubResync.callCount).to.equal(3);
+    chai.expect(await wait(0)).to.deep.equal([2, 2]);
+    stubNotify.resolves(none);
+    chai.expect(await wait(TimerRetryInterval - 1)).to.deep.equal([2, 2]);
+    chai.expect(await wait(1)).to.deep.equal([3, 3]);
+
+    // the resync fails, or throws
+    stubResync.onCall(3).resolves(fail);
+    stubResync.onCall(4).rejects(new Error('Stopped'));
+    chai.expect(await wait(TimerInterval)).to.deep.equal([4, 4]);
+    for (const count of [5, 6]) {
+      chai.expect(await wait(TimerInterval)).to.deep.equal([count - 1, count - 1]);
+      chai.expect(await wait(TimerRetryInterval - TimerInterval)).to.deep.equal([count, count]);
+    }
+
+    // everything is done: every minute
+    chai.expect(await wait(TimerInterval)).to.deep.equal([7, 7]);
   }).timeout(10000);
 
   /**
@@ -331,7 +400,7 @@ describe('Resync Service', function () {
 
     // its record can not be removed: the failure is returned (the regular resync does it again)
     sinon.stub(ResyncDatabase, 'drop').resolves({ status: 200, value: true });
-    sinon.stub(ResyncSchoolsService, 'delete').resolves(fail);
+    sinon.stub(ResyncSchoolsService, 'deleteSchoolResync').resolves(fail);
     const notification = { serviceName: 'schools', removed: [{ id: 'school1' }] };
     chai.expect(await ResyncReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
   }).timeout(10000);

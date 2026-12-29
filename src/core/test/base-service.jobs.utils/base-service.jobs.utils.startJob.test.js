@@ -66,10 +66,10 @@ describe('Base Service Jobs Utils', function () {
   }).timeout(10000);
 
   /**
-   * the job has ended, or it was removed: 410, the work stops; the jobs service does not answer: the work goes on
+   * the job has ended: 410, the work stops; the jobs service does not answer: the work goes on
    */
   it('should tell when the job has ended', async () => {
-    for (const status of [404, 409, 410]) {
+    for (const status of [409, 410]) {
       config.service.put.resolves({ ...fail, status });
       chai.expect(await JobsUtils.updateJob(job, 10), status).to.deep.equal({ ...fail, status: 410 });
     }

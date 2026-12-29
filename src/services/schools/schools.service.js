@@ -120,7 +120,7 @@ const Private = {
       const _ctx = {
         reqID: 'SchoolsPendingCleanup',
         lang: 'en',
-        tenantID: process.env.SMALL_API_PORTAL_SCHOOL_ID,
+        tenantID: SchoolsRest.getPortalSchoolID(),
         userID: cleanupUser,
         username: cleanupUser,
       };
@@ -239,8 +239,9 @@ const Private = {
   /**
    * check whether the ID belongs to the protected portal school
    */
-  isPortalSchool: (schoolID) =>
-    !!process.env.SMALL_API_PORTAL_SCHOOL_ID && schoolID === process.env.SMALL_API_PORTAL_SCHOOL_ID,
+  isPortalSchool: (schoolID) => {
+    return SchoolsRest.isPortalTenant({ tenantID: schoolID });
+  },
 };
 
 const Public = {
@@ -284,9 +285,10 @@ const Public = {
 
     // exclude the portal school from the managed list of a user (a call of another service reads the targets of its
     // references: the portal school too)
-    if (process.env.SMALL_API_PORTAL_SCHOOL_ID && !req.isS2SCall) {
+    const portalSchoolID = SchoolsRest.getPortalSchoolID();
+    if (portalSchoolID && !req.isS2SCall) {
       filter.filter = {
-        $and: [filter.filter || {}, { id: { $ne: process.env.SMALL_API_PORTAL_SCHOOL_ID } }],
+        $and: [filter.filter || {}, { id: { $ne: portalSchoolID } }],
       };
     }
 

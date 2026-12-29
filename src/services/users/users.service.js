@@ -211,7 +211,7 @@ const Private = {
       const _ctx = {
         reqID: 'UsersPendingCleanup',
         lang: 'en',
-        tenantID: process.env.SMALL_API_PORTAL_SCHOOL_ID,
+        tenantID: SchoolsRest.getPortalSchoolID(),
         userID: cleanupUser,
         username: cleanupUser,
       };
@@ -268,14 +268,6 @@ const Private = {
     lastModifiedTimestamp: 1,
     modifiedCount: 1,
     _lang_en: 1,
-  },
-
-  /**
-   * the portal school is the tenant of the request (only portal admins can select it)
-   */
-  isPortalTenant: (_ctx) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    return !!portalSchoolID && _ctx.tenantID === portalSchoolID;
   },
 
   /**
@@ -390,7 +382,7 @@ const Private = {
     if (objID === _ctx.userID) {
       return { status: 200, value: Private.Access.Self };
     }
-    if (Private.isPortalTenant(_ctx)) {
+    if (SchoolsRest.isPortalTenant(_ctx)) {
       return { status: 200, value: Private.Access.Portal };
     }
 
@@ -597,7 +589,7 @@ const Public = {
    * returns: { status, value: {data, meta} } or { status, error }
    */
   getAllForReq: async (req, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 
@@ -623,7 +615,7 @@ const Public = {
    * returns: { status, value: {data, meta} } or { status, error }
    */
   getSchoolMembersForReq: async (schoolID, role, req, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 
@@ -643,7 +635,7 @@ const Public = {
    */
   getPortalAdminsForReq: async (req, _ctx) => {
     return await Public.getSchoolMembersForReq(
-      process.env.SMALL_API_PORTAL_SCHOOL_ID,
+      SchoolsRest.getPortalSchoolID(),
       UsersConstants.Roles.PortalAdmin,
       req,
       _ctx
@@ -665,7 +657,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   deleteSchoolAdmin: async (schoolID, objID, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 
@@ -940,7 +932,7 @@ const Public = {
    * active <-> disabled, pending -> active | disabled, never back to pending; a portal admin can not disable itself
    */
   putStatus: async (objID, objInfo, _ctx, action = Private.Action.PutStatus) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 
@@ -1133,7 +1125,7 @@ const Public = {
    * active <-> disabled, pending -> active | disabled, never back to pending; a portal admin can not disable itself
    */
   patchStatus: async (objID, patchInfo, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 

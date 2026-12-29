@@ -9,7 +9,7 @@
  * 1. the classes service has the change: it notifies the students service, and after the last failed attempt it calls
  *    the resync service: post({ serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] })
  * 2. the resync service saves the id of the class and the service to call (ResyncNotificationsService.post)
- * 3. every minute, until it succeeds, the resync service calls the students service (notifyAllSchools):
+ * 3. in a minute at most, the resync service calls the students service (notifyAllSchools):
  *    resync({ job, referenceServiceName: 'classes', referenceIDs: ['math'] })
  * 4. the students service reads math from the classes service, as it is now, and updates classes[] of its own students
  * 5. the resync service sees the end of this work in its job, and removes the saved notification
@@ -21,11 +21,13 @@
  * (resyncAllSchools), or when an admin asks for it (resyncOneSchool), see ResyncAllService
  * 1. when it is done, the notifications that were saved before it are deleted: their references are updated
  * 2. the school is notified right after it (notifyOneSchool), for the notifications that were saved meanwhile
- * 3. the services that failed are called again every minute, until they succeed
+ *
+ * a timer does the regular works, notifyAllSchools and resyncAllSchools, every minute; when something fails, the next
+ * time is in 5 minutes, and it is done again until it succeeds. A resync that an admin asked for is not done again
  *
  * not done yet:
- * - step 4 of the example: the resync function of each target service is a placeholder, it ends its job without updating
- *   anything
+ * - step 4 of the example: the resync function of each target service is a placeholder, it ends its job without
+ *   updating anything
  */
 const Joi = require('joi');
 
@@ -71,12 +73,9 @@ const Private = {
   },
 
   /**
-   * the timers of the regular works, and if each of them still runs from the last time
-   *   notify: the saved notifications (notifyAllSchools), resync: all the references (resyncAllSchools)
-   *   they are two, because the resync of a large school takes long, and the notifications of the others do not wait
+   * the timer of the regular works (startTimer)
    */
-  Timers: { notify: null, resync: null },
-  IsRunning: { notify: false, resync: false },
+  Timer: null,
 
   /**
    * get the context for the work on a school: no user is logged in
@@ -97,9 +96,9 @@ const Private = {
    */
   getSchoolsIDs: (serviceName, targetServiceName, obj, _ctx) => {
     // a change of a school (it can be deleted, with its collections), or a call of users-auth (a login is of no school)
-    const isSchools = serviceName === SchoolsRest.Constants.ServiceName;
-    const isUsersAuth = targetServiceName === UsersAuthRest.Constants.ServiceName;
-    if (isSchools || isUsersAuth) {
+    const isSchoolsService = serviceName === SchoolsRest.Constants.ServiceName;
+    const isUsersAuthService = targetServiceName === UsersAuthRest.Constants.ServiceName;
+    if (isSchoolsService || isUsersAuthService) {
       return [SchoolsRest.getPortalSchoolID()];
     }
 
@@ -114,56 +113,83 @@ const Private = {
 
   /**
    * notify the target services again, for the saved notifications of a school; it never throws
-   * what has failed stays saved, and it is done again the next minute
+   * what has failed stays saved, for the next time
+   * returns { status, value: true, or false when there was nothing to do } or { status, error }
    */
   notifyOneSchool: async (schoolID) => {
     const _ctx = Private.getCtx(schoolID);
 
     try {
-      // 1. only one process at a time; 409: it has no notifications, or another process works on it now
-      const rLock = await ResyncSchoolsService.lockToNotify(schoolID, _ctx);
+      // 1. only one process at a time
+      // 409: it has no notifications, or another process works on it now, 404: it was deleted
+      const rLock = await ResyncSchoolsService.lockSchoolForNotifications(schoolID, _ctx);
       if (rLock.error) {
         console.log(`\n${ResyncConstants.ServiceName}: ${schoolID} is not notified now: ${rLock.status}`);
-        return;
+        return [404, 409].includes(rLock.status) ? { status: 200, value: false } : rLock;
       }
       const lockedSchool = rLock.value;
 
       // 2. notify, then unlock the school
-      const r = await ResyncNotificationsService.notifyAll(lockedSchool, _ctx);
-      await ResyncSchoolsService.unlock(lockedSchool, r.error ? { hasNotifications: true } : {}, _ctx);
+      const r = await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx);
 
-      const result = r.error ? `failed, again in a minute: ${r.error.message}` : `${r.value} objects were changed`;
+      await ResyncSchoolsService.unlockSchool(lockedSchool, r.error ? { hasNotifications: true } : {}, _ctx);
+
+      const result = r.error ? `failed, done again later: ${r.error.message}` : `${r.value} objects were changed`;
       console.log(`\n${ResyncConstants.ServiceName}: the notifications of ${schoolID}: ${result}`);
+      return r.error ? r : { status: 200, value: true };
     } catch (e) {
       // the lock expires after LockTime, then it is done again
       console.log(
         `\n${ResyncConstants.ServiceName}: the notifications of ${schoolID} failed: ${CommonUtils.getLogError(e)}`
       );
+      return { status: 500, error: { message: e.message, error: e } };
     }
   },
 
   /**
-   * update all the references of a school that was locked for it, then unlock the school
-   * lockedSchool: the value of ResyncSchoolsService.lock, job: the value of ResyncJobsService.post
-   * it never throws (nobody waits for it after a request)
+   * update all the references of a school that was locked for it, then unlock the school; it never throws
+   * lockedSchool: the value of ResyncSchoolsService.lockSchool, job: the value of ResyncJobsService.post
+   * options: { isRegular } true: the services that failed are called again the next time
+   *   false: an admin asked for it, they see the failure in the job, and it is not done again
+   * returns { status, value: true } or { status, error }
    */
-  resyncLockedSchool: async (lockedSchool, job) => {
+  resyncLockedSchool: async (lockedSchool, job, options) => {
     const { id: schoolID } = lockedSchool;
     const _ctx = Private.getCtx(schoolID);
+    let failure = null;
 
     try {
-      // 1. the work, then unlock the school with the result
+      // 1. the work
       const result = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
-      await ResyncSchoolsService.unlock(lockedSchool, result, _ctx);
       console.log(`\n${ResyncConstants.ServiceName}: the resync of ${schoolID} ended: ${JSON.stringify(result)}`);
+      const { startedAt, isCancelled, failedTargetServicesNames } = result;
+      const isFailed = !isCancelled && failedTargetServicesNames.length > 0;
+      const isDone = !isCancelled && !isFailed;
+
+      // 2. what changes in the record of the school; nothing when an admin asked for it, and it failed or was cancelled
+      let objInfo = {};
+      if (isDone || (isCancelled && options.isRegular)) {
+        // the next one is in 7 days
+        objInfo = { lastResyncTimestamp: startedAt, failedTargetServicesNames: null };
+      } else if (isFailed && options.isRegular) {
+        // its time does not change, so the services that failed are called again the next time
+        objInfo = { failedTargetServicesNames };
+      }
+      await ResyncSchoolsService.unlockSchool(lockedSchool, objInfo, _ctx);
+
+      if (isFailed) {
+        const msg = `The resync of ${schoolID} failed: ${failedTargetServicesNames.join(', ')}`;
+        failure = { status: 500, error: { message: msg, error: new Error(msg) } };
+      }
     } catch (e) {
-      // the lock expires after LockTime, then the regular resync does it again (lastResyncTimestamp did not change)
+      // the lock expires after LockTime
       console.log(`\n${ResyncConstants.ServiceName}: the resync of ${schoolID} failed: ${CommonUtils.getLogError(e)}`);
-      return;
+      return { status: 500, error: { message: e.message, error: e } };
     }
 
-    // 2. the notifications that were saved meanwhile
-    await Private.notifyOneSchool(schoolID);
+    // 3. the notifications that were saved meanwhile
+    const rNotify = await Private.notifyOneSchool(schoolID);
+    return failure || (rNotify.error ? rNotify : { status: 200, value: true });
   },
 
   /**
@@ -171,12 +197,12 @@ const Private = {
    * returns { status, value: lockedSchool } or { status, error }: 409 when another work on the school is in progress
    */
   lockSchool: async (schoolID, _ctx) => {
-    let r = await ResyncSchoolsService.lock(schoolID, _ctx);
+    let r = await ResyncSchoolsService.lockSchool(schoolID, _ctx);
 
     // a new school has no record until the next regular work (updateRecords)
     if (r.status === 404) {
-      const rPost = await ResyncSchoolsService.postResync(schoolID, _ctx);
-      r = rPost.error ? rPost : await ResyncSchoolsService.lock(schoolID, _ctx);
+      const rPost = await ResyncSchoolsService.postSchoolResync(schoolID, _ctx);
+      r = rPost.error ? rPost : await ResyncSchoolsService.lockSchool(schoolID, _ctx);
     }
 
     if (r.status === 409) {
@@ -193,7 +219,7 @@ const Private = {
    */
   updateRecords: async (_ctx) => {
     // 1. the records, then the schools: in this order a school that is created meanwhile is not taken for a deleted one
-    const rRecords = await ResyncSchoolsService.getAllIDs(_ctx);
+    const rRecords = await ResyncSchoolsService.getAllSchoolsIDs(_ctx);
     if (rRecords.error) {
       return rRecords;
     }
@@ -209,11 +235,12 @@ const Private = {
     // 2. the schools without a record
     const newIDs = [...schools.keys()].filter((id) => !recordsIDs.has(id));
     for (const id of newIDs) {
-      await ResyncSchoolsService.postResync(id, _ctx);
+      await ResyncSchoolsService.postSchoolResync(id, _ctx);
     }
 
     // 3. the records without a school: these schools are read again, on the primary, before anything of them is deleted
     const otherIDs = rRecords.value.filter((id) => !schools.has(id));
+
     const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     const rOthers = await SchoolsRest.getAllByIDs(otherIDs, { _id: 0, id: 1, name: 1 }, _ctx, readOptions);
     if (rOthers.error) {
@@ -232,64 +259,38 @@ const Private = {
   },
 
   /**
-   * the timer of the saved notifications, every TimerInterval
+   * the regular works; when something fails the next time is later (TimerRetryInterval)
    */
-  onNotifyTimer: async () => {
-    // the last time still runs
-    if (Private.IsRunning.notify) {
-      return;
-    }
+  onTimer: async () => {
+    let delay = ResyncConstants.TimerInterval;
 
-    Private.IsRunning.notify = true;
     try {
-      const r = await Public.notifyAllSchools();
-      if (r.error) {
-        console.log(`\n${ResyncConstants.ServiceName}: the schools were not notified: ${r.error.message}`);
+      const rNotify = await Public.notifyAllSchools();
+
+      const rResync = await Public.resyncAllSchools();
+
+      const error = rNotify.error || rResync.error;
+      if (error) {
+        console.log(`\n${ResyncConstants.ServiceName}: some regular works failed, done again later: ${error.message}`);
+        delay = ResyncConstants.TimerRetryInterval;
       }
     } catch (e) {
-      console.log(`\n${ResyncConstants.ServiceName}: the schools were not notified: ${CommonUtils.getLogError(e)}`);
-    } finally {
-      Private.IsRunning.notify = false;
+      console.log(`\n${ResyncConstants.ServiceName}: the regular works failed: ${CommonUtils.getLogError(e)}`);
+      delay = ResyncConstants.TimerRetryInterval;
     }
+
+    Private.startTimer(delay);
   },
 
   /**
-   * the timer of the resync of all the references, every TimerInterval
+   * start the timer of the regular works: once, after the delay (in ms); it is started again at the end of the works
+   * every process of the resync service has it, and each school is done by only one process (its lock)
    */
-  onResyncTimer: async () => {
-    // the last time still runs
-    if (Private.IsRunning.resync) {
-      return;
-    }
+  startTimer: (delay) => {
+    clearTimeout(Private.Timer); // an init again (the tests) starts it again
 
-    Private.IsRunning.resync = true;
-    try {
-      const r = await Public.resyncAllSchools();
-      if (r.error) {
-        console.log(`\n${ResyncConstants.ServiceName}: the schools were not resynced: ${r.error.message}`);
-      }
-    } catch (e) {
-      console.log(`\n${ResyncConstants.ServiceName}: the schools were not resynced: ${CommonUtils.getLogError(e)}`);
-    } finally {
-      Private.IsRunning.resync = false;
-    }
-  },
-
-  /**
-   * start the timers; every process of the resync service has them, and each school is done by only one process (its
-   * lock)
-   */
-  startTimers: () => {
-    // an init again (the tests) starts them again
-    clearInterval(Private.Timers.notify);
-    clearInterval(Private.Timers.resync);
-
-    Private.Timers.notify = setInterval(Private.onNotifyTimer, ResyncConstants.TimerInterval);
-    Private.Timers.resync = setInterval(Private.onResyncTimer, ResyncConstants.TimerInterval);
-
-    // they do not keep the process alive
-    Private.Timers.notify.unref();
-    Private.Timers.resync.unref();
+    Private.Timer = setTimeout(Private.onTimer, delay);
+    Private.Timer.unref(); // it does not keep the process alive
   },
 };
 
@@ -298,7 +299,7 @@ const Public = {
    * init
    */
   init: async () => {
-    Private.startTimers();
+    Private.startTimer(ResyncConstants.TimerInterval);
   },
 
   /**
@@ -309,7 +310,7 @@ const Public = {
     console.log(`\n${ResyncConstants.ServiceName}: drop the notifications of the deleted school ${schoolID}`);
 
     const rDrop = await ResyncDatabase.drop({ ..._ctx, tenantID: schoolID });
-    const rDelete = await ResyncSchoolsService.delete(schoolID, _ctx);
+    const rDelete = await ResyncSchoolsService.deleteSchoolResync(schoolID, _ctx);
 
     return rDelete.error && !rDrop.error ? rDelete : rDrop;
   },
@@ -333,7 +334,7 @@ const Public = {
     }
     const { serviceName, targetServiceName, objs } = v.value;
 
-    if (!ResyncTargetsService.isTarget(serviceName, targetServiceName)) {
+    if (!ResyncTargetsService.isTargetService(serviceName, targetServiceName)) {
       const msg = `${targetServiceName} is not called for the changes of ${serviceName}`;
       return { status: 400, error: { message: msg, error: new Error(msg) } };
     }
@@ -342,7 +343,12 @@ const Public = {
     // example: { school1: [{ referenceServiceName: 'classes', targetServiceName: 'students', referenceID: 'math' }] }
     const notificationsBySchool = new Map();
     for (const obj of objs) {
-      const notification = { referenceServiceName: serviceName, targetServiceName, referenceID: obj.id };
+      const notification = {
+        referenceServiceName: serviceName,
+        targetServiceName,
+        referenceID: obj.id,
+      };
+
       if (obj.previousID) {
         notification.previousID = obj.previousID;
       }
@@ -395,11 +401,11 @@ const Public = {
     }
     const lockedSchool = rLock.value;
 
-    // 3. its job; without a job nothing is done now, the regular resync does it later
-    const targetsNames = ResyncTargetsService.getTargetsNames(Private.getCtx(schoolID));
-    const rJob = await ResyncJobsService.post(school, targetsNames, { ..._ctx });
+    // 3. its job; without a job nothing is done
+    const targetServicesNames = ResyncTargetsService.getTargetServicesNames(Private.getCtx(schoolID));
+    const rJob = await ResyncJobsService.post(school, targetServicesNames, { ..._ctx });
     if (rJob.error) {
-      await ResyncSchoolsService.unlock(lockedSchool, {}, _ctx);
+      await ResyncSchoolsService.unlockSchool(lockedSchool, {}, _ctx);
       return rJob;
     }
 
@@ -409,33 +415,36 @@ const Public = {
 
     // 5. do the work
     // it can take minutes; the admin who asked for it is answered now, and the job shows the progress
-    /* no await */ Private.resyncLockedSchool(lockedSchool, rJob.value);
+    /* no await */ Private.resyncLockedSchool(lockedSchool, rJob.value, { isRegular: false });
 
     return { status: 202, value: { id: schoolID, jobID: rJob.value.id } };
   },
 
   /**
-   * regular work: notify the target services again, for the saved notifications of all the schools, a school after the
-   * other
-   * returns { status, value: count of schools } or { status, error }
+   * regular work: notify the target services again, for the saved notifications of all the schools, one after the other
+   * returns { status, value: count of schools } or { status, error } (the first failure, the next ones are still done)
    */
   notifyAllSchools: async () => {
-    const rSchools = await ResyncSchoolsService.getAllToNotify(Private.getCtx(null));
+    const rSchools = await ResyncSchoolsService.getAllSchoolsWithNotifications(Private.getCtx(null));
     if (rSchools.error) {
       return rSchools;
     }
 
+    let failure = null; // the first failure (the next schools are still done)
     for (const { id } of rSchools.value) {
-      await Private.notifyOneSchool(id);
+      const r = await Private.notifyOneSchool(id);
+      if (r.error) {
+        failure ??= r;
+      }
     }
 
-    return { status: 200, value: rSchools.value.length };
+    return failure || { status: 200, value: rSchools.value.length };
   },
 
   /**
-   * regular work: update all the references of the schools whose time has come (each school every 7 days, or every
-   * minute after a failure), a school after the other
-   * returns { status, value: count of schools } or { status, error }
+   * regular work: update all the references of the schools whose time has come, one after the other
+   * each school every 7 days; after a failure the next time, only by the services that failed
+   * returns { status, value: count of schools } or { status, error } (the first failure, the next ones are still done)
    */
   resyncAllSchools: async () => {
     // 1. every school has a record with the time of its last resync
@@ -445,43 +454,52 @@ const Public = {
     }
 
     // 2. the schools whose time has come
-    const rToResync = await ResyncSchoolsService.getAllToResync(Private.getCtx(null));
+    const rToResync = await ResyncSchoolsService.getAllSchoolsToResync(Private.getCtx(null));
     if (rToResync.error) {
       return rToResync;
     }
 
     const schools = rToResync.value.map(({ id }) => rSchools.value.get(id)).filter((school) => school);
+    let failure = null; // the first failure (the next schools are still done)
 
     for (const school of schools) {
       const _ctx = Private.getCtx(school.id);
 
-      // 3. only one process does it; 409: another process has it, or has just done it
-      const rLock = await ResyncSchoolsService.lockToResync(school.id, _ctx);
+      // 3. only one process does it; 409: another process has it, or has just done it, 404: it was deleted
+      const rLock = await ResyncSchoolsService.lockSchoolForResync(school.id, _ctx);
       if (rLock.error) {
         console.log(`\n${ResyncConstants.ServiceName}: ${school.id} is not resynced now: ${rLock.status}`);
+        if (![404, 409].includes(rLock.status)) {
+          failure ??= rLock;
+        }
         continue;
       }
       const lockedSchool = rLock.value;
 
-      // 4. all the services, or only the ones that failed the last time (the others do not read all their objects again
-      // every minute)
-      const allNames = ResyncTargetsService.getTargetsNames(_ctx);
-      const failedNames = allNames.filter((name) => lockedSchool.failedTargets?.includes(name));
-      const isRetry = failedNames.length > 0;
+      // 4. all the services, or only the ones that failed the last time: the others do not read all their objects again
+      const allTargetServicesNames = ResyncTargetsService.getTargetServicesNames(_ctx);
+      const failedTargetServicesNames = allTargetServicesNames.filter((name) => {
+        return lockedSchool.failedTargetServicesNames?.includes(name);
+      });
+      const isRetry = failedTargetServicesNames.length > 0;
+      const targetServicesNames = isRetry ? failedTargetServicesNames : allTargetServicesNames;
 
-      // 5. its job, in the school; without a job nothing is done now, it is done the next time
-      const targetsNames = isRetry ? failedNames : allNames;
-      const rJob = await ResyncJobsService.post(school, targetsNames, _ctx, { isRetry });
+      // 5. its job, in the school (the admins do not see the ones of the retries); without a job nothing is done now
+      const rJob = await ResyncJobsService.post(school, targetServicesNames, _ctx, { isInternal: isRetry });
       if (rJob.error) {
-        await ResyncSchoolsService.unlock(lockedSchool, {}, _ctx);
+        await ResyncSchoolsService.unlockSchool(lockedSchool, {}, _ctx);
+        failure ??= rJob;
         continue;
       }
 
       // 6. the work
-      await Private.resyncLockedSchool(lockedSchool, rJob.value);
+      const r = await Private.resyncLockedSchool(lockedSchool, rJob.value, { isRegular: true });
+      if (r.error) {
+        failure ??= r;
+      }
     }
 
-    return { status: 200, value: schools.length };
+    return failure || { status: 200, value: schools.length };
   },
 };
 

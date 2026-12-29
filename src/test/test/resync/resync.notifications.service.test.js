@@ -20,8 +20,10 @@ describe('Resync Notifications Service', function () {
   const lockedSchool = { id: 'school1', lockID: 'L1' };
 
   // the calls of a target service: [referencesInfo, ...]
-  const getCalls = (targetServiceName) => {
-    const calls = ResyncTargetsService.resync.args.filter(([, job]) => job.targetServiceName === targetServiceName);
+  const getServiceCalls = (targetServiceName) => {
+    const calls = ResyncTargetsService.resyncTargetService.args.filter(
+      ([, job]) => job.targetServiceName === targetServiceName
+    );
     return calls.map(([, , referencesInfo]) => referencesInfo);
   };
 
@@ -47,12 +49,12 @@ describe('Resync Notifications Service', function () {
       saved = saved.filter((item) => !filter.id.$in.includes(item.id));
       return { status: 200, value: filter.id.$in.length };
     });
-    sinon.stub(ResyncSchoolsService, 'setHasNotifications').resolves({ status: 200, value: {} });
-    sinon.stub(ResyncSchoolsService, 'extendLock').resolves({ status: 200, value: true });
+    sinon.stub(ResyncSchoolsService, 'setSchoolHasNotifications').resolves({ status: 200, value: {} });
+    sinon.stub(ResyncSchoolsService, 'extendSchoolLock').resolves({ status: 200, value: true });
     sinon.stub(ResyncJobsService, 'postInternal').callsFake(async (targetServiceName) => {
       return { status: 201, value: { id: 'J1', targetServiceName } };
     });
-    sinon.stub(ResyncTargetsService, 'resync').resolves(done(1));
+    sinon.stub(ResyncTargetsService, 'resyncTargetService').resolves(done(1));
   });
 
   afterEach(async function () {
@@ -73,11 +75,11 @@ describe('Resync Notifications Service', function () {
     chai.expect(res).to.deep.equal({ status: 201, value: 2 });
     chai.expect(saved.map((item) => item.referenceID)).to.deep.equal(['math', 'art']);
     chai.expect(saved[0].expiresAt - new Date()).to.be.within(7 * 24 * 3600 * 1000 - 5000, 7 * 24 * 3600 * 1000);
-    chai.expect(ResyncSchoolsService.setHasNotifications.args).to.deep.equal([['school1', _ctx]]);
-    chai.expect(ResyncSchoolsService.setHasNotifications.calledAfter(DbOpsUtils.postAll)).to.equal(true);
+    chai.expect(ResyncSchoolsService.setSchoolHasNotifications.args).to.deep.equal([['school1', _ctx]]);
+    chai.expect(ResyncSchoolsService.setSchoolHasNotifications.calledAfter(DbOpsUtils.postAll)).to.equal(true);
 
     // failures
-    ResyncSchoolsService.setHasNotifications.resolves(fail);
+    ResyncSchoolsService.setSchoolHasNotifications.resolves(fail);
     chai.expect(await ResyncNotificationsService.post(infos, _ctx)).to.deep.equal(fail);
     DbOpsUtils.postAll.resolves(fail);
     chai.expect(await ResyncNotificationsService.post(infos, _ctx)).to.deep.equal(fail);
@@ -97,19 +99,19 @@ describe('Resync Notifications Service', function () {
       ],
       _ctx
     );
-    ResyncTargetsService.resync.onFirstCall().resolves(done(2));
+    ResyncTargetsService.resyncTargetService.onFirstCall().resolves(done(2));
 
     // call
-    const res = await ResyncNotificationsService.notifyAll(lockedSchool, _ctx);
+    const res = await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx);
 
     // check: schedules 2, students 1
     chai.expect(res).to.deep.equal({ status: 200, value: 3 });
     chai.expect(saved).to.deep.equal([]);
     const classes = { referenceServiceName: 'classes', referenceIDs: ['math', 'art'], previousIDs: [] };
-    chai.expect(getCalls('schedules')).to.deep.equal([classes]);
+    chai.expect(getServiceCalls('schedules')).to.deep.equal([classes]);
     const groups = { referenceServiceName: 'groups', referenceIDs: ['A'], previousIDs: [] };
-    chai.expect(getCalls('students')).to.deep.equal([groups]);
-    const [school, innerJob, , ctx] = ResyncTargetsService.resync.firstCall.args;
+    chai.expect(getServiceCalls('students')).to.deep.equal([groups]);
+    const [school, innerJob, , ctx] = ResyncTargetsService.resyncTargetService.firstCall.args;
     chai
       .expect([school, innerJob, ctx])
       .to.deep.equal([lockedSchool, { id: 'J1', targetServiceName: 'schedules' }, _ctx]);
@@ -117,7 +119,7 @@ describe('Resync Notifications Service', function () {
       ['schedules', _ctx],
       ['students', _ctx],
     ]);
-    chai.expect(ResyncSchoolsService.extendLock.args).to.deep.equal([
+    chai.expect(ResyncSchoolsService.extendSchoolLock.args).to.deep.equal([
       [lockedSchool, _ctx],
       [lockedSchool, _ctx],
     ]);
@@ -141,8 +143,8 @@ describe('Resync Notifications Service', function () {
     };
     await ResyncNotificationsService.post([linked], _ctx);
 
-    await ResyncNotificationsService.notifyAll(lockedSchool, _ctx);
-    const calls = getCalls('groups');
+    await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx);
+    const calls = getServiceCalls('groups');
     chai.expect(calls.map(({ referenceIDs }) => referenceIDs.length)).to.deep.equal([1, 5000, 2500]);
     const previousIDs = [{ id: 'new', previousID: 'student0' }];
     chai.expect(calls[0]).to.deep.equal({ referenceServiceName: 'students', referenceIDs: ['new'], previousIDs });
@@ -150,7 +152,8 @@ describe('Resync Notifications Service', function () {
   }).timeout(10000);
 
   /**
-   * a service that fails, or whose job can not be posted, keeps its notifications and is called once; the others are done
+   * a service that fails, or whose job can not be posted, keeps its notifications and is called once; the others are
+   * done
    */
   it('should keep the notifications of a service that fails', async () => {
     const infos = ['students', 'schedules'].flatMap((targetServiceName) => [
@@ -158,20 +161,20 @@ describe('Resync Notifications Service', function () {
       { referenceServiceName: 'groups', targetServiceName, referenceID: 'A' },
     ]);
     await ResyncNotificationsService.post(infos, _ctx);
-    ResyncTargetsService.resync.callsFake(async (school, { targetServiceName }) => {
+    ResyncTargetsService.resyncTargetService.callsFake(async (school, { targetServiceName }) => {
       return targetServiceName === 'students' ? fail : done(1);
     });
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(fail);
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(fail);
     chai.expect(saved.map((item) => item.targetServiceName)).to.deep.equal(['students', 'students']);
-    chai.expect(getCalls('students')).to.have.length(1);
-    chai.expect(getCalls('schedules')).to.have.length(2);
+    chai.expect(getServiceCalls('students')).to.have.length(1);
+    chai.expect(getServiceCalls('schedules')).to.have.length(2);
 
     // no job: the service is not called
-    ResyncTargetsService.resync.resetHistory();
+    ResyncTargetsService.resyncTargetService.resetHistory();
     ResyncJobsService.postInternal.callsFake(async () => fail);
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(fail);
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(fail);
     chai.expect(saved).to.have.length(2);
-    chai.expect(ResyncTargetsService.resync.callCount).to.equal(0);
+    chai.expect(ResyncTargetsService.resyncTargetService.callCount).to.equal(0);
   }).timeout(10000);
 
   /**
@@ -194,7 +197,7 @@ describe('Resync Notifications Service', function () {
   }).timeout(10000);
 
   /**
-   * a notification that can not be removed, or read: the work ends (it is done again the next minute)
+   * a notification that can not be removed, or read: the work ends (it is done again the next time)
    */
   it('should keep the notifications after a failure of the database', async () => {
     await ResyncNotificationsService.post(
@@ -202,10 +205,10 @@ describe('Resync Notifications Service', function () {
       _ctx
     );
     DbOpsUtils.deleteAll.resolves(fail);
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(fail);
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(fail);
     chai.expect(saved).to.have.length(1);
     DbOpsUtils.enumAll.resolves(fail);
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(fail);
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(fail);
   }).timeout(10000);
 
   /**
@@ -217,9 +220,9 @@ describe('Resync Notifications Service', function () {
     });
     await ResyncNotificationsService.post(infos, _ctx);
     const taken = { status: 409, error: { message: 'Taken' } };
-    ResyncSchoolsService.extendLock.resolves(taken);
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(taken);
-    chai.expect(ResyncTargetsService.resync.callCount).to.equal(0);
+    ResyncSchoolsService.extendSchoolLock.resolves(taken);
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(taken);
+    chai.expect(ResyncTargetsService.resyncTargetService.callCount).to.equal(0);
     chai.expect(saved).to.have.length(2);
   }).timeout(10000);
 
@@ -233,7 +236,7 @@ describe('Resync Notifications Service', function () {
       return { referenceServiceName: 'schools', targetServiceName, referenceID: 'A' };
     });
     await ResyncNotificationsService.post(infos, _ctx);
-    chai.expect(await ResyncNotificationsService.notifyAll(lockedSchool, _ctx)).to.deep.equal(done(2));
+    chai.expect(await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx)).to.deep.equal(done(2));
     chai.expect(stubNotify.args).to.deep.equal([['jobs', ['A'], _ctx]]);
     chai.expect(ResyncJobsService.postInternal.args).to.deep.equal([['users', _ctx]]);
   }).timeout(10000);

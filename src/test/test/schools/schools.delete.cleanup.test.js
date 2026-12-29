@@ -38,7 +38,8 @@ describe('Schools delete cleanup', function () {
   const fail = { status: 500, error: { message: 'Test error message', error: new Error('Test error') } };
 
   // the resync also removes its record of the school (its next times)
-  const stubResync = () => sinon.stub(ResyncSchoolsService, 'delete').resolves({ status: 200, value: true });
+  const stubResync = () =>
+    sinon.stub(ResyncSchoolsService, 'deleteSchoolResync').resolves({ status: 200, value: true });
 
   afterEach(async function () {
     sinon.restore();

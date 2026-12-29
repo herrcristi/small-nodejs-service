@@ -70,14 +70,6 @@ const Private = {
   Notification: NotificationsUtils.Constants.Notification,
 
   /**
-   * the portal school is the tenant of the request (only portal admins can select it)
-   */
-  isPortalTenant: (_ctx) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    return !!portalSchoolID && _ctx.tenantID === portalSchoolID;
-  },
-
-  /**
    * error for the routes of the portal admins called on another school
    */
   portalRequired: () => {
@@ -243,7 +235,7 @@ const Public = {
    * returns: { status, value: {data, meta} } or { status, error }
    */
   getAllGlobalForReq: async (req, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 
@@ -256,7 +248,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getOneGlobal: async (objID, projection, _ctx) => {
-    if (!Private.isPortalTenant(_ctx)) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       return Private.portalRequired();
     }
 

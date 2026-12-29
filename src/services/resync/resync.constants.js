@@ -29,15 +29,13 @@ const Public = {
 
   // all the times below are in ms
 
-  // the regular works run every minute (notifyAllSchools, resyncAllSchools); what has failed is done again the next
-  // time
+  // the regular works run every minute (notifyAllSchools, resyncAllSchools); when something fails, the next time is in
+  // 5 minutes, and it is done again then
   TimerInterval: 60 * 1000,
+  TimerRetryInterval: 3 * 60 * 1000,
 
   // all the references of a school are resynced this long after its last resync
   ResyncDelay: 7 * 24 * 60 * 60 * 1000,
-
-  // a work that is tried every minute has an internal job for this long, that each new try replaces; then a new one
-  JobReuseTime: 3 * 60 * 60 * 1000,
 
   // a target service answers before its work: the resync service reads the job of the work after PollInterval, then
   // less and less often, every MaxPollInterval at most

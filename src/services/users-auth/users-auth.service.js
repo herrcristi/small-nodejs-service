@@ -481,7 +481,7 @@ const Private = {
    * check portal-admin membership on the configured portal school
    */
   isPortalAdmin: (user) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
+    const portalSchoolID = SchoolsRest.getPortalSchoolID();
     return (
       !!portalSchoolID &&
       user.schools?.some(
@@ -503,12 +503,11 @@ const Private = {
       return null;
     }
 
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    if (!Private.isPortalAdmin(user) || _ctx.tenantID !== portalSchoolID) {
+    if (!Private.isPortalAdmin(user) || !SchoolsRest.isPortalTenant(_ctx)) {
       return null;
     }
 
-    const portalSchool = user.schools.find((school) => school.id === portalSchoolID);
+    const portalSchool = user.schools.find((school) => school.id === _ctx.tenantID);
     return { status: 200, value: true, tenantName: portalSchool.name, tenantVerified: true };
   },
 
@@ -1305,8 +1304,7 @@ const Public = {
    * returns null when valid or an error { status, error }
    */
   validateTenantRoles: (roles, _ctx) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    const isPortalTenant = !!portalSchoolID && _ctx.tenantID === portalSchoolID;
+    const isPortalTenant = SchoolsRest.isPortalTenant(_ctx);
 
     for (const role of roles) {
       const isPortalRole = role === UsersRest.Constants.Roles.PortalAdmin;

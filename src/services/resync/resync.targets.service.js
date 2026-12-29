@@ -41,8 +41,8 @@ const Private = {
    * the services that can be called; a new service is added here
    * the order: a service is before the ones that reference its objects, because its changes can change them too
    *   example: a missing student is created, then the groups are updated with it
-   *   (some services reference each other, like the students and the groups: the students are first, because a group has
-   *   the list of its students)
+   *   (some services reference each other, like the students and the groups: the students are first, because a group
+   *   has the list of its students)
    * resync.targets.service.test.js checks that no service is missing, and the order
    */
   Services: [
@@ -69,7 +69,7 @@ const Private = {
    * the wrapper of a service, undefined for an unknown service
    * example: 'students' -> StudentsRest
    */
-  getRest: (serviceName) => {
+  getServiceRest: (serviceName) => {
     return Private.Services.find((rest) => rest.Constants.ServiceName === serviceName);
   },
 };
@@ -99,9 +99,9 @@ const Public = {
    *   schools, jobs     -> true: the jobs service drops the collection of a deleted school
    *   classes, jobs     -> false
    */
-  isTarget: (serviceName, targetServiceName) => {
+  isTargetService: (serviceName, targetServiceName) => {
     // only known services
-    if (!Private.getRest(serviceName) || !Private.getRest(targetServiceName)) {
+    if (!Private.getServiceRest(serviceName) || !Private.getServiceRest(targetServiceName)) {
       return false;
     }
 
@@ -111,8 +111,8 @@ const Public = {
     }
 
     // the logins are not references, but the one of a deleted user is removed
-    const isUsers = serviceName === UsersRest.Constants.ServiceName;
-    if (isUsers && targetServiceName === UsersAuthRest.Constants.ServiceName) {
+    const isUsersService = serviceName === UsersRest.Constants.ServiceName;
+    if (isUsersService && targetServiceName === UsersAuthRest.Constants.ServiceName) {
       return true;
     }
 
@@ -127,7 +127,7 @@ const Public = {
    * returns their names, in their order: ['users', 'admins', 'professors', 'students', 'groups', 'schedules']
    *   for the Portal School only ['users']: it has no students, no classes, ... of its own
    */
-  getTargetsNames: (_ctx) => {
+  getTargetServicesNames: (_ctx) => {
     const isPortalTenant = SchoolsRest.isPortalTenant(_ctx);
     const servicesNames = isPortalTenant ? [UsersRest.Constants.ServiceName] : Public.getServicesNames();
     return servicesNames.filter((serviceName) => Private.References[serviceName]?.length);
@@ -135,14 +135,14 @@ const Public = {
 
   /**
    * call a target service to update its objects as their references are now, and wait for the end of its work
-   * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lock)
+   * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lockSchool)
    * innerJob: { id, jobID, targetServiceName, _ctx } the job of the work (ResyncJobsService)
    * referencesInfo: { referenceServiceName, referenceIDs, previousIDs? } only the objects that reference these ones, or
    *   {} for all the objects of the target service
    * returns { status, value: count of the changed objects } or { status, error }: 410 when the resync must stop (see
    *   ResyncJobsService.waitForEnd)
    */
-  resync: async (lockedSchool, innerJob, referencesInfo, _ctx) => {
+  resyncTargetService: async (lockedSchool, innerJob, referencesInfo, _ctx) => {
     const { targetServiceName } = innerJob;
 
     // 1. call it
@@ -154,7 +154,7 @@ const Public = {
 
     let r = null;
     try {
-      r = await Private.getRest(targetServiceName).resync(resyncInfo, _ctx);
+      r = await Private.getServiceRest(targetServiceName).resync(resyncInfo, _ctx);
     } catch (e) {
       // the target service is in the same process and it has thrown: a failure like the others
       r = { status: 500, error: { message: e.message, error: e } };
@@ -205,7 +205,7 @@ const Public = {
         serviceName: SchoolsRest.Constants.ServiceName,
         [NotificationsUtils.Constants.Notification.Removed]: deletedSchools,
       };
-      const rNotify = await Private.getRest(targetServiceName).notification(notification, _ctx);
+      const rNotify = await Private.getServiceRest(targetServiceName).notification(notification, _ctx);
       return rNotify.error ? rNotify : { status: 200, value: deletedSchools.length };
     } catch (e) {
       return { status: 500, error: { message: e.message, error: e } };

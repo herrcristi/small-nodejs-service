@@ -45,7 +45,7 @@ const Private = {
    * - the cache of the process of the service (a subscriber without a name): it is not another service
    * - the resync service itself: it looks regularly for the schools that were deleted
    */
-  isResyncTarget: (subscriber) => {
+  isTargetService: (subscriber) => {
     return !!subscriber && subscriber !== ResyncConstants.ServiceName;
   },
 };
@@ -61,7 +61,7 @@ const Public = {
   post: async (failed, _ctx) => {
     let failure = null; // the first failure (the next subscribers are still done)
     for (const { subscriber, notification } of failed) {
-      if (!Private.isResyncTarget(subscriber)) {
+      if (!Private.isTargetService(subscriber)) {
         continue;
       }
 

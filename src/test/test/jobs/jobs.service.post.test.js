@@ -89,47 +89,6 @@ describe('Jobs Service post', function () {
   }).timeout(10000);
 
   /**
-   * an internal job with an id: it replaces the job of the last try, and its inner jobs have new ids
-   */
-  it('should post replace an internal job', async () => {
-    const stubPostAll = sinon.stub(DbOpsUtils, 'postAll');
-    stubPostAll.callsFake((config, objs) => ({ status: 201, value: objs }));
-    const stubPost = sinon.stub(DbOpsUtils, 'post').callsFake((config, obj) => ({ status: 201, value: obj }));
-    const stubDelete = sinon.stub(DbOpsUtils, 'deleteAll').resolves({ status: 200, value: 1 });
-    const innerJobs = [{ titleID: 'students' }];
-    const job = { jobType: 'resync', titleID: 'students', isInternal: true, id: 'resync-students', innerJobs };
-
-    // call
-    const res = await JobsService.post(job, _ctx);
-    const rNext = await JobsService.post(job, _ctx);
-
-    // check: the last one is deleted first
-    chai.expect([res.status, res.value.id, rNext.value.id]).to.deep.equal([201, 'resync-students', 'resync-students']);
-    const deleted = stubDelete.args.slice(0, 2).map(([config, { filter }]) => [config.serviceName, filter]);
-    chai.expect(deleted).to.deep.equal([
-      ['jobs', { id: 'resync-students' }],
-      ['jobs-inner', { jobID: 'resync-students' }],
-    ]);
-    chai.expect(stubDelete.secondCall.calledBefore(stubPostAll.firstCall)).to.equal(true);
-    chai.expect(stubPostAll.firstCall.args[1][0].jobID).to.equal('resync-students');
-    chai.expect(res.value.innerJobs[0].id).to.not.equal(rNext.value.innerJobs[0].id);
-
-    // the last one can not be deleted: nothing is posted
-    stubPost.resetHistory();
-    for (const call of [0, 1]) {
-      stubDelete.reset();
-      stubDelete.resolves({ status: 200, value: 1 });
-      stubDelete.onCall(call).resolves(fail);
-      chai.expect(await JobsService.post(job, _ctx)).to.deep.equal(fail);
-    }
-    chai.expect(stubPost.callCount).to.equal(0);
-
-    // only for the internal ones
-    chai.expect((await JobsService.post({ ...job, isInternal: undefined }, _ctx)).status).to.equal(400);
-    chai.expect((await JobsService.post({ ...job, isInternal: false }, _ctx)).status).to.equal(400);
-  }).timeout(10000);
-
-  /**
    * post failed tenant, or validation: nothing is posted
    */
   it('should post refuse a request that is not valid', async () => {
