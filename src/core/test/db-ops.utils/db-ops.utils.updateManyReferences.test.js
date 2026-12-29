@@ -5,7 +5,7 @@ const DbOpsUtils = require('../../utils/db-ops.utils.js');
 
 /**
  * the referenced objects updated by updateManyReferences and updateManyReferencesID are tested with the database (npm
- * run testdb, functional.database.test.js); here only a database that fails
+ * run testdb, functional.database.test.js); here only the calls of an update in parts, and a database that fails
  */
 describe('DB-Ops Utils', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Service' };
@@ -19,6 +19,34 @@ describe('DB-Ops Utils', function () {
   });
 
   after(async function () {});
+
+  /**
+   * many objects: one update for each IDsChunkSize of them; the answer has all of them
+   */
+  it('should updateManyReferences some objects at a time', async () => {
+    sinon.stub(DbOpsUtils.Constants, 'IDsChunkSize').value(2);
+
+    // stub: 5 objects have an older school; the third part fails the second time
+    const ids = ['own1', 'own2', 'own3', 'own4', 'own5'];
+    const cursor = { project: () => cursor, limit: () => cursor, toArray: async () => ids.map((id) => ({ id })) };
+    const updateMany = sinon.stub().callsFake(async (filter) => ({ modifiedCount: filter.$and[1].id.$in.length }));
+    updateMany.onCall(5).rejects(new Error('Test exception'));
+    const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find: () => cursor, updateMany } };
+    const objInfo = { id: 'id1', name: 'name', modifiedCount: 2 };
+
+    // call
+    const res = await DbOpsUtils.updateManyReferences(config, { fieldName: 'schools[]' }, objInfo, _ctx);
+
+    // check: three updates, each one with its own time limit
+    chai.expect([res.status, res.value, res.ids]).to.deep.equal([200, 5, ids]);
+    const parts = updateMany.args.map(([filter]) => filter.$and[1].id.$in);
+    chai.expect(parts).to.deep.equal([['own1', 'own2'], ['own3', 'own4'], ['own5']]);
+    chai.expect(updateMany.args.map(([, , options]) => options.maxTimeMS)).to.deep.equal([30000, 30000, 30000]);
+
+    // a part that fails: the failure is returned
+    const resFailed = await DbOpsUtils.updateManyReferences(config, { fieldName: 'schools[]' }, objInfo, _ctx);
+    chai.expect([resFailed.status, resFailed.error.message]).to.deep.equal([500, 'Test exception']);
+  }).timeout(10000);
 
   /**
    * updateManyReferences exception

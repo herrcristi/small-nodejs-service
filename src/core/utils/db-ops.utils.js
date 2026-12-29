@@ -18,6 +18,16 @@ const Constants = {
   // the readPreference of such a read, in the options built by the caller ({ readPreference: ReadPrimary }); the other
   // reads give none (the one of the client)
   ReadPrimary: 'primary',
+
+  // how many objects are read at once by a work on very many of them (getAllInChunks): 1000 at a time are as fast as
+  // 5000, need less memory, and the other requests are answered between them
+  ChunkSize: 1000,
+
+  // how many ids are read at once, when the objects themselves are not read (updateManyInChunks)
+  IDsChunkSize: 5000,
+
+  // how many ids of a filter are read at once at most (getIDsInChunks)
+  MaxIDs: 40 * 1000,
 };
 
 const Utils = {
@@ -69,6 +79,114 @@ const Utils = {
     }
 
     return Utils.error(500, e, time, _ctx);
+  },
+
+  /**
+   * get the ids of all the objects of a filter, some at a time, each one once
+   * config: { collection }
+   * filter: a filter of the database ({ 'classes.id': 'math' })
+   * options: { chunkSize, readPreference?, maxTimeMS } chunkSize: how many ids at a time
+   * each time: { ids, percentage } percentage: how much of all of them was given, with these ones
+   * it throws what the database throws
+   */
+  getIDsInChunks: async function* (config, filter, options) {
+    const { chunkSize, ...readOptions } = options;
+    const projection = { _id: 0, id: 1 };
+
+    // 1. a few objects (MaxIDs at most), the usual case: all their ids are read at once, with the index of the filter
+    const values = await config.collection
+      .find(filter, readOptions)
+      .project(projection)
+      .limit(Constants.MaxIDs + 1)
+      .toArray();
+    if (values.length <= Constants.MaxIDs) {
+      const allIDs = values.map((value) => value.id);
+      for (let start = 0; start < allIDs.length; start += chunkSize) {
+        const ids = allIDs.slice(start, start + chunkSize);
+        yield { ids, percentage: ((start + ids.length) * 100) / allIDs.length };
+      }
+      return;
+    }
+
+    // 2. very many objects: they are read in the order of their id, each time the ones after the last id
+    // example: the filter { 'classes.id': 'math' }, and the last id was 'jane'
+    //   { $and: [{ 'classes.id': 'math' }, { id: { $gt: 'jane' } }] }
+    const totalCount = await config.collection.countDocuments(filter, readOptions);
+    let readCount = 0;
+    let lastID = null;
+    for (;;) {
+      const nextFilter = lastID ? { $and: [filter, { id: { $gt: lastID } }] } : filter;
+      const nextValues = await config.collection
+        .find(nextFilter, { ...readOptions, hint: { id: 1 } }) // with another index all of them are sorted each time
+        .project(projection)
+        .sort({ id: 1 })
+        .limit(chunkSize)
+        .toArray();
+      if (!nextValues.length) {
+        return;
+      }
+
+      const ids = nextValues.map((value) => value.id);
+      readCount += ids.length;
+      lastID = ids.at(-1);
+
+      // 100 at most: other objects can be added after they were counted
+      yield { ids, percentage: Math.min(100, (readCount * 100) / totalCount) };
+    }
+  },
+
+  /**
+   * get the objects of some ids, some at a time: as many as one answer of the database can have (16 MB)
+   * config: { collection }, ids: the ids of the objects
+   * projection: the fields of the objects (with the id), readOptions: { readPreference?, maxTimeMS }
+   * each time: [objects] (one that was deleted meanwhile is not in them)
+   * it throws what the database throws
+   * example: 1000 groups of 40 KB have 40 MB: 400 groups, then other 400, then the last 200
+   */
+  getAllByIDsInChunks: async function* (config, ids, projection, readOptions) {
+    let leftIDs = ids;
+    while (leftIDs.length) {
+      // singleBatch: only the first answer, the driver would read all of them in the memory
+      const values = await config.collection
+        .find({ id: { $in: leftIDs } }, { ...readOptions, batchSize: ids.length, singleBatch: true })
+        .project(projection)
+        .toArray();
+
+      // the other ones were deleted meanwhile
+      if (!values.length) {
+        return;
+      }
+      yield values;
+
+      // the ones that did not fit in this answer
+      const readIDs = new Set(values.map((value) => value.id));
+      leftIDs = leftIDs.filter((id) => !readIDs.has(id));
+    }
+  },
+
+  /**
+   * update all the objects of a filter, IDsChunkSize at a time: the ids of all of them can be too many for one update (a
+   * command of the database has 16 MB at most, about 340000 ids)
+   * config: { collection, maxTimeMS }
+   * filter: the objects to change, update, arrayFilters: the change (updateMany of the database)
+   * returns { value: count of the changed objects, ids: the objects of the filter }
+   * it throws what the database throws
+   */
+  updateManyInChunks: async (config, filter, update, arrayFilters) => {
+    // on the primary: the objects written just before in the same request are found
+    const { maxTimeMS } = config;
+    const idsOptions = { readPreference: Constants.ReadPrimary, maxTimeMS, chunkSize: Constants.IDsChunkSize };
+
+    let value = 0;
+    const allIDs = [];
+    for await (const { ids } of Utils.getIDsInChunks(config, filter, idsOptions)) {
+      // the filter is checked again by the write: an object that was changed meanwhile is not overwritten
+      const idsFilter = { $and: [filter, { id: { $in: ids } }] };
+      const r = await config.collection.updateMany(idsFilter, update, { arrayFilters, maxTimeMS });
+      value += r.modifiedCount;
+      ids.forEach((id) => allIDs.push(id));
+    }
+    return { value, ids: allIDs };
   },
 
   /**
@@ -235,7 +353,9 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} getAll with filter ${logFilter} returned ${
           values.length
-        } objs: ${JSON.stringify(logValues, null, 2)}. Finished in ${CommonUtils.getDuration(time)} ms`
+        } objs: ${JSON.stringify(logValues, CommonUtils.stringifyList, 2)}. Finished in ${CommonUtils.getDuration(
+          time
+        )} ms`
       );
 
       return { status: 200, value: values, time: CommonUtils.getDuration(time) };
@@ -246,6 +366,61 @@ const Public = {
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
+   * get all in chunks: all the objects of a filter, some at a time, so only a few of them are in memory
+   * config: { serviceName, collection, maxTimeMS }
+   * filter: { filter, projection } (the projection has the id)
+   * options: { chunkSize?, readPreference?, alsoIDs? }
+   *   chunkSize: how many objects at a time (ChunkSize), fewer when they are large (16 MB, an answer of the database)
+   *   readPreference: see getAll
+   *   alsoIDs: the ids of other objects that are given too
+   * each time: { status, value: [objects], percentage } or { status, error } (then nothing more is read)
+   *   percentage: how much of all of them was given, with these ones
+   * example: 2500 students: 1000 with percentage 40, 1000 with 80, 500 with 100
+   */
+  getAllInChunks: async function* (config, filter, _ctx, options = null) {
+    const time = CommonUtils.getStartTime();
+    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
+
+    try {
+      const { chunkSize = Constants.ChunkSize, alsoIDs = [], ...findOptions } = options || {};
+      const readOptions = { ...findOptions, maxTimeMS: config.maxTimeMS };
+      const idsOptions = { ...readOptions, chunkSize };
+      const otherIDs = new Set(alsoIDs);
+
+      // 1. the objects of the filter; each time only their ids are read, then the objects of these ids, so an object that
+      // was changed meanwhile is read as it is now
+      for await (const { ids, percentage } of Utils.getIDsInChunks(config, filter.filter, idsOptions)) {
+        ids.forEach((id) => otherIDs.delete(id));
+        for await (const values of Utils.getAllByIDsInChunks(config, ids, filter.projection, readOptions)) {
+          yield { status: 200, value: values, percentage };
+        }
+      }
+
+      // 2. the objects of alsoIDs that are not in the filter (all their ids can be too many for one filter)
+      for (const ids of CommonUtils.getChunks([...otherIDs], chunkSize)) {
+        for await (const values of Utils.getAllByIDsInChunks(config, ids, filter.projection, readOptions)) {
+          yield { status: 200, value: values, percentage: 100 };
+        }
+      }
+
+      console.log(
+        `\nDB Calling: ${
+          config.serviceName
+        } getAllInChunks with filter ${logFilter} ended. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${
+          config.serviceName
+        } getAllInChunks with filter ${logFilter}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      yield Utils.exception(e, time, _ctx);
     }
   },
 
@@ -408,9 +583,10 @@ const Public = {
       const r = await config.collection.insertMany(objsInfo, { maxTimeMS: config.maxTimeMS });
 
       console.log(
-        `\nDB Calling: ${config.serviceName} postAll for ids ${JSON.stringify(ids)} inserted ${
-          r.insertedCount
-        } objs. Finished in ${CommonUtils.getDuration(time)} ms`
+        `\nDB Calling: ${config.serviceName} postAll for ids ${JSON.stringify(
+          ids,
+          CommonUtils.stringifyList
+        )} inserted ${r.insertedCount} objs. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       return { status: 201, value: objsInfo, time: CommonUtils.getDuration(time) };
@@ -602,6 +778,71 @@ const Public = {
   },
 
   /**
+   * put many: change many objects in one call, each one with its own fields
+   * an object that another request changed after it was read (it has another modifiedCount) is not written
+   * config: { serviceName, collection, maxTimeMS }
+   * changes: [{ id, modifiedCount, objInfo, isModified? }]
+   *   modifiedCount: the one that the object had when it was read, objInfo: the fields that are written
+   *   isModified: false when the object shows the same as before (only the modifiedCount of a reference is written): its
+   *     own modifiedCount and lastModifiedTimestamp stay
+   * returns { status, value, ids } or { status, error: { message, error } }
+   *   value: how many were written; less than the changes when some of them were changed (or deleted) meanwhile
+   *   ids: the objects that are modified (without the ones with isModified false)
+   * example: the classes of two students
+   *   changes: [
+   *     { id: 'jane', modifiedCount: 5, objInfo: { classes: [...] } },
+   *     { id: 'john', modifiedCount: 1, objInfo: { classes: [...] }, isModified: false },
+   *   ]
+   *   returns: { status: 200, value: 2, ids: ['jane'] }
+   */
+  putMany: async (config, changes, _ctx) => {
+    const time = CommonUtils.getStartTime();
+
+    // the database refuses an empty write
+    if (!changes.length) {
+      return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
+    }
+
+    const allIDs = changes.map((change) => change.id);
+    try {
+      // one operation for each object
+      const lastModifiedTimestamp = new Date().toISOString();
+      const operations = [];
+      const ids = [];
+      for (const { id, modifiedCount, objInfo, isModified = true } of changes) {
+        const filter = { id, modifiedCount };
+        if (isModified) {
+          const update = { $set: { ...objInfo, lastModifiedTimestamp }, $inc: { modifiedCount: 1 } };
+          operations.push({ updateOne: { filter, update } });
+          ids.push(id);
+        } else {
+          operations.push({ updateOne: { filter, update: { $set: objInfo } } });
+        }
+      }
+
+      // not ordered: the objects do not depend on each other
+      const r = await config.collection.bulkWrite(operations, { ordered: false, maxTimeMS: config.maxTimeMS });
+
+      console.log(
+        `\nDB Calling: ${config.serviceName} putMany for ids ${JSON.stringify(
+          allIDs,
+          CommonUtils.stringifyList
+        )} changed ${r.modifiedCount} objs. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+
+      return { status: 200, value: r.modifiedCount, ids, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${config.serviceName} putMany for ids ${JSON.stringify(
+          allIDs,
+          CommonUtils.stringifyList
+        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
    * patch
    * config: { serviceName, collection, maxTimeMS }
    * patchInfo: { set, unset, add, remove, removeWhere }
@@ -785,7 +1026,8 @@ const Public = {
 
       console.log(
         `\nDB Calling: ${config.serviceName} addManyReferences for field '${ref.fieldName}' for ids ${JSON.stringify(
-          filters
+          filters,
+          CommonUtils.stringifyList
         )} with info ${JSON.stringify(objInfo)} returned ${JSON.stringify(
           r,
           null,
@@ -841,50 +1083,25 @@ const Public = {
         ? Utils.getArrayFiltersForObjectsToUpdate(arrayFilters, objInfo)
         : arrayFilters;
 
-      // the objects to update (on the primary: the referenced objects written just before in the same request are seen)
-      const objects = await config.collection
-        .find(filter, { readPreference: Constants.ReadPrimary, maxTimeMS: config.maxTimeMS })
-        .project({ _id: 0, id: 1 })
-        .toArray();
-      const ids = objects.map((item) => item.id);
-      if (!ids.length) {
-        console.log(
-          `\nDB Calling: ${config.serviceName} updateManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
-            objInfo
-          )}: no older referenced object. Finished in ${CommonUtils.getDuration(time)} ms`
-        );
-        return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
-      }
-
-      // update obj: the filter is checked again by the write itself, so a newer referenced object written meanwhile (by
-      // another request) is not overwritten
-      const r = await config.collection.updateMany(
-        { ...filter, id: { $in: ids } },
-        {
-          $set: {
-            ...setObj,
-            lastModifiedTimestamp: new Date().toISOString(),
-          },
-          $inc: {
-            modifiedCount: 1,
-          },
-        },
-        {
-          arrayFilters: updateArrayFilters, // [{ schedules.location.id: '...', $or: [ schedules.location.modifiedCount... ] }]
-          maxTimeMS: config.maxTimeMS,
-          //explain: 'executionStats'
-        }
+      // update them, some at a time; a newer referenced object written meanwhile (by another request) is not overwritten
+      const update = {
+        $set: { ...setObj, lastModifiedTimestamp: new Date().toISOString() },
+        $inc: { modifiedCount: 1 },
+      };
+      const { value, ids } = await Utils.updateManyInChunks(
+        config,
+        filter,
+        update,
+        updateArrayFilters // [{ schedules.location.id: '...', $or: [ schedules.location.modifiedCount... ] }]
       );
 
       console.log(
         `\nDB Calling: ${config.serviceName} updateManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
           objInfo
-        )} for ids ${JSON.stringify(ids)} returned ${JSON.stringify(r, null, 2)}. Finished in ${CommonUtils.getDuration(
-          time
-        )} ms`
+        )} changed ${value} objs, of ${ids.length} with an older one. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, ids, time: CommonUtils.getDuration(time) };
+      return { status: 200, value, ids, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} updateManyReferences for '${
@@ -915,36 +1132,27 @@ const Public = {
         { id: previousID },
         _ctx
       );
-      const objects = await config.collection
-        .find({ [filterField]: previousID }, { readPreference: Constants.ReadPrimary, maxTimeMS: config.maxTimeMS })
-        .project({ _id: 0, id: 1 })
-        .toArray();
-      const ids = objects.map((item) => item.id);
-      if (!ids.length) {
-        return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
-      }
 
-      // their new id (the write checks the previous id again: an object changed meanwhile is not overwritten)
-      const r = await config.collection.updateMany(
-        { [filterField]: previousID, id: { $in: ids } },
-        {
-          $set: { [`${updateField}.id`]: objID, lastModifiedTimestamp: new Date().toISOString() },
-          $inc: { modifiedCount: 1 },
-        },
-        { arrayFilters, maxTimeMS: config.maxTimeMS } // [{ students.id: previousID }]
+      // their new id, some at a time (the write checks the previous id again: an object changed meanwhile is not
+      // overwritten)
+      const update = {
+        $set: { [`${updateField}.id`]: objID, lastModifiedTimestamp: new Date().toISOString() },
+        $inc: { modifiedCount: 1 },
+      };
+      const { value, ids } = await Utils.updateManyInChunks(
+        config,
+        { [filterField]: previousID },
+        update,
+        arrayFilters // [{ students.id: previousID }]
       );
 
       console.log(
         `\nDB Calling: ${config.serviceName} updateManyReferencesID for '${
           ref.fieldName
-        }' from ${previousID} to ${objID} for ids ${JSON.stringify(ids)} returned ${JSON.stringify(
-          r,
-          null,
-          2
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+        }' from ${previousID} to ${objID} changed ${value} objs. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, ids, time: CommonUtils.getDuration(time) };
+      return { status: 200, value, ids, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} updateManyReferencesID for '${
@@ -989,58 +1197,34 @@ const Public = {
         setProps[setKey] = 1;
       }
 
-      // update obj
-      let r = null;
-      if (lastFieldIsArray) {
-        // remove from array
-        r = await config.collection.updateMany(
-          { ...extraFilter, [filterField]: objInfo.id }, // schedules.location.id: ...
-          {
-            $pull: {
-              [updateField]: { id: objInfo.id }, //  schedules.$[schedules].location: ...
-            },
-            $set: {
-              lastModifiedTimestamp: new Date().toISOString(),
-            },
-            $inc: {
-              modifiedCount: 1,
-            },
-          },
-          {
-            arrayFilters, // [{ schedules.location.id: '...' }]
-            maxTimeMS: config.maxTimeMS,
-          }
-        );
-      } else {
-        r = await config.collection.updateMany(
-          { ...extraFilter, [filterField]: objInfo.id }, // schedules.location.id: ...
-          {
-            $unset: setProps, //  schedules.$[schedules].location.name ....
-            $set: {
-              lastModifiedTimestamp: new Date().toISOString(),
-            },
-            $inc: {
-              modifiedCount: 1,
-            },
-          },
-          {
-            arrayFilters, // [{ schedules.location.id: '...' }]
-            maxTimeMS: config.maxTimeMS,
-          }
-        );
-      }
+      // remove it from the array, or its fields from the object
+      const removal = lastFieldIsArray
+        ? { $pull: { [updateField]: { id: objInfo.id } } } //  schedules.$[schedules].location: ...
+        : { $unset: setProps }; //  schedules.$[schedules].location.name ....
+      const update = {
+        ...removal,
+        $set: { lastModifiedTimestamp: new Date().toISOString() },
+        $inc: { modifiedCount: 1 },
+      };
+
+      // update them, some at a time
+      const { value } = await Utils.updateManyInChunks(
+        config,
+        { ...extraFilter, [filterField]: objInfo.id }, // schedules.location.id: ...
+        update,
+        arrayFilters // [{ schedules.location.id: '...' }]
+      );
 
       console.log(
         `\nDB Calling: ${config.serviceName} deleteManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
           objInfo
-        )} and filter ${JSON.stringify(extraFilter || {})} returned ${JSON.stringify(
-          r,
-          null,
-          2
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+        )} and filter ${JSON.stringify(
+          extraFilter || {},
+          CommonUtils.stringifyList
+        )} changed ${value} objs. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
+      return { status: 200, value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} deleteManyReferences for '${

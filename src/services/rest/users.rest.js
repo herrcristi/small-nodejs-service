@@ -2,6 +2,7 @@
  * Users service
  */
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
+const CommonUtils = require('../../core/utils/common.utils.js');
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 const ValidationUtils = require('../../core/utils/validation.utils.js');
 
@@ -245,7 +246,8 @@ const Public = {
       }
     }
 
-    console.log(`\nNotification filtered only to ${role} notifications: ${JSON.stringify(newNotification, null, 2)}`);
+    const logNotification = JSON.stringify(newNotification, CommonUtils.stringifyList, 2);
+    console.log(`\nNotification filtered only to ${role} notifications: ${logNotification}`);
     return newNotification;
   },
 
@@ -279,7 +281,8 @@ const Public = {
       }
     }
 
-    console.log(`\nNotifications splitted by tenant: ${JSON.stringify(tenantNotifications, null, 2)}`);
+    const logNotifications = JSON.stringify(tenantNotifications, CommonUtils.stringifyList, 2);
+    console.log(`\nNotifications splitted by tenant: ${logNotifications}`);
     return tenantNotifications;
   },
 };

@@ -79,7 +79,7 @@ flowchart LR
 - **Local call:** the wrapper calls the function of service B in the same process. This is the default (`npm start`).
 - **Internal REST:** the wrapper calls `/api/internal_v1/...` on service B, with a short-lived signed service token and the original request context (user, tenant, request id, language). Internal routes refuse calls without a valid token. This is how the services call each other when they run in several processes or containers (`npm run clusters`, `npm run allremote`, `npm run dockers`, `npm run dockers:allremote`).
 - **Retries:** a call that did not reach the service (a process that stops, starts again) is tried again, 4 attempts in all with pauses that double (about 200, 400, 800 ms, part of each random). A call that can be repeated (a read, a put, a notification) is also tried again when its connection closes before the answer or a proxy answers `502` / `504`, and a notification whose handler failed (`500`) is delivered again (the handlers are idempotent), also in one process. A `503` never is: the service or its database is overloaded, and under high usage another attempt adds load where there is already too much. A post, a patch or a delete that may have been done is not repeated.
-- **Lists:** a list of all the objects of another service (`getAll`) is read in chunks of 10,000 (the most a list route gives at once), sorted by the sort asked and then by the id, so no chunk skips or repeats an object.
+- **Lists:** a list of all the objects of another service (`getAll`) is read in chunks of 10,000 (the most a list route gives at once), sorted by the sort asked and then by the id, so no chunk skips or repeats an object. When it is sorted only by the id (no sort asked) a chunk starts after the last id of the previous one, which the index finds directly; with another sort it starts at a position, slow for a very large list.
 - **By ids:** the objects that another service references (`getAllByIDs`) are read with one internal call for each 5000 ids (`POST /api/internal_v1/<service>/get-by-ids`), with the ids in its body.
 
 Each wrapper function names the local function to call (`localCall`) and the REST path to use, so moving a service to its own process is configuration, not a rewrite.
@@ -104,6 +104,7 @@ The session and the user of a request are cached (`src/services/cache/`) in the 
 
 - **Global collections:** schools, users, and users-auth (the memberships are stored in the user).
 - **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`), each with its own indexes.
+- **Size of an object:** at most 16 MB with all its referenced objects (a limit of MongoDB, also for one call and for an answer that is a single object); an answer with many objects is not limited ([details](../README.details.md#the-16-mb-limit-of-the-database)).
 - The tenant used for a request comes from the **verified** context, never from a value the client chooses freely. A service that works on tenant data refuses a request without one.
 
 ## Authorization

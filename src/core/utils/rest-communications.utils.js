@@ -17,8 +17,8 @@ const Constants = {
   Refused: 'The request was refused', // a refused call (400) without a reason
 
   /**
-   * a list of all the objects (getAll) is read in chunks of this size: the most that a list route gives at once
-   * (RestApiUtils MaxLimit)
+   * getAll: how many objects are read at once, the most that a list route gives (RestApiUtils MaxLimit)
+   * (the limit of 16 MB of the database is for one object, an answer with many objects is read by its driver in batches)
    */
   ChunkSize: 10000,
 
@@ -243,7 +243,7 @@ const Private = {
   },
 
   /**
-   * a chunk of a list (Public.getAll): from a service of this process, or over REST
+   * a chunk of a list (Private.getAllInChunks): from a service of this process, or over REST
    * returns { status, value: [objects], meta? }
    */
   getChunk: async (serviceName, query, _ctx, options) => {
@@ -263,6 +263,88 @@ const Private = {
       return r;
     }
     return { status: 200, value: r.value.data, meta: r.value.meta };
+  },
+
+  /**
+   * split the query of a list into its paging and the other params
+   * queryParams: a query string, or null
+   * returns { params, limit, skip, sort }
+   *   params: [the other params], limit: how many objects are asked (Infinity: all), skip: from which position
+   *   sort: the sort that is asked, then the id: so a chunk does not skip or repeat an object of the previous one
+   * example: 'status=active&limit=100&sort=name'
+   *   returns { params: ['status=active'], limit: 100, skip: 0, sort: 'name,id' }
+   */
+  splitQuery: (queryParams) => {
+    // 1. the paging, and the other params, that stay as they are
+    const params = [];
+    const paging = {};
+    for (const param of `${queryParams || ''}`.replace(/^\?/, '').split('&')) {
+      const [key, ...value] = param.split('=');
+      if (['limit', 'skip', 'sort'].includes(key)) {
+        paging[key] = decodeURIComponent(value.join('='));
+      } else if (param) {
+        params.push(param);
+      }
+    }
+
+    // 2. no limit, -1 or 0: all the objects
+    const limit = Number(paging.limit || -1);
+
+    // 3. the sort has the id at its end, when it is not already in it
+    const sortFields = paging.sort ? paging.sort.split(',') : [];
+    const hasID = sortFields.some((field) => field.replace(/^[-+]/, '') === 'id');
+    const sort = hasID ? sortFields.join(',') : [...sortFields, 'id'].join(',');
+
+    return { params, limit: limit > 0 ? limit : Infinity, skip: Number(paging.skip || 0), sort };
+  },
+
+  /**
+   * get all in chunks: every object of the query, ChunkSize at a time (a list route gives at most that many at once)
+   * queryParams: a query string, its limit and its skip are kept
+   * options: { readPreference? } the options of the read (DbOpsUtils.getAll): passed to a local service, sent in the
+   *   service token of a REST call
+   * each chunk: { status, value: [objects], meta? } or { status, error } (nothing more is read after an error)
+   */
+  getAllInChunks: async function* (serviceName, queryParams, _ctx, options) {
+    const { params, limit, sort, ...query } = Private.splitQuery(queryParams);
+    let { skip } = query;
+
+    // 1. how the next chunk is found
+    // sorted only by the id: it starts after the last id of the previous chunk, that is found directly in the index
+    // another sort (or the query has its own condition on the id): it starts at a position (skip), and the database goes
+    // through all the previous objects to find it: slow for a very large list
+    const hasIDCondition = params.some((param) => /^!?id\b/.test(param));
+    const isSortedByID = sort === 'id' && !hasIDCondition;
+
+    let count = 0; // how many were read
+    let lastID = null; // the last id that was read, only when it is sorted by the id
+    while (count < limit) {
+      // 2. read a chunk
+      // example: 'projection=id' of 25000 students
+      //   projection=id&limit=10000&skip=0&sort=id
+      //   projection=id&id>string(s10000)&limit=10000&skip=0&sort=id
+      //   projection=id&id>string(s20000)&limit=10000&skip=0&sort=id   5000 students: the last chunk
+      const chunkSize = Math.min(Constants.ChunkSize, limit - count);
+      const chunkParams = [...params];
+      if (lastID) {
+        // string(): an id that has only digits is not compared as a number
+        chunkParams.push(`id>string(${encodeURIComponent(lastID)})`);
+      }
+      chunkParams.push(`limit=${chunkSize}`, `skip=${skip}`, `sort=${sort}`);
+      const r = await Private.getChunk(serviceName, chunkParams.join('&'), _ctx, options);
+      yield r;
+
+      // 3. a chunk that is not full is the last one
+      if (r.error || r.value.length < chunkSize) {
+        return;
+      }
+
+      // 4. where the next chunk starts
+      // (the last id is not known when the projection does not have the id: then it is found by its position too)
+      count += chunkSize;
+      lastID = isSortedByID ? r.value.at(-1).id : null;
+      skip = lastID ? 0 : skip + chunkSize;
+    }
   },
 
   /**
@@ -506,55 +588,18 @@ const Public = {
   },
 
   /**
-   * get all: every object of the query, read in chunks of ChunkSize (a list route gives at most that many at once)
-   * queryParams: a query string ('status=active&projection=id'); its limit (none, -1 or 0: all) and its skip are
-   *   kept; the chunks are sorted by its sort and then by the id, so that a chunk does not skip or repeat an object
-   * options: { readPreference? } the options of the read (DbOpsUtils.getAll): passed to a local service, sent in the
-   *   service token of a REST call
-   * returns { status, value: [objects], meta? } (meta: the one of the first chunk of a REST call)
+   * get all: every object of the query, read in chunks (getAllInChunks)
+   * returns { status, value: [objects], meta? } or { status, error } (meta: the one of the first chunk of a REST call)
    */
   getAll: async (serviceName, queryParams, _ctx, options) => {
-    // the query without its paging: 'status=active&limit=1' -> params ['status=active'], paging { limit: '1' }
-    const params = [];
-    const paging = {};
-    for (const param of `${queryParams || ''}`.replace(/^\?/, '').split('&')) {
-      const [key, ...value] = param.split('=');
-      if (['limit', 'skip', 'sort'].includes(key)) {
-        paging[key] = decodeURIComponent(value.join('='));
-      } else if (param) {
-        params.push(param);
-      }
-    }
-
-    // how many: the limit asked (none, -1 or 0: all), from the skip asked
-    const limit = Number(paging.limit || -1);
-    const wanted = limit > 0 ? limit : Infinity;
-    const skip = Number(paging.skip || 0);
-
-    // the order of the chunks: the sort asked, then the id ('name' -> 'name,id', none -> 'id')
-    const sortFields = paging.sort ? paging.sort.split(',') : [];
-    if (!sortFields.some((field) => field.replace(/^[-+]/, '') === 'id')) {
-      sortFields.push('id');
-    }
-
-    // the chunks: limit=10000&skip=0, limit=10000&skip=10000, ... until a chunk is not full, or enough were read
     let data = [];
     let meta = undefined;
-    while (data.length < wanted) {
-      const chunkSize = Math.min(Constants.ChunkSize, wanted - data.length);
-      const chunkParams = [`limit=${chunkSize}`, `skip=${skip + data.length}`, `sort=${sortFields.join(',')}`];
-      const chunkQuery = [...params, ...chunkParams].join('&');
-
-      const r = await Private.getChunk(serviceName, chunkQuery, _ctx, options);
+    for await (const r of Private.getAllInChunks(serviceName, queryParams, _ctx, options)) {
       if (r.error) {
         return r;
       }
       data = data.concat(r.value);
       meta ??= r.meta;
-
-      if (r.value.length < chunkSize) {
-        break;
-      }
     }
 
     // the meta of the first chunk of a REST call ({ count, limit, skip, sort }), none from a local service

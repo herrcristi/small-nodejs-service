@@ -296,7 +296,12 @@ const Public = {
     // result, a read could be answered by a secondary that does not have it yet)
     const changedIDs = changedStudents.map((item) => item.id);
     if (changedStudents.length) {
-      console.log(`\n${StudentsConstants.ServiceName}: notify the changed students ${JSON.stringify(changedIDs)}`);
+      console.log(
+        `\n${StudentsConstants.ServiceName}: notify the changed students ${JSON.stringify(
+          changedIDs,
+          CommonUtils.stringifyList
+        )}`
+      );
       await StudentsRest.raiseNotification(Private.Notification.Modified, changedStudents, _ctx);
     }
     return failure || { status: 200, value: changedIDs };

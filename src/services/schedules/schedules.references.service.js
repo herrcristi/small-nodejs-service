@@ -53,7 +53,12 @@ const Private = {
       return rSchedules;
     }
 
-    console.log(`\n${SchedulesConstants.ServiceName}: notify the changed schedules ${JSON.stringify(schedulesIDs)}`);
+    console.log(
+      `\n${SchedulesConstants.ServiceName}: notify the changed schedules ${JSON.stringify(
+        schedulesIDs,
+        CommonUtils.stringifyList
+      )}`
+    );
     await SchedulesRest.raiseNotification(Private.Notification.Modified, rSchedules.value, _ctx);
     return { status: 200, value: schedulesIDs };
   },
