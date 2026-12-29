@@ -43,8 +43,13 @@ describe('Jobs Service getAll', function () {
     const inactiveFor = Date.now() - new Date(filter.lastModifiedTimestamp.$lt).getTime();
     chai.expect(inactiveFor).to.be.within(5 * 60 * 1000 - 60000, 5 * 60 * 1000 + 60000);
 
-    // check: the list
+    // check: the list, without the internal jobs (a work between two services), also in its count
     chai.expect(stubGetAll.secondCall.args[1].sort).to.deep.equal({ createdTimestamp: -1 });
+    for (const [, listFilter] of [stubGetAll.secondCall.args, DbOpsUtils.getAllCount.firstCall.args]) {
+      const [reqFilter, notInternal] = listFilter.filter.$and;
+      chai.expect(JSON.stringify(reqFilter)).to.include('resync');
+      chai.expect(notInternal).to.deep.equal({ isInternal: { $ne: true } });
+    }
     chai.expect(res.status).to.equal(200);
     chai.expect(res.value.data).to.deep.equal([
       { id: 'job2', jobType: 'resync', state: 'inprogress', percentage: 33.33 },
