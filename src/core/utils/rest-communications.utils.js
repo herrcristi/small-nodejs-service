@@ -23,6 +23,12 @@ const Constants = {
   ChunkSize: 10000,
 
   /**
+   * getAllByIDs: how many ids are read in one call, the most that its route accepts (RestApiUtils MaxIDs); 10000 are not
+   * faster, and the answer is twice as large in the memory of both services
+   */
+  IDsChunkSize: 5000,
+
+  /**
    * a failed call that can pass is tried again (see Private.isRetried): this many attempts in all, the first pause
    * before the next one (in ms: it doubles after each attempt, up to MaxDelay)
    */
@@ -169,10 +175,15 @@ const Private = {
   ProxyStatuses: [502, 504],
 
   /**
-   * a call that can be repeated, with the same effect: a read, a put (it sets the whole state), a notification (the
-   * handlers are idempotent: a referenced object is written only when it is older, see DbOpsUtils.updateManyReferences)
+   * a call that can be repeated, with the same effect:
+   * - a read (isRead: a POST that only reads, see getAllByIDs)
+   * - a put: it sets the whole state
+   * - a notification (repeatable): a referenced object is written only when it is older (DbOpsUtils.updateManyReferences)
    */
-  isRepeatable: (config) => config.repeatable === true || ['GET', 'PUT'].includes(config.method?.toUpperCase()),
+  isRepeatable: (config) => {
+    const isReadOrPut = config.isRead === true || ['GET', 'PUT'].includes(config.method?.toUpperCase());
+    return config.repeatable === true || isReadOrPut;
+  },
 
   /**
    * a failed call that is sent again:
@@ -268,6 +279,9 @@ const Private = {
     const logConfig = { ...config };
     delete logConfig.affinityKey;
     delete logConfig.localCall;
+    if (config.isRead) {
+      logConfig.body = `${config.body.ids.length} ids`; // there can be thousands of them
+    }
     console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(logConfig), null, 2)}`);
 
     let srvConfigUri = Private.Config.rest[config.serviceName];
@@ -548,10 +562,14 @@ const Public = {
   },
 
   /**
-   * get all by ids with projection
+   * get all by ids: one internal call for IDsChunkSize ids, they are in its body (a url can have only a few of them)
+   * for the references of an object that is saved, and for a work on many objects
+   * serviceName: the internal name of the service ('classes-internal')
    * projection: {id:1, name:1, ...}
    * options: { readPreference? } the options of the read (DbOpsUtils.getAllByIDs): passed to a local service, sent in
    *   the service token of a REST call
+   * returns { status, value: [objects] } or { status, error }: an id that is not found has no object
+   * example: 12000 ids are 3 calls, with 5000, 5000 and 2000 ids
    */
   getAllByIDs: async (serviceName, ids, projection, _ctx, options) => {
     const localService = Private.Config.local[serviceName];
@@ -559,24 +577,16 @@ const Public = {
       return await localService.getAllByIDs(ids, projection, _ctx, options);
     }
 
-    let query = ``;
-    if (projection) {
-      query += `projection=${Object.keys(projection).join(',')}&`;
-    }
-
-    //  get in chunks due to limited size of url
-    let data = [];
-    const chunks = CommonUtils.getChunks(ids, 50);
-    for (const chunkIDs of chunks) {
-      const chunkQuery = `${query}id=${chunkIDs.join(',')}`;
-      const config = { serviceName, method: 'GET', path: '', query: chunkQuery, options };
-      let r = await Private.restCall(config, _ctx);
+    const data = [];
+    for (const chunkIDs of CommonUtils.getChunks(ids, Constants.IDsChunkSize)) {
+      const body = { ids: chunkIDs, projection: projection || {} };
+      const config = { serviceName, method: 'POST', path: '/get-by-ids', body, options, isRead: true };
+      const r = await Private.restCall(config, _ctx);
       if (r.error) {
         return r;
       }
-      data = data.concat(r.value.data);
+      r.value.data.forEach((obj) => data.push(obj));
     }
-
     return { status: 200, value: data };
   },
 

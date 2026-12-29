@@ -23,6 +23,7 @@ router.route(`${ClassesConstants.ApiPath}/:id`).patch(ClassesController.patch);
 /**
  * Internal
  */
+router.route(`${ClassesConstants.ApiPathInternal}/get-by-ids`).post(ClassesController.getAllByIDs); // called from the other services
 router.route(`${ClassesConstants.ApiPathInternal}/notifications`).post(ClassesController.notification);
 
 module.exports = router;

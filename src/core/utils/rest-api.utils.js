@@ -17,7 +17,18 @@ const Constants = {
   FilterOperators: ['$in', '$nin', '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$exists', '$not', '$regex', '$options'],
   // a field of a projection or of a sort: names separated by dots (user.name), never an operator or an expression ($)
   FieldName: /^[\w-]+(\.[\w-]+)*$/,
+  // the most ids of a request that reads objects by their ids (RestCommsUtils IDsChunkSize)
+  MaxIDs: 5000,
 };
+
+/**
+ * a request that reads objects by their ids (only between services)
+ * example: { ids: ['math', 'art'], projection: { id: 1, name: 1 } }
+ */
+const SchemaByIDs = Joi.object().keys({
+  ids: Joi.array().items(Joi.string().min(1).max(128)).min(1).max(Constants.MaxIDs).required(),
+  projection: Joi.object().pattern(Constants.FieldName, Joi.number().valid(0, 1)).required(),
+});
 
 const Utils = {
   /**
@@ -107,6 +118,13 @@ const Utils = {
 };
 
 const Public = {
+  /**
+   * the schema of a request that reads objects by their ids (RestCommsUtils.getAllByIDs)
+   */
+  getByIDsSchema: () => {
+    return SchemaByIDs;
+  },
+
   /**
    * validate and build filter from request
    * config?: { fields, sort, search }

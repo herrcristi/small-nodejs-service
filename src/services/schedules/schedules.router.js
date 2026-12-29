@@ -23,6 +23,7 @@ router.route(`${SchedulesConstants.ApiPath}/:id`).patch(SchedulesController.patc
 /**
  * Internal
  */
+router.route(`${SchedulesConstants.ApiPathInternal}/get-by-ids`).post(SchedulesController.getAllByIDs); // called from the other services
 router.route(`${SchedulesConstants.ApiPathInternal}/notifications`).post(SchedulesController.notification);
 
 module.exports = router;

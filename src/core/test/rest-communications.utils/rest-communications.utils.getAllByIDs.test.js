@@ -124,10 +124,7 @@ describe('Rest Communications Utils', function () {
     };
 
     // stub
-    mockAxios.onGet().reply(200, {
-      data: [{ id: 'id1', name: 'name' }],
-      meta: { count: 1, limit: 0, skip: 0 },
-    });
+    mockAxios.onPost().reply(200, { data: [{ id: 'id1', name: 'name' }] });
 
     // call
     await RestCommsUtils.init(restConfig);
@@ -136,7 +133,12 @@ describe('Rest Communications Utils', function () {
     let res = await RestCommsUtils.getAllByIDs(serviceName, ['id1'], { id: 1, name: 1 }, _ctx, options);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
-    // check: the options of the read are in the service token (only a service sets them)
+    // check: the ids are in the body
+    const [call] = mockAxios.history.post;
+    chai.expect(call.url).to.include('/api/v1/service/get-by-ids');
+    chai.expect(JSON.parse(call.data)).to.deep.equal({ ids: ['id1'], projection: { id: 1, name: 1 } });
+
+    // the options of the read are in the service token (only a service sets them)
     chai.expect(JwtUtils.encrypt.firstCall.args[0].options).to.deep.equal(options);
 
     chai.expect(res).to.deep.equal({
@@ -170,7 +172,7 @@ describe('Rest Communications Utils', function () {
     const configUrl = `http://localhost:${process.env.SMALL_API_PORT}`;
 
     // stub
-    mockAxios.onGet().reply(500, {});
+    mockAxios.onPost().reply(500, {});
 
     // call
     await RestCommsUtils.init(restConfig);
@@ -178,6 +180,33 @@ describe('Rest Communications Utils', function () {
     let res = await RestCommsUtils.getAllByIDs(serviceName, ['id1'], null, _ctx);
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
-    chai.expect(res.error.message).to.include(`Calling GET ${configUrl}/api/v1/service?id=id1 failed with status 500`);
+    chai
+      .expect(res.error.message)
+      .to.include(`Calling POST ${configUrl}/api/v1/service/get-by-ids failed with status 500`);
+  }).timeout(10000);
+
+  /**
+   * many ids: 5000 in a call; a busy service is asked again, as for the other reads
+   */
+  it('should call getAllByIDs remote with many ids', async () => {
+    const rest = { Service: { protocol: 'http', host: 'localhost', port: 1234, path: '/api/internal_v1/service' } };
+    await RestCommsUtils.init({ rest });
+    mockAxios.onPost().replyOnce(502, {});
+    mockAxios.onPost().reply((call) => [200, { data: JSON.parse(call.data).ids.map((id) => ({ id })) }]);
+
+    // call
+    const ids = Array.from({ length: 12000 }, (value, index) => `id${index}`);
+    const res = await RestCommsUtils.getAllByIDs('Service', ids, { id: 1 }, _ctx);
+
+    // check: the first call is sent again
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.value.map(({ id }) => id)).to.deep.equal(ids);
+    const counts = mockAxios.history.post.map((call) => JSON.parse(call.data).ids.length);
+    chai.expect(counts).to.deep.equal([5000, 5000, 5000, 2000]);
+
+    // no ids: no call
+    mockAxios.resetHistory();
+    chai.expect(await RestCommsUtils.getAllByIDs('Service', [], null, _ctx)).to.deep.equal({ status: 200, value: [] });
+    chai.expect(mockAxios.history.post).to.have.length(0);
   }).timeout(10000);
 });

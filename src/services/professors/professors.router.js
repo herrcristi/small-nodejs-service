@@ -22,6 +22,7 @@ router.route(`${ProfessorsConstants.ApiPath}/:id`).patch(ProfessorsController.pa
 /**
  * Internal
  */
+router.route(`${ProfessorsConstants.ApiPathInternal}/get-by-ids`).post(ProfessorsController.getAllByIDs); // called from the other services
 router.route(`${ProfessorsConstants.ApiPathInternal}/notifications`).post(ProfessorsController.notification);
 router.route(`${ProfessorsConstants.ApiPathInternal}/relink-traces`).post(ProfessorsController.relinkTraces); // called from the invite
 
