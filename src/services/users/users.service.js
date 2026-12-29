@@ -541,6 +541,19 @@ const Private = {
 
 const Public = {
   /**
+   * the references: the objects of the other services that the users keep, with the fields that are kept
+   */
+  getReferences: () => {
+    return [
+      {
+        fieldName: 'schools[]',
+        service: SchoolsRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 }, // the createdTimestamp and modifiedCount of the referenced school
+      },
+    ];
+  },
+
+  /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
    */
@@ -549,13 +562,7 @@ const Public = {
       serviceName: UsersConstants.ServiceName,
       collection: await UsersDatabase.collection(_ctx),
       maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-      references: [
-        {
-          fieldName: 'schools[]',
-          service: SchoolsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 }, // the createdTimestamp and modifiedCount of the referenced school
-        },
-      ],
+      references: Public.getReferences(),
       notifications: {
         projection: {
           id: 1,

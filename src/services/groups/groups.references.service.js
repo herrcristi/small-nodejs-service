@@ -2,7 +2,7 @@
  * Groups references service: what the groups do when the objects of the other services change
  * a group keeps its students and its schedules
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in GroupsService.getConfig
+ * the references, with the fields that are kept, are in GroupsService.getReferences
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');

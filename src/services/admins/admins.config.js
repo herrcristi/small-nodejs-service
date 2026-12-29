@@ -32,6 +32,11 @@ const Public = {
   initNotifications: async () => {},
 
   /**
+   * the references: the objects of the other services that it keeps
+   */
+  getReferences: () => AdminsService.getReferences(),
+
+  /**
    * the calls to the service: it adds itself to the direct calls (setupLocal) and the paths of its routes to the REST
    * calls (setupRemote); it is called directly in the process that runs it, over REST from the others
    * setupLocal: { 'admins': AdminsService }, setupRemote: { 'admins': { path: '/api/v1/admins' } }

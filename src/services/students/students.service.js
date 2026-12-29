@@ -133,6 +133,45 @@ const Private = {
 
 const Public = {
   /**
+   * the references: the objects of the other services that the students keep, with the fields that are kept
+   */
+  getReferences: () => {
+    return [
+      {
+        fieldName: 'user',
+        service: UsersRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, email: 1, createdTimestamp: 1, modifiedCount: 1 },
+        translations: ['status'], // _lang_en.user.status: searched in the language of the UI, as it is shown
+      },
+      {
+        fieldName: 'classes[]',
+        service: ClassesRest,
+        projection: {
+          id: 1,
+          name: 1,
+          type: 1,
+          status: 1,
+          description: 1,
+          credits: 1,
+          required: 1,
+          createdTimestamp: 1,
+          modifiedCount: 1,
+        },
+      },
+      {
+        fieldName: 'groups[]',
+        service: GroupsRest,
+        projection: { id: 1, name: 1, type: 1, description: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+      {
+        fieldName: 'schedules[]',
+        service: SchedulesRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, class: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+    ];
+  },
+
+  /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
    */
@@ -141,39 +180,7 @@ const Public = {
       serviceName: StudentsConstants.ServiceName,
       collection: await StudentsDatabase.collection(_ctx),
       maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-      references: [
-        {
-          fieldName: 'user',
-          service: UsersRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, email: 1, createdTimestamp: 1, modifiedCount: 1 },
-          translations: ['status'], // _lang_en.user.status: searched in the language of the UI, as it is shown
-        },
-        {
-          fieldName: 'classes[]',
-          service: ClassesRest,
-          projection: {
-            id: 1,
-            name: 1,
-            type: 1,
-            status: 1,
-            description: 1,
-            credits: 1,
-            required: 1,
-            createdTimestamp: 1,
-            modifiedCount: 1,
-          },
-        },
-        {
-          fieldName: 'groups[]',
-          service: GroupsRest,
-          projection: { id: 1, name: 1, type: 1, description: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-        {
-          fieldName: 'schedules[]',
-          service: SchedulesRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, class: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-      ],
+      references: Public.getReferences(),
       notifications: { projection: { ...BaseServiceUtils.Constants.DefaultProjection, user: 1 } } /* for sync+async */,
     };
     return config;

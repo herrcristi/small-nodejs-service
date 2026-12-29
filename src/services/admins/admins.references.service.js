@@ -2,7 +2,7 @@
  * Admins references service: what the admins do when the objects of the other services change
  * an admin keeps its user
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in AdminsService.getConfig
+ * the references, with the fields that are kept, are in AdminsService.getReferences
  */
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
