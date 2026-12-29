@@ -97,6 +97,7 @@ function openDialog() {
   if (saveCall.inProgress) {
     return;
   }
+
   emailNew.value = useAuthStore()?.raw?.username;
   emailPassword.value = '';
   emailDialog.value = true;

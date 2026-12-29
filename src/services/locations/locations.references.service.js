@@ -45,6 +45,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 };
@@ -74,6 +75,7 @@ const Public = {
     console.log(
       `\n${LocationsConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
     );
+
     return { status: 200, value: false };
   },
 };

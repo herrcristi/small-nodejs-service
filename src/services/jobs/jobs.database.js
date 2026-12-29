@@ -17,6 +17,7 @@ const Private = {
       console.log(`\nNo tenant for getting ${name} collection. Stack: ${new Error().stack}`);
       return null;
     }
+
     // the collections are per tenant
     const collName = `${name}_${_ctx.tenantID}`;
 
@@ -83,6 +84,7 @@ const Public = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 

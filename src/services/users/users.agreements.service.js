@@ -60,6 +60,7 @@ const Private = {
           current = { type: 'ul', items: [] };
           blocks.push(current);
         }
+
         current.items.push(item[1].trim());
         continue;
       }
@@ -122,6 +123,7 @@ const Public = {
     }
 
     console.log(`\n${UsersConstants.ServiceName}: the documents of the agreements are loaded`);
+
     return true;
   },
 

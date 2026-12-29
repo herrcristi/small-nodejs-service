@@ -65,6 +65,7 @@ const Private = {
       )}`
     );
     await StudentsRest.raiseNotification(Private.Notification.Modified, rStudents.value, _ctx);
+
     return { status: 200, value: studentsIDs };
   },
 
@@ -94,6 +95,7 @@ const Private = {
     if (rStudents.error) {
       return rStudents;
     }
+
     const studentsMap = {};
     for (const student of rStudents.value) {
       studentsMap[student.id] = student;
@@ -432,6 +434,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 };

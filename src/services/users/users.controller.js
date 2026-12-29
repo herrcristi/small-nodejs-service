@@ -20,6 +20,7 @@ const Private = {
     if (r.status !== 403) {
       return r;
     }
+
     const msg = `Not found ${objID}`;
     return { status: 404, error: { message: msg, error: new Error(msg) } };
   },

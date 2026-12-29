@@ -80,15 +80,18 @@ const Public = {
       const projectionFields = Object.keys(projection).join(',');
       query.set('projection', projectionFields);
     }
+
     const queryParams = query.toString();
     const r = await Public.getAll(queryParams, _ctx, options);
     if (r.error) {
       return r;
     }
+
     if (!r.value.length) {
       const msg = `Not found ${email}`;
       return { status: 404, error: { message: msg, error: new Error(msg) }, time: r.time };
     }
+
     r.value = r.value[0];
 
     // the identity must be exactly the requested email, whatever the filter produced
@@ -248,6 +251,7 @@ const Public = {
 
     const logNotification = JSON.stringify(newNotification, CommonUtils.stringifyList, 2);
     console.log(`\nNotification filtered only to ${role} notifications: ${logNotification}`);
+
     return newNotification;
   },
 
@@ -283,6 +287,7 @@ const Public = {
 
     const logNotifications = JSON.stringify(tenantNotifications, CommonUtils.stringifyList, 2);
     console.log(`\nNotifications splitted by tenant: ${logNotifications}`);
+
     return tenantNotifications;
   },
 };

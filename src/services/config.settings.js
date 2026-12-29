@@ -21,12 +21,15 @@ const Private = {
       if (!key) {
         continue;
       }
+
       if (!names.includes(key)) {
         console.log(`\n${settingName}: unknown name '${key}' is ignored`);
         continue;
       }
+
       values[key] = value.trim();
     }
+
     return values;
   },
 
@@ -121,6 +124,7 @@ const Public = {
       const isTime = Public.DatabaseLimitTimes.includes(name);
       limits[Public.DatabaseLimitNames[name]] = isTime ? value.replace(/s$/, '') : value;
     }
+
     return limits;
   },
 
@@ -152,6 +156,7 @@ const Public = {
         sizes[collectionName] = Private.getPositiveNumber(values[collectionName], 'MB', size) * megabyte;
       }
     }
+
     return { ttl, size: size * megabyte, sizes };
   },
 
@@ -169,6 +174,7 @@ const Public = {
     if (Number.isInteger(port) && port > 0 && port < 65536) {
       return port;
     }
+
     return Number(process.env.SMALL_API_PORT) + Public.ProcessesPortOffset;
   },
 
@@ -207,8 +213,10 @@ const Public = {
       if (!text) {
         problems.push(`Env var SMALL_API_LEGAL_CONFIG has no ${field} (the operator named in the legal documents)`);
       }
+
       value[field] = text || `[${field}]`;
     }
+
     return { value, problems };
   },
 

@@ -33,6 +33,7 @@ const Private = {
     if (r.status >= 500) {
       return r;
     }
+
     const msg = 'Invalid username/password';
     return { status: 401, error: { message: msg, error: new Error(msg) } };
   },
@@ -203,6 +204,7 @@ const Public = {
         if (r.error.code) {
           message.code = r.error.code;
         }
+
         return res.status(r.status).json(message);
       }
 

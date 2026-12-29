@@ -57,6 +57,7 @@ const Utils = {
     if (quotas.length !== innerJobs.length || Math.round(total) !== 100) {
       return helpers.message('{{#label}} must have the parentQuota of every inner job, 100 in all, or of none');
     }
+
     return innerJobs;
   },
 
@@ -70,6 +71,7 @@ const Utils = {
     if (objInfo.params && !hasText) {
       return helpers.message('"params" must come with their "titleID" or "messageID"');
     }
+
     return objInfo;
   },
 
@@ -167,6 +169,7 @@ const Private = {
     if (r.status !== 404) {
       return r;
     }
+
     return await Private.putJob(objID, objInfo, _ctx);
   },
 
@@ -211,6 +214,7 @@ const Private = {
     if (r.error) {
       return r;
     }
+
     if (!isEnd) {
       return { status: 200, value };
     }
@@ -272,6 +276,7 @@ const Private = {
       }
       cancelled ||= r.value;
     }
+
     return cancelled;
   },
 };
@@ -334,6 +339,7 @@ const Public = {
     if (!_ctx.tenantID) {
       return Private.errorNoTenant(_ctx);
     }
+
     const { jobs } = await JobsDatabase.getConfigs(_ctx);
 
     // the jobs that were just cancelled are read on the primary
@@ -344,6 +350,7 @@ const Public = {
     if (r.error) {
       return r;
     }
+
     return { ...r, value: r.value.map(JobsUtils.getProjectedJob) };
   },
 
@@ -372,6 +379,7 @@ const Public = {
     if (!_ctx.tenantID) {
       return Private.errorNoTenant(_ctx);
     }
+
     const { jobs } = await JobsDatabase.getConfigs(_ctx);
 
     // the job
@@ -389,6 +397,7 @@ const Public = {
       if (rCancel.error) {
         return rCancel;
       }
+
       options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
       r = await DbOpsUtils.getOne(jobs, objID, { _id: 0 }, _ctx, options);
       if (r.error) {
@@ -410,6 +419,7 @@ const Public = {
     // success
     const job = JobsUtils.getProjectedJobWithInnerJobs(r.value, innerJobs);
     const value = asksFields ? CommonUtils.getProjectedObj(job, projection) : job;
+
     return { status: 200, value };
   },
 
@@ -480,11 +490,13 @@ const Public = {
           `\n${JobsConstants.ServiceName}: failed to remove the inner jobs of ${jobID}: ${rDelete.error.message}`
         );
       }
+
       return r;
     }
 
     // success
     const value = JobsUtils.getProjectedJobWithInnerJobs(newJob, newInnerJobs);
+
     return { status: 201, value };
   },
 
@@ -575,6 +587,7 @@ const Public = {
       const target = { id: job.id, type: job.type, name: job._lang_en.title.slice(0, 128) };
       await EventsRest.raiseEventForObject(JobsConstants.ServiceName, 'cancel', target, objInfo, _ctx);
     }
+
     return r;
   },
 
@@ -588,6 +601,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, patchInfo, _ctx);
     }
+
     return await Public.putState(objID, v.value.set, _ctx);
   },
 };

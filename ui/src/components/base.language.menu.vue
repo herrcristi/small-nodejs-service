@@ -50,6 +50,7 @@ async function choose(code) {
   if (code === locale.value) {
     return;
   }
+
   setLanguage(code);
   if (!props.userID || saving.value) {
     return;

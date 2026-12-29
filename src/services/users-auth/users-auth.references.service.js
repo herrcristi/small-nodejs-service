@@ -68,9 +68,11 @@ const Private = {
         users.push(user);
       }
     }
+
     if (!users.length) {
       return { status: 200, value: false };
     }
+
     return await Private.onUsersRemoved(users, _ctx);
   },
 };

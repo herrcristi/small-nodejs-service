@@ -304,6 +304,7 @@ const Public = {
       );
       await StudentsRest.raiseNotification(Private.Notification.Modified, changedStudents, _ctx);
     }
+
     return failure || { status: 200, value: changedIDs };
   },
 
@@ -512,6 +513,7 @@ const Public = {
       if (rDelete.error) {
         return rDelete;
       }
+
       return BaseServiceUtils.getProjectedResponse(rget, Private.ResProjection, _ctx);
     }
 

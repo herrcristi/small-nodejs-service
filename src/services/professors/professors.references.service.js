@@ -64,6 +64,7 @@ const Private = {
       )}`
     );
     await ProfessorsRest.raiseNotification(Private.Notification.Modified, rProfessors.value, _ctx);
+
     return { status: 200, value: professorsIDs };
   },
 
@@ -94,6 +95,7 @@ const Private = {
     if (rProfessors.error) {
       return rProfessors;
     }
+
     const professorsMap = {};
     for (const professor of rProfessors.value) {
       professorsMap[professor.id] = professor;
@@ -364,6 +366,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 };

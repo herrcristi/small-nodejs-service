@@ -60,6 +60,7 @@ const Private = {
       )}`
     );
     await SchedulesRest.raiseNotification(Private.Notification.Modified, rSchedules.value, _ctx);
+
     return { status: 200, value: schedulesIDs };
   },
 
@@ -379,6 +380,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 

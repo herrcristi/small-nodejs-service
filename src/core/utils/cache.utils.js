@@ -55,10 +55,12 @@ const Private = {
     if (!entry) {
       return undefined;
     }
+
     if (Private.isExpired(cache, entry)) {
       Private.deleteEntry(cache, key);
       return undefined;
     }
+
     return entry;
   },
 
@@ -83,9 +85,11 @@ const Private = {
     if (!entry) {
       return false;
     }
+
     cache.entries.delete(key);
     cache.size -= entry.size;
     cache.onDeleted(key, entry.info);
+
     return true;
   },
 
@@ -98,6 +102,7 @@ const Private = {
       if (cache.size + size <= cache.maxSize) {
         return;
       }
+
       Private.deleteEntry(cache, key);
     }
   },
@@ -136,6 +141,7 @@ const Public = {
     if (!entry) {
       return undefined;
     }
+
     Private.setLastUsed(cache, key, entry);
     return { value: entry.value, info: entry.info };
   },
@@ -159,11 +165,13 @@ const Public = {
     if (size > cache.maxSize) {
       return false;
     }
+
     Private.makePlace(cache, size);
 
     const entry = { value, info, size };
     Private.setLastUsed(cache, key, entry);
     cache.size += size;
+
     return true;
   },
 

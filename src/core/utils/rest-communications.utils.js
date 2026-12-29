@@ -68,13 +68,16 @@ const Private = {
       if (expires >= now) {
         break;
       }
+
       Private.UsedS2STokens.delete(id);
     }
 
     if (Private.UsedS2STokens.has(jti)) {
       return false;
     }
+
     Private.UsedS2STokens.set(jti, now + Private.S2STokenTTL + Private.S2STokenClockSkew);
+
     return true;
   },
 
@@ -94,6 +97,7 @@ const Private = {
       r = JwtUtils.decrypt(s2sToken, Private.Config.issuer, _ctx, [Private.Config.s2sPass]);
       Private.DecryptedS2STokens.set(req, r);
     }
+
     return r;
   },
 
@@ -201,12 +205,15 @@ const Private = {
     if (r.notReached) {
       return true;
     }
+
     if (!Private.isRepeatable(config)) {
       return false;
     }
+
     if (r.connectionClosed || Private.ProxyStatuses.includes(r.status)) {
       return true;
     }
+
     return config.repeatable === true && r.status === 500;
   },
 
@@ -254,6 +261,7 @@ const Private = {
       if (rf.error) {
         return rf;
       }
+
       return await localService.getAll(rf.value, _ctx, options);
     }
 
@@ -262,6 +270,7 @@ const Private = {
     if (r.error) {
       return r;
     }
+
     return { status: 200, value: r.value.data, meta: r.value.meta };
   },
 
@@ -315,6 +324,7 @@ const Private = {
     if (config.isRead) {
       logConfig.body = `${config.body.ids.length} ids`; // there can be thousands of them
     }
+
     console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(logConfig), null, 2)}`);
 
     let srvConfigUri = Private.Config.rest[config.serviceName];
@@ -324,6 +334,7 @@ const Private = {
         error: { message: `No service ${config.serviceName}`, error: new Error(`No service ${config.serviceName}`) },
       };
     }
+
     config.method = config.method?.toUpperCase();
 
     return await Private.withRetries(config, () => Private.sendToPod(config, srvConfigUri, _ctx));
@@ -354,6 +365,7 @@ const Private = {
     if (r.notReached) {
       AffinityUtils.setFailed(host);
     }
+
     return r;
   },
 
@@ -416,10 +428,12 @@ const Private = {
         if ([400, 409, 410].includes(r.status)) {
           message = r.data?.detail || Constants.Refused;
         }
+
         const error = { message, error: new Error(failed) };
         if (r.data?.code) {
           error.code = r.data.code;
         }
+
         return { status: r.status, error };
       }
 
@@ -535,6 +549,7 @@ const Public = {
       const params = Object.values(config.localCall.params || {});
       return await Private.withRetries(config, () => localService[config.localCall.fn](...params, _ctx));
     }
+
     return await Private.restCall(config, _ctx);
   },
 
@@ -621,6 +636,7 @@ const Public = {
       }
       r.value.data.forEach((obj) => data.push(obj));
     }
+
     return { status: 200, value: data };
   },
 

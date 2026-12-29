@@ -30,6 +30,7 @@ const Private = {
       if (req[ran]) {
         return next();
       }
+
       req[ran] = true;
       return middleware(req, res, next);
     };
@@ -60,6 +61,7 @@ const Public = {
     if (/^\d+$/.test(value)) {
       return Number.parseInt(value, 10);
     }
+
     return value;
   },
 
@@ -138,6 +140,7 @@ const Public = {
     if (!Array.isArray(routers)) {
       routers = [routers];
     }
+
     // one wrapper for each middleware, shared by all the routes (the flag is per middleware and request)
     const authMiddlewares = Array.isArray(usersAuthMiddleware)
       ? usersAuthMiddleware.map((middleware) => Private.runOnce(middleware?.middleware || middleware))

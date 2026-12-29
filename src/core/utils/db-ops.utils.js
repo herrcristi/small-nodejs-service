@@ -39,6 +39,7 @@ const Utils = {
     const isMessage = typeof msgOrException === 'string';
     const message = isMessage ? msgOrException : msgOrException.message;
     const error = isMessage ? new Error(msgOrException) : msgOrException;
+
     return {
       status,
       error: { message, error },
@@ -165,6 +166,7 @@ const Utils = {
     if (!count) {
       return Utils.error(404, `Not found ${objID}`, time, _ctx);
     }
+
     return Utils.error(409, `Not changed ${objID}: it does not match the filter`, time, _ctx);
   },
 
@@ -196,6 +198,7 @@ const Utils = {
         updateFields.push(field);
       }
     }
+
     filterFields.reverse();
     updateFields.reverse();
     arrayFilters.reverse();
@@ -237,8 +240,10 @@ const Utils = {
         prefixed.$or = filter.$or.map((condition) => Utils.prefixFilter(condition, prefix));
         continue;
       }
+
       prefixed[`${prefix}.${key}`] = filter[key];
     }
+
     return prefixed;
   },
 
@@ -260,8 +265,10 @@ const Utils = {
         filter = { [field]: { $elemMatch: filter } };
         continue;
       }
+
       filter = Utils.prefixFilter(filter, field);
     }
+
     return filter;
   },
 
@@ -345,6 +352,7 @@ const Public = {
       if (filter.countLimit) {
         countOptions.limit = filter.countLimit;
       }
+
       const count = await config.collection.countDocuments(filter.filter, countOptions);
 
       console.log(
@@ -572,6 +580,7 @@ const Public = {
       objInfo.lastModifiedTimestamp = createdTimestamp;
       objInfo.modifiedCount = 1;
     }
+
     const ids = objsInfo.map((objInfo) => objInfo.id);
 
     try {
@@ -1187,6 +1196,7 @@ const Public = {
         if (key === 'id') {
           continue;
         }
+
         const setKey = `${updateField}.${key}`; // schedules.$[schedules].location.name: ...
         setObj[setKey] = objInfo[key];
         setProps[setKey] = 1;

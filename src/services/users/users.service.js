@@ -291,6 +291,7 @@ const Private = {
     if (!memberships?.length) {
       return { status: 200, value: [] };
     }
+
     const config = await Public.getConfig(_ctx);
     const [schoolsRef] = config.references; // the referenced schools (schools[])
 
@@ -428,6 +429,7 @@ const Private = {
     if (!fields.length) {
       return Private.PortalProjection;
     }
+
     const entries = fields.map((field) => [field, 1]);
     return { _id: 0, ...Object.fromEntries(entries) };
   },
@@ -446,6 +448,7 @@ const Private = {
     if (!schools) {
       delete value.schools;
     }
+
     return { ...r, value };
   },
 
@@ -488,6 +491,7 @@ const Private = {
         removedSchools.push({ ...school, roles: removedRoles });
       }
     }
+
     return removedSchools;
   },
 
@@ -530,6 +534,7 @@ const Private = {
       const roles = [...new Set([...school.roles, ...removedRoles])];
       schools.set(patchSchool.id, { ...school, roles });
     }
+
     return [...schools.values()];
   },
 };
@@ -667,6 +672,7 @@ const Public = {
     if (rUser.error) {
       return rUser;
     }
+
     if (!rUser.value.schools?.some((school) => school.id === schoolID && school.roles?.includes(adminRole))) {
       const msg = `Not found ${objID}`;
       return { status: 404, error: { message: msg, error: new Error(msg) } };
@@ -841,8 +847,10 @@ const Public = {
         failure ??= r;
         continue;
       }
+
       removedIDs.push(user.id);
     }
+
     return failure || { status: 200, value: removedIDs };
   },
 
@@ -986,6 +994,7 @@ const Public = {
         );
         continue;
       }
+
       removedIDs.push(user.id);
     }
 

@@ -119,6 +119,7 @@ function readToken() {
 
   const path = globalThis.location.pathname;
   globalThis.history.replaceState(null, '', path);
+
   return value;
 }
 
@@ -175,6 +176,7 @@ async function submit() {
       state.value = 'invalid';
       return;
     }
+
     const errText = ComponentsUtils.getErrorText(e, t);
     error.value = `${t('password.reset.error')} - ${errText}`;
   }

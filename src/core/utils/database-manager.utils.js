@@ -104,6 +104,7 @@ const Public = {
       if (Private.DBClients[cacheKey]) {
         return Private.DBClients[cacheKey].db(dbName);
       }
+
       // the limits: the connections to each member, how long a request waits for one and how long a call may run
       // (its maxTimeMS is in the config of the services, given by DbOpsUtils to each call)
       const { maxPoolSize, waitQueueTimeout, queryTimeout } = Private.Limits;
@@ -123,6 +124,7 @@ const Public = {
       if (!client) {
         throw new Error(`Cannot connect to ${dbUrl}`);
       }
+
       Private.DBClients[cacheKey] = client;
 
       // add connection handlers
@@ -158,6 +160,7 @@ const Public = {
     // add it
     Private.DBIndexes[db][collectionName] = 1;
     console.log(`\nAdd indexes for ${collectionName}`);
+
     return true;
   },
 

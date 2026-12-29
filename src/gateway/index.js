@@ -49,6 +49,7 @@ const Public = {
       await Gateway.init(port, processes);
 
       console.log('\nGateway inited');
+
       return true;
     } catch (e) {
       console.log(`\nFailed to init gateway. Error: ${CommonUtils.getLogError(e)}`);

@@ -161,6 +161,7 @@ const Private = {
       const msg = 'The portal school cannot be deactivated';
       return { status: 403, error: { message: msg, error: new Error(msg) } };
     }
+
     if (Private.isPortalSchool(objID) && objInfo.name !== undefined) {
       return Private.errorPortalRename();
     }
@@ -217,10 +218,12 @@ const Private = {
     if (!isOwnSchoolDisable) {
       return null;
     }
+
     if (!password) {
       const msg = 'The current password is required to disable the own school';
       return { status: 400, error: { message: msg, error: new Error(msg) } };
     }
+
     const rCheck = await UsersAuthRest.checkPassword({ password }, _ctx);
     return rCheck.error ? rCheck : null;
   },
@@ -474,6 +477,7 @@ const Public = {
     if (r.error) {
       return r;
     }
+
     return { status: 200, value: { ...SchoolsConstants.DefaultSettings, ...r.value.settings } };
   },
 
@@ -547,6 +551,7 @@ const Public = {
         );
         continue;
       }
+
       removedIDs.push(school.id);
     }
 
@@ -577,6 +582,7 @@ const Public = {
       const msg = 'The portal school cannot be deactivated';
       return { status: 403, error: { message: msg, error: new Error(msg) } };
     }
+
     if (Private.isPortalSchool(objID) && patchInfo.set?.name !== undefined) {
       return Private.errorPortalRename();
     }

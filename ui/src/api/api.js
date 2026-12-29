@@ -31,6 +31,7 @@ instance.interceptors.request.use((config) => {
   } catch (e) {
     // ignore
   }
+
   return config;
 });
 
@@ -97,6 +98,7 @@ instance.interceptors.response.use(
     } catch (e) {
       // ignore
     }
+
     return Promise.reject(err);
   }
 );

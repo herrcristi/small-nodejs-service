@@ -16,6 +16,7 @@ const Private = {
     if (typeof error?.message === 'string') {
       return error.message;
     }
+
     return undefined;
   },
 };
@@ -59,9 +60,11 @@ const Public = {
     if (detail) {
       msg.detail = detail;
     }
+
     if (CommonUtils.isDebug()) {
       msg.error = CommonUtils.getLogError(error);
     }
+
     console.log(`\nStatus message: ${JSON.stringify(msg, null, 2)}. Request: ${JSON.stringify(_ctx)}`);
     return msg;
   },
@@ -78,9 +81,11 @@ const Public = {
     if (detail) {
       msg.detail = detail;
     }
+
     if (CommonUtils.isDebug()) {
       msg.error = CommonUtils.getLogError(error);
     }
+
     console.log(`\nStatus message: ${JSON.stringify(msg, null, 2)}. Request: ${JSON.stringify(_ctx)}`);
     return msg;
   },
@@ -96,6 +101,7 @@ const Public = {
     if (detail) {
       msg.detail = detail;
     }
+
     console.log(`\nStatus message: ${JSON.stringify(msg, null, 2)}. Request: ${JSON.stringify(_ctx)}`);
     return msg;
   },
@@ -111,6 +117,7 @@ const Public = {
     if (CommonUtils.isDebug()) {
       msg.error = CommonUtils.getLogError(error);
     }
+
     console.log(`\nStatus message: ${JSON.stringify(msg, null, 2)}. Request: ${JSON.stringify(_ctx)}`);
     return msg;
   },

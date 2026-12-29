@@ -102,6 +102,7 @@ const Private = {
         failure ??= r;
       }
     }
+
     return failure || { status: 200, value: true };
   },
 
@@ -113,6 +114,7 @@ const Private = {
     if (objInfo.language) {
       return objInfo.language;
     }
+
     return WebServerConstants.Languages.includes(_ctx.lang) ? _ctx.lang : undefined;
   },
 
@@ -321,6 +323,7 @@ const Public = {
       if (rCtx.error) {
         return rCtx;
       }
+
       return await Public.invite({ ...objInfo, school }, rCtx.value);
     }
 

@@ -113,6 +113,7 @@ function openDialog() {
   if (saveCall.inProgress) {
     return;
   }
+
   passwordOld.value = '';
   passwordNew.value = '';
   passwordConfirm.value = '';

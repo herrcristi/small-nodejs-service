@@ -161,8 +161,10 @@ const Private = {
       if (!showsClassmates) {
         owner.students = owner.students.filter((student) => student.id === _ctx.userID);
       }
+
       Private.removeEmails(owner.students, _ctx.userID);
     }
+
     return { status: 200, value: true };
   },
 
@@ -287,6 +289,7 @@ const Professors = {
     if (!Private.hasRole(_ctx, Professor)) {
       Private.removeEmails(professors, _ctx.userID);
     }
+
     return { status: 200, value: true };
   },
 };
@@ -470,6 +473,7 @@ const Search = {
         fields.push(...names);
       }
     }
+
     const sortFields = Object.keys(sort || {});
     return [...fields, ...sortFields];
   },
@@ -510,6 +514,7 @@ const Public = {
     if (!Private.isRestricted(_ctx)) {
       return { status: 200, value: false };
     }
+
     const list = Lists[serviceName];
 
     // 1. the search and the sort have no field that the caller does not see
@@ -532,6 +537,7 @@ const Public = {
     if (rFilter.value) {
       filter.filter = { $and: [filter.filter, rFilter.value] };
     }
+
     return { status: 200, value: true };
   },
 
@@ -550,6 +556,7 @@ const Public = {
     if (r.error) {
       return r;
     }
+
     return { status: 200, value: objs };
   },
 

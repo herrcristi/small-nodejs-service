@@ -40,6 +40,7 @@ function onClick() {
   if (props.disabled || props.loading) {
     return;
   }
+
   emit('click');
 }
 </script>

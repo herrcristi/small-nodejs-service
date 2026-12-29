@@ -48,6 +48,7 @@ const Private = {
     if ([process.env.SMALL_API_AUTHPASS, process.env.SMALL_API_PREVAUTHPASS].includes(s2sPass)) {
       problems.push('Env var SMALL_API_S2SPASS must be different from SMALL_API_AUTHPASS and SMALL_API_PREVAUTHPASS');
     }
+
     return problems;
   },
 
@@ -171,6 +172,7 @@ const Public = {
         process.exit(1);
         return false;
       }
+
       console.log('Debug mode: the secrets above are accepted only for local development');
     }
 
@@ -183,6 +185,7 @@ const Public = {
         process.exit(1);
         return false;
       }
+
       console.log('Debug mode: the legal documents are shown without the missing operator details');
     }
 
@@ -236,6 +239,7 @@ const Public = {
             `and node gateway ${mode}`
         );
       }
+
       await Private.startServices(mode, processes, processName);
 
       // emit that service was inited

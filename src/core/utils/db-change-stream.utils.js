@@ -39,6 +39,7 @@ const Private = {
     if (!answer.operationTime) {
       throw new Error('The database is not a replica set, it has no change streams');
     }
+
     const seconds = answer.operationTime.getHighBitsUnsigned();
     return new Timestamp({ t: seconds - Constants.PastTime, i: 1 });
   },
@@ -54,6 +55,7 @@ const Private = {
     if (follower.isFromPast) {
       stage.startAtOperationTime = await Private.getPastTime(db, options);
     }
+
     follower.stream = db.aggregate([{ $changeStream: stage }, ...pipeline]);
   },
 
@@ -81,6 +83,7 @@ const Private = {
       if (!change && stream.closed) {
         throw Object.assign(new Error('The database ended the stream'), { isEndedByServer: true });
       }
+
       return change;
     } finally {
       clearInterval(timer);
@@ -105,6 +108,7 @@ const Private = {
       if (change) {
         handlers.onChange(change);
       }
+
       change = await Private.getNextChange(follower.stream);
     }
   },
@@ -143,6 +147,7 @@ const Private = {
         if (follower.isClosed) {
           return;
         }
+
         console.log(`\nDB change stream: lost. Error: ${CommonUtils.getLogError(e)}`);
         follower.isFromPast = Private.isReopenedFromPast(e);
       }

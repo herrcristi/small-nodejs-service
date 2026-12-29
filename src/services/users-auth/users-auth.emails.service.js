@@ -37,11 +37,13 @@ const Private = {
     if (_ctx.tenantID && !isPortalAdmin) {
       return _ctx;
     }
+
     const jobCtx = { ..._ctx, tenantID: process.env.SMALL_API_PORTAL_SCHOOL_ID };
     if (!jobCtx.userID) {
       jobCtx.userID = EventsRest.Constants.NoLoginUsers.Anonymous;
       jobCtx.username = EventsRest.Constants.NoLoginUsers.Anonymous;
     }
+
     return jobCtx;
   },
 
@@ -82,6 +84,7 @@ const Private = {
       if (r.error) {
         console.log(`\n${UsersAuthConstants.ServiceName}: the job ${objID} was not updated: ${r.error.message}`);
       }
+
       return r.status === 410;
     } catch (e) {
       console.log(`\n${UsersAuthConstants.ServiceName}: the job ${objID} was not updated: ${e.stack}`);
@@ -99,6 +102,7 @@ const Private = {
       await Private.putJob(job.id, { state: State.Failed, messageID: 'jobs.email.notsent' }, _ctx);
       return;
     }
+
     // the job ends with its inner job
     await Private.putJob(job.innerJobID, { state: State.Success, messageID: 'jobs.email.sent' }, _ctx);
   },

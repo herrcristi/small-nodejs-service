@@ -48,6 +48,7 @@ watch(
     if (previousID) {
       emit('item', null);
     }
+
     if (id) {
       await fetchDetails(id);
     }

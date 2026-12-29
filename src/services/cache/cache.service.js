@@ -62,6 +62,7 @@ const Private = {
     if (version.createdTimestamp !== otherVersion.createdTimestamp) {
       return version.createdTimestamp > otherVersion.createdTimestamp ? 1 : -1;
     }
+
     return Math.sign(version.modifiedCount - otherVersion.modifiedCount);
   },
 
@@ -83,6 +84,7 @@ const Private = {
         }
       });
     }
+
     Private.Changed = CacheUtils.create({
       maxSize: CacheConstants.ChangedSize,
       ttl: CacheConstants.ChangedExpiresIn,
@@ -123,6 +125,7 @@ const Private = {
     if (isSet && info.databaseID) {
       Private.IDs[collectionName].set(info.databaseID, id);
     }
+
     return isSet;
   },
 
@@ -136,6 +139,7 @@ const Private = {
     if (!Private.IsOpen) {
       return false;
     }
+
     const version = Private.getVersion(obj);
 
     // the changes of the change stream, by the id of the database
@@ -158,9 +162,11 @@ const Private = {
     if (!Private.IsOpen) {
       return false;
     }
+
     if (Private.isOutdated(collectionName, obj)) {
       return false;
     }
+
     const databaseID = `${obj._id || ''}`;
     const version = Private.getVersion(obj);
 
@@ -174,6 +180,7 @@ const Private = {
     const fields = { ...obj };
     delete fields._id;
     const value = JSON.stringify(fields);
+
     return Private.setEntry(collectionName, obj.id, value, { databaseID, version, hasObject: true });
   },
 
@@ -193,6 +200,7 @@ const Private = {
     const isSameObject = info?.version.createdTimestamp === version.createdTimestamp;
     const databaseID = isSameObject ? info.databaseID : '';
     Private.setEntry(collectionName, id, '', { databaseID, version, hasObject: false });
+
     return true;
   },
 
@@ -210,6 +218,7 @@ const Private = {
     if (type === NotificationsUtils.Constants.Notification.Removed) {
       version.modifiedCount = CacheConstants.RemovedCount;
     }
+
     return Private.cacheVersion(collectionName, obj.id, version);
   },
 
@@ -246,6 +255,7 @@ const Private = {
     if (!info) {
       return;
     }
+
     const isOlder = changedCount
       ? Private.cacheVersion(collectionName, id, { ...info.version, modifiedCount })
       : CacheUtils.delete(cache, id);
@@ -355,6 +365,7 @@ const Public = {
         );
       }
     }
+
     return { status: 200, value: isChanged };
   },
 };

@@ -152,6 +152,7 @@ const Public = {
       if (!Number.isInteger(limit) || limit < -1) {
         return Utils.invalid('"limit" must be a whole number from 1, or -1 for all', _ctx);
       }
+
       filter.limit = limit <= 0 ? Constants.MaxLimit : Math.min(limit, Constants.MaxLimit);
 
       // the skip: a whole number from 0
@@ -159,6 +160,7 @@ const Public = {
       if (!Number.isInteger(skip) || skip < 0) {
         return Utils.invalid('"skip" must be a whole number from 0', _ctx);
       }
+
       filter.skip = skip;
       filter.sort = filter.sort || config?.sort;
 

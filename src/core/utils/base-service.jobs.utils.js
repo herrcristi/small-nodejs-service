@@ -49,6 +49,7 @@ const Private = {
     if (r.error) {
       console.log(`\nThe job ${job.id} was not updated: ${r.status} ${r.error.message}`);
     }
+
     return r;
   },
 };

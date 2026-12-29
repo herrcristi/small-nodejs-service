@@ -231,6 +231,7 @@ Router.beforeEach(async (to) => {
     if (to.meta.requiresSchoolAdmin && !appStore?.rolesPermissions?.settings?.read) {
       return '/';
     }
+
     return true;
   }
 

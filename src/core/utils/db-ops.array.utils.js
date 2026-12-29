@@ -78,6 +78,7 @@ const Private = {
     for (let i = 0; i < paths.length - 1 && fieldPathFilter[paths[i]]; ++i) {
       fieldPathFilter = fieldPathFilter[paths[i]]['$elemMatch'];
     }
+
     fieldPathFilter[workset.field] = { $elemMatch: currentOpFilters };
 
     // path filters for adding entire element - checking if current element not exists
@@ -86,6 +87,7 @@ const Private = {
     for (let i = 0; i < paths.length - 1 && fieldPathFilterNot[paths[i]]; ++i) {
       fieldPathFilterNot = fieldPathFilterNot[paths[i]]['$elemMatch'];
     }
+
     if (hasCurrentArrayFilters) {
       fieldPathFilterNot[workset.field] = { $not: { $elemMatch: currentOpFilters } };
     }

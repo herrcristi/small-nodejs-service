@@ -45,6 +45,7 @@ const Store = {
     try {
       const text = JSON.stringify(obj);
       storage.setItem(key, text);
+
       return obj;
     } catch (e) {
       console.error(`Failed to save ${key} in store`, e);

@@ -428,6 +428,7 @@ const pageText = computed(() => {
   if (!moreThanCount.value) {
     return '$vuetify.dataFooter.pageText';
   }
+
   const { page, itemsPerPage } = lastRequestParams.value;
   const start = itemsPerPage > 0 ? (page - 1) * itemsPerPage + 1 : 1;
   const stop = start + items.value.length - 1;
@@ -536,6 +537,7 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
       });
       params.sort = params.sort.slice(0, -1);
     }
+
     // additional params
     if (props.apiFn.getAllParams) {
       Object.assign(params, props.apiFn.getAllParams);
@@ -608,6 +610,7 @@ function confirmDelete(itemID) {
   if (deleteCalls.isInProgress(itemID)) {
     return;
   }
+
   toDeleteID.value = itemID;
   confirmDeleteDialog.value = true;
 }

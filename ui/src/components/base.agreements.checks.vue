@@ -71,6 +71,7 @@ const versions = computed(() => {
   if (!list.length || !list.every((agreement) => checked[agreement.name])) {
     return null;
   }
+
   const entries = list.map((agreement) => [agreement.name, agreement.version]);
   return Object.fromEntries(entries);
 });
@@ -82,6 +83,7 @@ watch(versions, (value) => emit('update:modelValue', value), { immediate: true }
 async function refresh() {
   const before = { ...versionsRead };
   await load();
+
   return agreements.value.some((agreement) => before[agreement.name] !== agreement.version);
 }
 
