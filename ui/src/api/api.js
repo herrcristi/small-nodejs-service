@@ -156,9 +156,11 @@ const Api = {
   deleteSchool: (id) => instance.delete(`/schools/${id}`), // only a portal admin
   // the admin of a school disables its own school with its current password (only a portal admin makes it active again)
   disableSchool: (id, password) => instance.patch(`/schools/${id}`, { set: { status: 'disabled' }, password }),
-  // the settings of a school (its admins): what happens to the removed members
+  // the settings of a school (its admins): what happens to the removed users
   getSchoolSettings: (id) => instance.get(`/schools/${id}/settings`),
   updateSchoolSettings: (id, data) => instance.put(`/schools/${id}/settings`, data),
+  // resync the references of a school, in background, with a job (its admins, a portal admin)
+  resyncSchool: (id) => instance.post(`/resync/${id}`),
 
   // Admins API
   getAdmins: (params) => instance.get(`/admins?${params}`),
@@ -385,7 +387,7 @@ const Api = {
 
   updateUserSchool: (uid, data) => instance.patch(`/users-auth/school/user/${uid}`, data),
 
-  // Portal admins (members of the portal school, selected tenant), portal admin only
+  // Portal admins (users of the portal school, selected tenant), portal admin only
   getPortalAdmins: (params) => instance.get(`/users/portal-admins?${params}`),
   getSchoolAdmins: (schoolID, params) => instance.get(`/users/school-admins/${schoolID}?${params}`), // portal admin only
   // invites a user as admin of that school (the same invite, for the named school)

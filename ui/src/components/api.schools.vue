@@ -61,6 +61,11 @@
       @editItem="openEdit($event)"
       @detailsItem="openDetails($event)"
     >
+      <!-- resync the references of the school -->
+      <template #item.actions.more="{ item }">
+        <ApiSchoolResync v-if="write" class="mr-2" :schoolID="item.id" :schoolName="item.name" />
+      </template>
+
       <!-- 
         more info: the admins of the school
       -->
@@ -178,6 +183,7 @@ import { ref, reactive, computed } from 'vue';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';
 import ApiTableServer from './api.base.table.server.vue';
+import ApiSchoolResync from './api.school.resync.vue';
 import ApiSchoolMoreInfo from './api.school.moreinfo.vue';
 import ApiUserEditDialog from './api.user.edit.dialog.vue';
 import ActionIcon from './base.action.icon.vue';
