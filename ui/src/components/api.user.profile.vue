@@ -572,8 +572,8 @@ async function onEmailChanged(emailNew) {
   profile.value = { ...profile.value, email: emailNew };
 
   // trigger a refresh
-  setTimeout(() => {
-    /* await */ detailsComponent.value.refresh();
+  setTimeout(async () => {
+    await detailsComponent.value.refresh();
   }, 1000);
 }
 </script>

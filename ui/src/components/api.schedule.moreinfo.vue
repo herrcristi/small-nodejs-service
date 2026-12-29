@@ -332,23 +332,23 @@ async function updateFieldExtraStudents(newIDs, removeIDs) {
 /**
  * clear
  */
-function clear() {
-  fieldDetailsClassesComponent.value.clear();
+async function clear() {
+  await fieldDetailsClassesComponent.value.clear();
   fieldClasses.value = [];
 
-  fieldDetailsInnerSchedulesComponent.value.clear();
+  await fieldDetailsInnerSchedulesComponent.value.clear();
   fieldInnerSchedules.value = [];
 
-  fieldDetailsGroupsComponent.value.clear();
+  await fieldDetailsGroupsComponent.value.clear();
   fieldGroups.value = [];
 
-  fieldDetailsProfessorsComponent.value.clear();
+  await fieldDetailsProfessorsComponent.value.clear();
   fieldProfessors.value = [];
 
-  fieldDetailsGroupsStudentsComponent.value.clear();
+  await fieldDetailsGroupsStudentsComponent.value.clear();
   fieldGroupsStudents.value = [];
 
-  fieldDetailsExtraStudentsComponent.value.clear();
+  await fieldDetailsExtraStudentsComponent.value.clear();
   fieldExtraStudents.value = [];
 }
 

@@ -60,7 +60,9 @@ const Public = {
 // run (node gateway clusters), not required (the tests); stopped by SIGTERM, the stop of a container or a pod
 if (require.main === module) {
   process.once('SIGTERM', Public.stop);
-  Public.start(process.argv[2]);
+
+  // a file loaded with require has no await outside a function; a failed start ends the process
+  /* no await */ Public.start(process.argv[2]);
 }
 
 module.exports = { ...Public };

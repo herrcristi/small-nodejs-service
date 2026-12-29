@@ -17,6 +17,7 @@ const { pipeline } = require('stream');
 const express = require('express');
 
 const AffinityUtils = require('../core/utils/affinity.utils.js');
+const CommonUtils = require('../core/utils/common.utils.js');
 const WebServerUtils = require('../core/web-server/web-server.utils.js');
 
 const Private = {
@@ -159,12 +160,19 @@ const Public = {
     app.set('trust proxy', WebServerUtils.getTrustProxy(settings.trustProxy));
 
     // a path of no route: not found, as a web server answers a path it does not have (the default of express)
-    app.use((req, res, next) => {
+    app.use(async (req, res, next) => {
       const route = Private.findRoute(routes, req.path);
       if (!route) {
         return next();
       }
-      Private.forward(req, res, route, settings);
+
+      await Private.forward(req, res, route, settings);
+    });
+
+    // a request that can not be sent: only the status is answered (the default of express sends the stack of the error)
+    app.use((err, req, res, next) => {
+      console.log(`\nGateway: ${req.method} ${req.path} failed. Error: ${CommonUtils.getLogError(err)}`);
+      res.sendStatus(500);
     });
 
     const server = app.listen(port);

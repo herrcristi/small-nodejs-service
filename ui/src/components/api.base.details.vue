@@ -43,13 +43,13 @@ const detailsCalls = ComponentsUtils.useLatestCall();
  */
 watch(
   () => props.itemID,
-  (id, previousID) => {
+  async (id, previousID) => {
     // another item: the details of the previous one are cleared
     if (previousID) {
       emit('item', null);
     }
     if (id) {
-      /* await */ fetchDetails(id);
+      await fetchDetails(id);
     }
   },
   { immediate: true }
@@ -116,7 +116,7 @@ function mounted() {}
  * refresh
  */
 async function refresh() {
-  return /* await */ fetchDetails(props.itemID);
+  await fetchDetails(props.itemID);
 }
 
 /**

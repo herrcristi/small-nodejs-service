@@ -256,7 +256,8 @@ if (require.main === module) {
 }
 
 // auto init
-Public.init();
+// a file loaded with require has no await outside a function; a failed init ends the process
+/* no await */ Public.init();
 
 module.exports = {
   ...Public,

@@ -34,8 +34,8 @@ const emit = defineEmits(['close']);
 /**
  * close details dialog
  */
-function closeDialog() {
-  moreInfoComponent.value.clear();
+async function closeDialog() {
+  await moreInfoComponent.value.clear();
   emit('close');
 }
 </script>

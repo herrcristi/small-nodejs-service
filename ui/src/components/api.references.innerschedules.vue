@@ -611,7 +611,7 @@ function resetForm() {
  * clear
  */
 async function clear() {
-  fieldDetailsComponent.value.clear();
+  await fieldDetailsComponent.value.clear();
 }
 
 /**

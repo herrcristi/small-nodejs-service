@@ -495,7 +495,8 @@ function mounted() {}
  * clear
  */
 async function clear() {
-  tableData.value.clear();
+  // the table is not shown to a user that can not read the field
+  await tableData.value?.clear();
 }
 
 /**

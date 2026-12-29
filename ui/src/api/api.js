@@ -79,7 +79,8 @@ instance.interceptors.response.use(
           globalThis.location.href = '/tenants';
         }
       } else if (err.response?.status === 403 && useAuthStore()?.raw && !url.startsWith('/users-auth/me')) {
-        refreshAgreements();
+        // the page gets the error of its request now, it does not need the agreements for it
+        /* no await */ refreshAgreements();
       }
 
       if (err.response?.status === 401) {
@@ -111,7 +112,7 @@ export async function bootstrapAuthFromCookie() {
     const response = await instance.get('/users-auth/me');
     if (response.status === 200) {
       // restore auth store with user data (schools, username, etc.)
-      processLoginResponse(response);
+      await processLoginResponse(response);
 
       // the school chosen before the refresh: its id is kept in localStorage, the permissions only in memory, so the
       // store is loaded first, then the school is checked against the schools of the user and its permissions are
