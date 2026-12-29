@@ -99,8 +99,10 @@ describe('DB-Ops Utils', function () {
    * deleteManyReferences with an extra filter: only the other objects
    */
   it('should delete the references only from the objects that match the extra filter', async () => {
-    // stub: the database
-    const collection = { updateMany: sinon.stub().resolves({ modifiedCount: 1 }) };
+    // stub: the database (the ids of the students are read first)
+    const cursor = { toArray: sinon.stub().resolves([{ id: 'S2' }]) };
+    ['project', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
+    const collection = { find: () => cursor, updateMany: sinon.stub().resolves({ modifiedCount: 1 }) };
 
     // call: remove group G1 from the students that are not S1, S3
     const options = { filter: { id: { $nin: ['S1', 'S3'] } } };
@@ -113,7 +115,8 @@ describe('DB-Ops Utils', function () {
     );
 
     // check: the extra filter with the reference
-    chai.expect(collection.updateMany.args[0][0]).to.deep.equal({ id: { $nin: ['S1', 'S3'] }, 'groups.id': 'G1' });
+    const filter = { id: { $nin: ['S1', 'S3'] }, 'groups.id': 'G1' };
+    chai.expect(collection.updateMany.args[0][0]).to.deep.equal({ $and: [filter, { id: { $in: ['S2'] } }] });
     chai.expect(res).to.deep.include({ status: 200, value: 1 });
   }).timeout(10000);
 

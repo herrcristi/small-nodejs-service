@@ -7,6 +7,11 @@ const _ = require('lodash');
 
 const ValidationUtils = require('./validation.utils.js');
 
+const Constants = {
+  // the most items of a list that are logged (stringifyList)
+  MaxLoggedItems: 20,
+};
+
 const Private = {
   // the debug mode: set by the application at its start (setDebug), off until then
   Debug: false,
@@ -199,10 +204,24 @@ const Public = {
   },
 
   /**
-   * stringify a regexp
+   * stringify a regexp, and only the first items of a long list (the replacer of JSON.stringify, for a log)
    */
   stringifyFilter: (key, value) => {
-    return value instanceof RegExp ? value.toString() : value;
+    return value instanceof RegExp ? value.toString() : Public.stringifyList(key, value);
+  },
+
+  /**
+   * stringify only the first items of a long list, at any depth, and how many more there are (the replacer of
+   * JSON.stringify, for a log): a change can have thousands of objects, a log does not grow with them
+   * example: a list of 1000 ids, with MaxLoggedItems 20
+   *   returns ['id1', ..., 'id20', '... and 980 more']
+   */
+  stringifyList: (key, value) => {
+    const { MaxLoggedItems } = Constants;
+    if (!Array.isArray(value) || value.length <= MaxLoggedItems) {
+      return value;
+    }
+    return [...value.slice(0, MaxLoggedItems), `... and ${value.length - MaxLoggedItems} more`];
   },
 
   /**
@@ -476,4 +495,4 @@ const Public = {
   },
 };
 
-module.exports = { ...Public };
+module.exports = { ...Public, Constants };

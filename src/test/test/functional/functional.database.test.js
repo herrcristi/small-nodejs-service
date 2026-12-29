@@ -1356,8 +1356,10 @@ describe('Database Functional', function () {
       'updateMany',
       'find', // updateManyReferencesID
       'updateMany',
-      'updateMany', // deleteManyReferences, array
-      'updateMany', // deleteManyReferences, single reference
+      'find', // deleteManyReferences, array
+      'updateMany',
+      'find', // deleteManyReferences, single reference
+      'updateMany',
       'findOneAndDelete', // delete
       'deleteMany', // deleteAll
     ]);
@@ -1550,5 +1552,105 @@ describe('Database Functional', function () {
       },
       time: res.time,
     });
+  }).timeout(10000);
+
+  /**
+   * many objects that reference the same one: they are changed some at a time; when they are more than MaxIDs their ids
+   * are not read at once, but in the order of the id
+   */
+  it('should change many references some at a time', async () => {
+    const collection = database.collection('dbtests');
+    const config = { serviceName: 'ServiceTest', collection };
+    await collection.createIndex({ id: 1 }); // as every service has
+    const ids = ['O1', 'O2', 'O3', 'O4', 'O5'];
+    const getClasses = async () => {
+      const objects = await collection.find({}).sort({ id: 1 }).toArray();
+      return objects.map(({ classes }) => classes.map(({ id, name }) => `${id} ${name}`).join());
+    };
+
+    // 2 objects at a time, 3 updates each time
+    sinon.stub(DBOpsUtils.Constants, 'IDsChunkSize').value(2);
+    const maxIDs = sinon.stub(DBOpsUtils.Constants, 'MaxIDs');
+    const updateMany = sinon.spy(collection, 'updateMany');
+    const ref = { fieldName: 'classes[]' };
+
+    for (const value of [5, 4]) {
+      maxIDs.value(value);
+      await collection.deleteMany();
+      const classes = [{ id: 'C1', name: 'Math', modifiedCount: 1 }];
+      await collection.insertMany(ids.map((id) => ({ id, classes, modifiedCount: 1 })));
+      updateMany.resetHistory();
+
+      // the class has another name
+      const objInfo = { id: 'C1', name: 'Physics', modifiedCount: 2 };
+      const rUpdate = await DBOpsUtils.updateManyReferences(config, ref, objInfo, _ctx);
+      chai.expect([rUpdate.status, rUpdate.value, rUpdate.ids]).to.deep.equal([200, 5, ids]);
+      chai.expect(await getClasses()).to.deep.equal(Array(5).fill('C1 Physics'));
+      chai.expect(updateMany.callCount).to.equal(3);
+
+      // another id
+      const rID = await DBOpsUtils.updateManyReferencesID(config, ref, 'C1', 'C2', _ctx);
+      chai.expect([rID.status, rID.value, rID.ids]).to.deep.equal([200, 5, ids]);
+      chai.expect(await getClasses()).to.deep.equal(Array(5).fill('C2 Physics'));
+
+      // the class is deleted
+      const rDelete = await DBOpsUtils.deleteManyReferences(config, ref, { id: 'C2' }, _ctx);
+      chai.expect([rDelete.status, rDelete.value]).to.deep.equal([200, 5]);
+      chai.expect(await getClasses()).to.deep.equal(Array(5).fill(''));
+      chai.expect(updateMany.callCount).to.equal(9);
+    }
+  }).timeout(10000);
+
+  /**
+   * a work on many objects: they are read in chunks (getAllInChunks), and the changes of each chunk are written in one
+   * call (putMany); an object that another request changed after it was read is not overwritten
+   */
+  it('should read and write many objects in chunks', async () => {
+    const collection = database.collection('dbtests');
+    const config = { serviceName: 'ServiceTest', collection };
+    await collection.createIndex({ id: 1 }); // as every service has
+    const ids = ['O1', 'O2', 'O3', 'O4', 'O5'];
+    const maxIDs = sinon.stub(DBOpsUtils.Constants, 'MaxIDs');
+
+    for (const value of [5, 4]) {
+      maxIDs.value(value);
+      await collection.deleteMany();
+      const objects = ids.map((id) => ({ id, status: 'active', modifiedCount: 1 }));
+      await collection.insertMany([...objects, { id: 'O0', status: 'disabled', modifiedCount: 1 }]);
+
+      const filter = { filter: { status: 'active' }, projection: { _id: 0, id: 1, modifiedCount: 1 } };
+      const chunks = [];
+      const written = [];
+      for await (const r of DBOpsUtils.getAllInChunks(config, filter, _ctx, { chunkSize: 2 })) {
+        chai.expect(r.status).to.equal(200);
+        chunks.push([r.value.map(({ id }) => id), r.percentage]);
+
+        // another request changes O3 meanwhile
+        await collection.updateOne({ id: 'O3' }, { $set: { name: 'other' }, $inc: { modifiedCount: 1 } });
+
+        const changes = r.value.map(({ id, modifiedCount }) => ({
+          id,
+          modifiedCount,
+          objInfo: { name: `name ${id}` },
+        }));
+        const rPut = await DBOpsUtils.putMany(config, changes, _ctx);
+        written.push([rPut.status, rPut.value]);
+      }
+
+      // check
+      chai.expect(chunks).to.deep.equal([
+        [['O1', 'O2'], 40],
+        [['O3', 'O4'], 80],
+        [['O5'], 100],
+      ]);
+      chai.expect(written).to.deep.equal([
+        [200, 2],
+        [200, 1],
+        [200, 1],
+      ]);
+      const objs = await collection.find({}).sort({ id: 1 }).toArray();
+      const names = [undefined, 'name O1', 'name O2', 'other', 'name O4', 'name O5'];
+      chai.expect(objs.map(({ name }) => name)).to.deep.equal(names);
+    }
   }).timeout(10000);
 });

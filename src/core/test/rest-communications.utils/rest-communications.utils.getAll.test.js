@@ -204,10 +204,11 @@ describe('Rest Communications Utils', function () {
     sinon.stub(RestCommsUtils.Constants, 'ChunkSize').value(2);
     const objects = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
     const service = {
-      getAll: sinon.stub().callsFake((filter) => ({
-        status: 200,
-        value: objects.slice(filter.skip, filter.skip + filter.limit),
-      })),
+      getAll: sinon.stub().callsFake((filter) => {
+        const lastID = filter.filter.$and?.[0].id?.$gt || ''; // sorted only by the id: after the last one
+        const next = objects.filter(({ id }) => id > lastID);
+        return { status: 200, value: next.slice(filter.skip, filter.skip + filter.limit) };
+      }),
     };
     await RestCommsUtils.init({ local: { Service: service } });
 
@@ -231,7 +232,7 @@ describe('Rest Communications Utils', function () {
     chai.expect(res.value).to.deep.equal(objects.slice(1, 4));
     chai.expect(service.getAll.args.map((args) => [args[0].limit, args[0].skip])).to.deep.equal([
       [2, 1],
-      [1, 3],
+      [1, 0], // after the id c
     ]);
     chai.expect(service.getAll.firstCall.args[0].sort).to.deep.equal({ id: 1 });
 
@@ -261,8 +262,9 @@ describe('Rest Communications Utils', function () {
     await RestCommsUtils.init(restConfig);
     const objects = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     mockAxios.onGet().reply((config) => {
-      const skip = Number(new URL(config.url).searchParams.get('skip'));
-      return [200, { data: objects.slice(skip, skip + 2), meta: { count: 3, limit: 2, skip } }];
+      const lastID = config.url.match(/id>string\((\w+)\)/)?.[1] || '';
+      const next = objects.filter(({ id }) => id > lastID);
+      return [200, { data: next.slice(0, 2), meta: { count: 3, limit: 2, skip: 0 } }];
     });
 
     // call
@@ -275,7 +277,7 @@ describe('Rest Communications Utils', function () {
       .expect(mockAxios.history.get.map((request) => request.url))
       .to.deep.equal([
         `http://localhost:8090/api/v1/service?filter=${filter}&projection=id,name&limit=2&skip=0&sort=id`,
-        `http://localhost:8090/api/v1/service?filter=${filter}&projection=id,name&limit=2&skip=2&sort=id`,
+        `http://localhost:8090/api/v1/service?filter=${filter}&projection=id,name&id>string(b)&limit=2&skip=0&sort=id`,
       ]);
 
     // case: a chunk fails: its failure
@@ -287,5 +289,47 @@ describe('Rest Communications Utils', function () {
       .replyOnce(404);
     const resFail = await RestCommsUtils.getAll(serviceName, '', _ctx);
     chai.expect(resFail.status).to.equal(404);
+  }).timeout(10000);
+
+  /**
+   * sorted only by the id: a chunk starts after the last id of the previous one, not at a position (the database would go
+   * through all the previous ones); an id that looks like a number, or with special characters, is the same text
+   */
+  it('should read the next chunk after the last id', async () => {
+    sinon.stub(RestCommsUtils.Constants, 'ChunkSize').value(2);
+    const service = { getAll: sinon.stub() };
+    await RestCommsUtils.init({ local: { Service: service } });
+    const conditions = () => service.getAll.args.map(([{ filter, skip }]) => [filter, skip]);
+    const chunk = (...objs) => ({ status: 200, value: objs });
+
+    // the ids, also with a skip asked (only for the first chunk)
+    const lastIDs = ['b', '12', '2026-01-01', 'true', 'a+b&c=d,e'];
+    for (const lastID of lastIDs) {
+      service.getAll.reset();
+      service.getAll.onFirstCall().resolves(chunk({ id: '1' }, { id: lastID }));
+      service.getAll.onSecondCall().resolves(chunk({ id: 'z' }));
+      const res = await RestCommsUtils.getAll('Service', 'status=active&skip=3', _ctx);
+      chai.expect(res.value.map(({ id }) => id)).to.deep.equal(['1', lastID, 'z']);
+      chai.expect(conditions()).to.deep.equal([
+        [{ $and: [{ status: 'active' }] }, 3],
+        [{ $and: [{ status: 'active' }, { id: { $gt: lastID } }] }, 0],
+      ]);
+    }
+
+    // at a position: another sort, the query has its own condition on the id, or its projection has no id
+    for (const query of ['sort=name', 'sort=-id', 'id=/^a/', 'id!=b', 'projection=classes.id']) {
+      service.getAll.reset();
+      const hasID = !query.startsWith('projection');
+      service.getAll.onFirstCall().resolves(chunk(...['a', 'b'].map((id) => (hasID ? { id } : { classes: [] }))));
+      service.getAll.onSecondCall().resolves(chunk());
+      await RestCommsUtils.getAll('Service', query, _ctx);
+      chai
+        .expect(
+          service.getAll.args.map(([{ skip }]) => skip),
+          query
+        )
+        .to.deep.equal([0, 2]);
+      chai.expect(JSON.stringify(conditions()[1]), query).to.not.include('$gt');
+    }
   }).timeout(10000);
 });

@@ -57,7 +57,12 @@ const Private = {
       return rProfessors;
     }
 
-    console.log(`\n${ProfessorsConstants.ServiceName}: notify the changed professors ${JSON.stringify(professorsIDs)}`);
+    console.log(
+      `\n${ProfessorsConstants.ServiceName}: notify the changed professors ${JSON.stringify(
+        professorsIDs,
+        CommonUtils.stringifyList
+      )}`
+    );
     await ProfessorsRest.raiseNotification(Private.Notification.Modified, rProfessors.value, _ctx);
     return { status: 200, value: professorsIDs };
   },

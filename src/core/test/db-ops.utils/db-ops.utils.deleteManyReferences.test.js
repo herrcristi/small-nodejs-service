@@ -13,6 +13,16 @@ describe('DB-Ops Utils', function () {
     maxTimeMS: 30000, // the time limit of each database call
   };
 
+  // the ids of the objects are read first, then these objects are changed (the filter is checked again)
+  const getCollection = (ids = ['own1']) => {
+    const cursor = {
+      project: () => cursor,
+      limit: () => cursor,
+      toArray: async () => ids.map((id) => ({ id })),
+    };
+    return { find: sinon.stub().returns(cursor) };
+  };
+
   before(async function () {});
 
   beforeEach(async function () {});
@@ -36,13 +46,11 @@ describe('DB-Ops Utils', function () {
       name: 'name',
     };
 
-    let collection = {};
+    let collection = getCollection();
     collection.updateMany = sinon.stub().callsFake((filter, op, operations) => {
       console.log(`\nCurrent updateMany ${JSON.stringify({ filter, op, operations }, null, 2)}`);
 
-      chai.expect(filter).to.deep.equal({
-        'schools.id': 'id1',
-      });
+      chai.expect(filter).to.deep.equal({ $and: [{ 'schools.id': 'id1' }, { id: { $in: ['own1'] } }] });
 
       chai.expect(op).to.deep.equal({
         $pull: {
@@ -92,13 +100,11 @@ describe('DB-Ops Utils', function () {
       name: 'name',
     };
 
-    let collection = {};
+    let collection = getCollection();
     collection.updateMany = sinon.stub().callsFake((filter, op, operations) => {
       console.log(`\nCurrent updateMany ${JSON.stringify({ filter, op, operations }, null, 2)}`);
 
-      chai.expect(filter).to.deep.equal({
-        'user.id': 'id1',
-      });
+      chai.expect(filter).to.deep.equal({ $and: [{ 'user.id': 'id1' }, { id: { $in: ['own1'] } }] });
 
       chai.expect(op).to.deep.equal({
         $unset: {
@@ -148,13 +154,11 @@ describe('DB-Ops Utils', function () {
       name: 'name',
     };
 
-    let collection = {};
+    let collection = getCollection();
     collection.updateMany = sinon.stub().callsFake((filter, op, operations) => {
       console.log(`\nCurrent updateMany ${JSON.stringify({ filter, op, operations }, null, 2)}`);
 
-      chai.expect(filter).to.deep.equal({
-        'schedules.locations.id': 'id1',
-      });
+      chai.expect(filter).to.deep.equal({ $and: [{ 'schedules.locations.id': 'id1' }, { id: { $in: ['own1'] } }] });
 
       chai.expect(op).to.deep.equal({
         $pull: {
@@ -208,13 +212,11 @@ describe('DB-Ops Utils', function () {
       name: 'name',
     };
 
-    let collection = {};
+    let collection = getCollection();
     collection.updateMany = sinon.stub().callsFake((filter, op, operations) => {
       console.log(`\nCurrent updateMany ${JSON.stringify({ filter, op, operations }, null, 2)}`);
 
-      chai.expect(filter).to.deep.equal({
-        'schedules.location.id': 'id1',
-      });
+      chai.expect(filter).to.deep.equal({ $and: [{ 'schedules.location.id': 'id1' }, { id: { $in: ['own1'] } }] });
 
       chai.expect(op).to.deep.equal({
         $unset: {
@@ -268,7 +270,7 @@ describe('DB-Ops Utils', function () {
       name: 'name',
     };
 
-    let collection = {};
+    let collection = getCollection();
     collection.updateMany = sinon.stub().throws('Test exception');
 
     // call

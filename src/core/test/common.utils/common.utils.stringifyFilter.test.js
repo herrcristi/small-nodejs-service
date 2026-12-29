@@ -32,4 +32,26 @@ describe('Common Utils', function () {
     // check
     chai.expect(res).to.equal('{"id":"id1","search":"/name/i"}');
   }).timeout(10000);
+
+  /**
+   * stringify only the first items of a long list (a log does not grow with the objects of a school)
+   */
+  it('should stringify the first items of a long list', async () => {
+    const ids = Array.from({ length: 21 }, (value, index) => `id${index}`);
+    const short = ids.slice(0, 20);
+    const long = [...short, '... and 1 more'];
+
+    // at any depth, also in a filter
+    const objs = { short, more: { ids } };
+    chai
+      .expect(JSON.stringify(objs, CommonUtils.stringifyList))
+      .to.equal(JSON.stringify({ short, more: { ids: long } }));
+    const filter = { search: /name/i, id: { $in: ids } };
+    chai
+      .expect(JSON.stringify(filter, CommonUtils.stringifyFilter))
+      .to.equal(JSON.stringify({ search: '/name/i', id: { $in: long } }));
+
+    // the list itself is not changed
+    chai.expect(ids).to.have.length(21);
+  }).timeout(10000);
 });

@@ -184,9 +184,10 @@ const Public = {
         }
       }
 
-      // optimize empty filter for countDocuments
-      if (!Object.keys(filter.filter.$and).length) {
-        filter.filter = { id: { $exists: true } };
+      // no filter: all the objects; nothing is checked in them, so the objects that a page skips are not read, only
+      // their entries in the index of the sort (a filter like "the id exists" reads each one of them)
+      if (!filter.filter.$and.length) {
+        filter.filter = {};
       }
 
       return { status: 200, value: filter };

@@ -227,7 +227,7 @@ describe('Professors Service', function () {
     // case: a professor sees all of them, with the emails
     stubSchedules.resetHistory();
     const resAll = await ProfessorsService.getAllForReq({ query: {} }, { ...ctx, roles: ['professor'] });
-    chai.expect(stubGetAll.lastCall.args[1].filter).to.deep.equal({ id: { $exists: true } });
+    chai.expect(stubGetAll.lastCall.args[1].filter).to.deep.equal({});
     chai.expect(resAll.value.data).to.deep.equal([getPerson('user2')]);
     chai.expect(stubSchedules.callCount).to.equal(0);
 

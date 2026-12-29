@@ -49,7 +49,12 @@ const Private = {
       return rGroups;
     }
 
-    console.log(`\n${GroupsConstants.ServiceName}: notify the changed groups ${JSON.stringify(groupsIDs)}`);
+    console.log(
+      `\n${GroupsConstants.ServiceName}: notify the changed groups ${JSON.stringify(
+        groupsIDs,
+        CommonUtils.stringifyList
+      )}`
+    );
     await GroupsRest.raiseNotification(Private.Notification.Modified, rGroups.value, _ctx);
     return { status: 200, value: groupsIDs };
   },

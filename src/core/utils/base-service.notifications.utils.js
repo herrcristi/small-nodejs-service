@@ -136,7 +136,7 @@ const Public = {
       // 2. many objects, or large ones, are sent in several notifications
       for (const partObjs of Private.getParts(notifyObjs)) {
         const notification = { serviceName: config.serviceName, [notificationType]: partObjs };
-        const logNotification = JSON.stringify(notification, null, 2);
+        const logNotification = JSON.stringify(notification, CommonUtils.stringifyList, 2);
         console.log(`\n${config.serviceName}: Raise notification ${logNotification}`);
         if (!sub.callback) {
           continue;
