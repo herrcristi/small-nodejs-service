@@ -52,15 +52,16 @@ flowchart TD
 
 Every domain service has the same files under `src/services/<service>/`:
 
-| File                      | Role                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<service>.constants.js`  | Paths (`/api/v1/...` and `/api/internal_v1/...`), service names, type, statuses, roles                                                          |
-| `<service>.router.js`     | The routes                                                                                                                                      |
-| `<service>.controller.js` | The handlers                                                                                                                                    |
-| `<service>.service.js`    | Validators, the configuration of references and notifications, and the operations                                                               |
-| `<service>.database.js`   | The collection for a tenant, and its indexes                                                                                                    |
-| `<service>.config.js`     | Its setup in the process that runs it: its start, the services notified of its changes, how it is called, its setup after the start, its routes |
-| `<service>.Dockerfile`    | Its container, when it runs alone (`npm run dockers:allremote`)                                                                                 |
+| File                              | Role                                                                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<service>.constants.js`          | Paths (`/api/v1/...` and `/api/internal_v1/...`), service names, type, statuses, roles                                                          |
+| `<service>.router.js`             | The routes                                                                                                                                      |
+| `<service>.controller.js`         | The handlers                                                                                                                                    |
+| `<service>.service.js`            | Validators, the configuration of references and notifications, and the operations                                                               |
+| `<service>.references.service.js` | What the service does when the objects of the other services change (`notification`). It calls the service, never the other way                 |
+| `<service>.database.js`           | The collection for a tenant, and its indexes                                                                                                    |
+| `<service>.config.js`             | Its setup in the process that runs it: its start, the services notified of its changes, how it is called, its setup after the start, its routes |
+| `<service>.Dockerfile`            | Its container, when it runs alone (`npm run dockers:allremote`)                                                                                 |
 
 and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, schedules, and jobs (the progress of the long works of the others).
 
@@ -148,7 +149,7 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 
 ### Add a service
 
-1. Create the five files above, with the same shape as an existing service, and its REST wrapper.
+1. Create the files above, with the same shape as an existing service, and its REST wrapper.
 2. Create its config `<service>.config.js`, with the same shape as an existing one (`init`, `initNotifications`, `initComms`, `setup`, `getRoutes`), and add it to the three modes (`config.services.alllocal.js`, `config.services.clusters.js` in the cluster it fits, `config.services.allremote.js`). Create its container file `<service>.Dockerfile`, its container in `tools/dockers/docker-compose.allremote.yaml`, and its Deployment and Service in `tools/kubernetes/allremote/processes.yaml` (a cluster runs the services the mode gives it, so only a new cluster gets a container file in `tools/dockers/clusters/` and its container, Deployment and Service). `config.containers.test.js` checks that they follow the modes.
 3. Add its routes to the role matrix, and its tests and the test suite registration.
 4. If members read its list, write what each role sees of it in `roles.permissions.js` (its filter, the fields that a search can not use, what is removed), with its tests; a role that is not written there sees nothing of it.
@@ -156,7 +157,7 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 ### Add a relationship (a reference)
 
 1. In the service that stores the copy, add the reference to its configuration: the field, the service it points to, and the projection (the fields to copy).
-2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with a projection that contains the fields it keeps.
+2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with a projection that contains the fields it keeps. Write its handler (`on...Notification`) in `<service>.references.service.js`.
 3. Choose the mode: copy on write with notifications, or join on read. [Data modes](../README.details.md#data-modes-joins-or-notifications) explains both.
 4. If the copied objects are people (students, professors) in a group or a schedule, the new place is filtered in `roles.permissions.js`: a test fills every place of people of the configuration and fails when one is not.
 

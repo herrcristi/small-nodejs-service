@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const EventsConstants = require('./events.constants.js');
 const EventsService = require('./events.service.js');
+const EventsReferencesService = require('./events.references.service.js');
 
 /**
  * controller functions called from router
@@ -188,7 +189,7 @@ const Public = {
       );
 
       // post
-      const r = await EventsService.notification(req.body, _ctx);
+      const r = await EventsReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

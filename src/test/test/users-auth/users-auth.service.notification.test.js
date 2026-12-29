@@ -3,7 +3,7 @@ const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 
-const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersAuthReferencesService = require('../../../services/users-auth/users-auth.references.service.js');
 const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
 
@@ -47,7 +47,7 @@ describe('Users Auth Service', function () {
 
     // call: a modified user
     const notification = { serviceName: 'users', modified: [{ ...johnBrown, status: 'active' }] };
-    const res = await UsersAuthService.notification(notification, _ctx);
+    const res = await UsersAuthReferencesService.notification(notification, _ctx);
 
     // check: nothing done
     chai.expect(res).to.deep.equal({ status: 200, value: false });
@@ -69,7 +69,7 @@ describe('Users Auth Service', function () {
     // call: both removed (user1 twice: once each)
     const roleRemoved = { ...johnBrown, status: 'active' };
     const notification = { serviceName: 'users', removed: [janeSmith, roleRemoved, janeSmith] };
-    const res = await UsersAuthService.notification(notification, _ctx);
+    const res = await UsersAuthReferencesService.notification(notification, _ctx);
 
     // check: only user1 (its login was already gone: not an error), no user read
     chai.expect(res).to.deep.equal({ status: 200, value: true });
@@ -91,7 +91,7 @@ describe('Users Auth Service', function () {
       modified: [{ ...janeSmith, status: 'active' }],
       removed: [{ id: 'user3', name: 'No Email' }],
     };
-    const res = await UsersAuthService.notification(notification, _ctx);
+    const res = await UsersAuthReferencesService.notification(notification, _ctx);
 
     // check
     chai.expect(res).to.deep.equal({ status: 200, value: false });
@@ -99,7 +99,9 @@ describe('Users Auth Service', function () {
 
     // case: only a role of the user was removed (roleRemoved: the user still exists): its login is kept
     const roleRemoved = { serviceName: 'users', roleRemoved: [{ ...janeSmith, status: 'active' }] };
-    chai.expect(await UsersAuthService.notification(roleRemoved, _ctx)).to.deep.equal({ status: 200, value: false });
+    chai
+      .expect(await UsersAuthReferencesService.notification(roleRemoved, _ctx))
+      .to.deep.equal({ status: 200, value: false });
     chai.expect(stubCurrent.callCount).to.equal(0);
   }).timeout(10000);
 
@@ -113,13 +115,13 @@ describe('Users Auth Service', function () {
     const notification = { serviceName: 'users', removed: [janeSmith] };
 
     // case: the login can not be deleted
-    let res = await UsersAuthService.notification(notification, _ctx);
+    let res = await UsersAuthReferencesService.notification(notification, _ctx);
     chai.expect(res).to.deep.equal(fail);
     chai.expect(stubEndAll.callCount).to.equal(0);
 
     // case: the sessions can not be ended
     stubLogin.resolves({ status: 200, value: {} });
-    res = await UsersAuthService.notification(notification, _ctx);
+    res = await UsersAuthReferencesService.notification(notification, _ctx);
     chai.expect(res).to.deep.equal(fail);
   }).timeout(10000);
 
@@ -136,7 +138,7 @@ describe('Users Auth Service', function () {
 
     // call
     const notification = { serviceName: 'users', removed: [janeSmith, johnBrown] };
-    const res = await UsersAuthService.notification(notification, _ctx);
+    const res = await UsersAuthReferencesService.notification(notification, _ctx);
 
     // check: the first failure is returned, the login and the sessions of user2 are still removed
     chai.expect(res).to.deep.equal(fail);
@@ -149,11 +151,14 @@ describe('Users Auth Service', function () {
    */
   it('should ignore other services and refuse an invalid notification', async () => {
     // call: another service
-    const res = await UsersAuthService.notification({ serviceName: 'schools', modified: [{ id: 'school1' }] }, _ctx);
+    const res = await UsersAuthReferencesService.notification(
+      { serviceName: 'schools', modified: [{ id: 'school1' }] },
+      _ctx
+    );
     chai.expect(res).to.deep.equal({ status: 200, value: false });
 
     // call: no service name
-    const resInvalid = await UsersAuthService.notification({ modified: [{ id: 'user1' }] }, _ctx);
+    const resInvalid = await UsersAuthReferencesService.notification({ modified: [{ id: 'user1' }] }, _ctx);
     chai.expect(resInvalid.status).to.equal(400);
     chai.expect(resInvalid.error.message).to.equal('Failed to validate schema. Error: "serviceName" is required');
   }).timeout(10000);

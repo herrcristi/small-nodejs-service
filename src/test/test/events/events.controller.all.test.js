@@ -7,6 +7,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const EventsConstants = require('../../../services/events/events.constants.js');
 const EventsService = require('../../../services/events/events.service.js');
+const EventsReferencesService = require('../../../services/events/events.references.service.js');
 const RestApiUtils = require('../../../core/utils/rest-api.utils.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const RestCommunicationsUtils = require('../../../core/utils/rest-communications.utils.js');
@@ -380,7 +381,7 @@ describe('Events Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(EventsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(EventsReferencesService, 'notification').callsFake(() => {
       console.log(`\nEventsService.notification called\n`);
       return {
         status: 200,
@@ -409,7 +410,7 @@ describe('Events Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(EventsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(EventsReferencesService, 'notification').callsFake(() => {
       console.log(`\nEventsService.notification called\n`);
       return { status: 400, error: { message: 'Test error message', error: new Error('Test error').toString() } };
     });
@@ -435,7 +436,7 @@ describe('Events Controller', function () {
     const notif = notifications[0];
 
     // stub
-    let stubService = sinon.stub(EventsService, 'notification').callsFake(() => {
+    let stubService = sinon.stub(EventsReferencesService, 'notification').callsFake(() => {
       console.log(`\nEventsService.notification called\n`);
       throw new Error('Test error message');
     });

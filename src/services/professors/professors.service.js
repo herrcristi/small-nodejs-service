@@ -85,13 +85,50 @@ const Private = {
   Action: {
     ...BaseServiceUtils.Constants.Action,
     Relink: 'relink', // a trace of a deleted account is linked to the user invited again (its new id)
-    Restore: 'restore', // a trace is a professor again (the role was given again)
     Remove: 'remove', // the role was removed: the professor is kept as a trace (its user is removed)
     AccountDeleted: 'accountDeleted', // the account was deleted: the professor is kept as a trace (its user is deleted)
   },
+
   Notification: NotificationsUtils.Constants.Notification,
+
   ResProjection: { ...BaseServiceUtils.Constants.DefaultProjection, user: 1 },
 
+  /**
+   * keep a professor as a trace: the status of its referenced user is deleted or removed (its other fields are kept),
+   * with an event
+   * returns { status, value } or { status, error }
+   */
+  putTraceStatus: async (config, professorID, status, _ctx) => {
+    const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
+    const [userRef] = config.references; // user (its status, with its translations)
+    const traceInfo = TranslationsUtils.addReferenceTranslations({ 'user.status': status }, userRef, { status }, _ctx);
+    const r = await DbOpsUtils.put(config, professorID, traceInfo, projection, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    // raise event for the trace
+    const event = status === UsersRest.Constants.Status.Deleted ? Private.Action.AccountDeleted : Private.Action.Remove;
+    const eventObj = { ...r.value, name: r.value.user?.name };
+    await EventsRest.raiseEventForObject(ProfessorsConstants.ServiceName, event, eventObj, { status }, _ctx);
+
+    return r;
+  },
+
+  /**
+   * get error response for missing tenant
+   */
+  errorNoTenant: (_ctx) => {
+    const msg = 'Missing tenant';
+    console.log(`\nError: ${msg}`);
+    return {
+      status: 400,
+      error: { message: msg, error: new Error(msg) },
+    };
+  },
+};
+
+const Public = {
   /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
@@ -135,45 +172,11 @@ const Private = {
   },
 
   /**
-   * get error response for missing tenant
-   */
-  errorNoTenant: (_ctx) => {
-    const msg = 'Missing tenant';
-    console.log(`\nError: ${msg}`);
-    return {
-      status: 400,
-      error: { message: msg, error: new Error(msg) },
-    };
-  },
-
-  /**
    * a trace: a referenced user that does not have the role anymore (deleted: the account was deleted, removed: the
    * role was removed); it stays in the lists, the groups and the schedules
    */
   isTrace: (user) => {
     return [UsersRest.Constants.Status.Deleted, UsersRest.Constants.Status.Removed].includes(user?.status);
-  },
-
-  /**
-   * keep a professor as a trace: the status of its referenced user is deleted or removed (its other fields are kept),
-   * with an event
-   * returns { status, value } or { status, error }
-   */
-  putTraceStatus: async (config, professorID, status, _ctx) => {
-    const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
-    const [userRef] = config.references; // user (its status, with its translations)
-    const traceInfo = TranslationsUtils.addReferenceTranslations({ 'user.status': status }, userRef, { status }, _ctx);
-    const r = await DbOpsUtils.put(config, professorID, traceInfo, projection, _ctx);
-    if (r.error) {
-      return r;
-    }
-
-    // raise event for the trace
-    const event = status === UsersRest.Constants.Status.Deleted ? Private.Action.AccountDeleted : Private.Action.Remove;
-    const eventObj = { ...r.value, name: r.value.user?.name };
-    await EventsRest.raiseEventForObject(ProfessorsConstants.ServiceName, event, eventObj, { status }, _ctx);
-
-    return r;
   },
 
   /**
@@ -205,118 +208,6 @@ const Private = {
   },
 
   /**
-   * notify the professors that changed (modified): the schedules reference them
-   * returns { status, value: [ ids ] } or { status, error }
-   */
-  notifyChangedProfessors: async (config, professorsIDs, _ctx) => {
-    if (!professorsIDs.length) {
-      return { status: 200, value: [] };
-    }
-
-    const projection = { ...config.notifications.projection, _id: 0 };
-    // the professors were just written by updateMany (no object in its answer): read on the primary
-    const rProfessors = await DbOpsUtils.getAllByIDs(config, professorsIDs, projection, _ctx, {
-      readPreference: DbOpsUtils.Constants.ReadPrimary,
-    });
-    if (rProfessors.error) {
-      return rProfessors;
-    }
-
-    console.log(`\n${ProfessorsConstants.ServiceName}: notify the changed professors ${JSON.stringify(professorsIDs)}`);
-    await ProfessorsRest.raiseNotification(Private.Notification.Modified, rProfessors.value, _ctx);
-    return { status: 200, value: professorsIDs };
-  },
-
-  /**
-   * save the professors of the users that have the professor role in the school (the users notification: added, modified)
-   * - a new professor: its record is created, with its referenced user
-   * - a professor: its referenced user is updated when it is older (see DbOpsUtils.updateManyReferences)
-   * - a trace (its role was removed, or its account was deleted): it is a professor again (an event) when its user has the
-   *   role again and is not pending; a user invited again is pending until its first login: its trace is not changed
-   *   until then, and nothing is notified
-   * the professors whose referenced user changed are notified (the groups and the schedules reference them)
-   * users: [ { id, status, ... } ] (as notified by the users service)
-   * a failure is logged and the next users are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onUsersAddedOrModified: async (users, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const [userRef] = config.references; // user (the references: user, classes[], schedules[])
-
-    // the professors that exist already
-    const usersIDs = users.map((user) => user.id);
-    const existingProjection = { _id: 0, id: 1, type: 1, user: 1 }; // the type: the target of the restore event
-    // the notification is handled in the request that wrote (a trace relinked by the invite): read the primary
-    const rProfessors = await DbOpsUtils.getAllByIDs(config, usersIDs, existingProjection, _ctx, {
-      readPreference: DbOpsUtils.Constants.ReadPrimary,
-    });
-    if (rProfessors.error) {
-      return rProfessors;
-    }
-    const professorsMap = {};
-    for (const professor of rProfessors.value) {
-      professorsMap[professor.id] = professor;
-    }
-
-    const changedProfessorsIDs = new Set();
-    let failure = null; // the first failure (the next users are still done)
-    for (const user of users) {
-      const professor = professorsMap[user.id];
-
-      // a new professor
-      if (!professor) {
-        console.log(`\n${ProfessorsConstants.ServiceName}: create the professor of the user ${user.id}`);
-        // the user is the answer of the write that notified it: its reference is filled from it, it is not read again
-        const rPost = await Public.post({ id: user.id, classes: [] }, _ctx, user);
-        if (rPost.error) {
-          console.log(
-            `\n${ProfessorsConstants.ServiceName}: failed to create the professor of the user ${user.id}: ${rPost.error.message}`
-          );
-          failure ??= rPost;
-        }
-        continue;
-      }
-
-      // a trace of a user invited again: kept until its first login
-      const isTrace = Private.isTrace(professor.user);
-      if (isTrace && user.status === UsersRest.Constants.Status.Pending) {
-        console.log(`\n${ProfessorsConstants.ServiceName}: the trace ${user.id} is kept until the user logs in`);
-        continue;
-      }
-
-      // its referenced user (only an older one)
-      const referencedUser = CommonUtils.getProjectedObj(user, userRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, userRef, referencedUser, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to update the referenced user ${user.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-        continue;
-      }
-      rUpdate.ids.forEach((id) => changedProfessorsIDs.add(id));
-
-      // a trace that is a professor again
-      if (isTrace && rUpdate.ids.includes(professor.id)) {
-        console.log(`\n${ProfessorsConstants.ServiceName}: the trace ${user.id} is a professor again`);
-        const eventObj = { ...professor, name: user.name };
-        const eventInfo = { status: user.status };
-        await EventsRest.raiseEventForObject(
-          ProfessorsConstants.ServiceName,
-          Private.Action.Restore,
-          eventObj,
-          eventInfo,
-          _ctx
-        );
-      }
-    }
-
-    // the changed professors are notified, also after a failure
-    const rNotify = await Private.notifyChangedProfessors(config, [...changedProfessorsIDs], _ctx);
-    return failure || rNotify;
-  },
-
-  /**
    * the professors of the users that are not professors of the school anymore (the users notification, removed: the role was
    * removed, or the account was deleted: the notified user is deleted)
    * - a professor that never logged in (its referenced user is pending): deleted (an invitation that was not used
@@ -332,8 +223,8 @@ const Private = {
    * a failure is logged and the next users are still done; the first failure is returned at the end
    * returns { status, value } or { status, error }
    */
-  onUsersRemoved: async (users, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+  removeProfessors: async (users, _ctx) => {
+    const config = await Public.getConfig(_ctx);
 
     // the setting of the school
     const rSettings = await SchoolsRest.getSettings(_ctx.tenantID, _ctx);
@@ -362,7 +253,7 @@ const Private = {
 
       // already a trace
       const professorUser = rProfessor.value.user;
-      if (Private.isTrace(professorUser)) {
+      if (Public.isTrace(professorUser)) {
         continue;
       }
 
@@ -372,7 +263,7 @@ const Private = {
         console.log(
           `\n${ProfessorsConstants.ServiceName}: delete the professor ${user.id} (never joined: ${neverJoined})`
         );
-        const rDelete = await Private.deleteProfessor(config, user.id, _ctx);
+        const rDelete = await Public.deleteProfessor(config, user.id, _ctx);
         if (rDelete.error && rDelete.status !== 404) {
           console.log(
             `\n${ProfessorsConstants.ServiceName}: failed to delete the professor ${user.id}: ${rDelete.error.message}`
@@ -412,218 +303,6 @@ const Private = {
     return failure || { status: 200, value: changedIDs };
   },
 
-  /**
-   * users notification, split by school (the schools where the user has, or had, the professor role):
-   * - added, modified: the professors are saved (created when missing, otherwise their status and referenced user)
-   * - roleRemoved (the professor role was removed), removed (the account was deleted, or the invitation expired): the professors are kept as traces or
-   *   deleted, by the setting of the school
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onUsersNotification: async (notification, _ctx) => {
-    const professorsNotification = UsersRest.filterNotificationByRole(notification, ProfessorsConstants.Type, _ctx);
-    const schoolsNotifications = UsersRest.convertToTenantNotifications(professorsNotification, _ctx);
-    let failure = null; // the first failure (the next schools are still done)
-
-    for (const schoolNotification of schoolsNotifications) {
-      const schoolCtx = { ..._ctx, tenantID: schoolNotification.tenantID };
-      const usersNotification = schoolNotification.notification;
-
-      // the users with the professor role
-      const addedUsers = usersNotification[Private.Notification.Added] || [];
-      const modifiedUsers = usersNotification[Private.Notification.Modified] || [];
-      const users = [...addedUsers, ...modifiedUsers];
-      if (users.length) {
-        const rSave = await Private.onUsersAddedOrModified(users, schoolCtx);
-        if (rSave.error) {
-          console.log(
-            `\n${ProfessorsConstants.ServiceName}: failed to save the professors of the school ${schoolNotification.tenantID}: ${rSave.error.message}`
-          );
-          failure ??= rSave;
-        }
-      }
-
-      // the users without the professor role: the role was removed (roleRemoved), or the user does not exist anymore
-      // (removed); both are kept as traces or deleted, by the setting of the school
-      const removedUsers = [
-        ...(usersNotification[UsersRest.Constants.Notification.RoleRemoved] || []),
-        ...(usersNotification[Private.Notification.Removed] || []),
-      ];
-      if (removedUsers.length) {
-        const rRemove = await Private.onUsersRemoved(removedUsers, schoolCtx);
-        if (rRemove.error) {
-          console.log(
-            `\n${ProfessorsConstants.ServiceName}: failed to remove the professors of the school ${schoolNotification.tenantID}: ${rRemove.error.message}`
-          );
-          failure ??= rRemove;
-        }
-      }
-    }
-
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * classes notification: the classes referenced by the professors
-   * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the class was deleted): the class is removed from the professors
-   * (a class is given to a professor by the edit of the professor, not by a notification)
-   * a failure is logged and the next classes are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onClassesNotification: async (notification, _ctx) => {
-    if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
-    }
-
-    const config = await Private.getConfig(_ctx);
-    const [, classesRef] = config.references; // classes[] (the references: user, classes[], schedules[])
-    let failure = null; // the first failure (the next classes are still done)
-
-    // the modified classes, where they are referenced
-    for (const schoolClass of notification[Private.Notification.Modified] || []) {
-      const referencedClass = CommonUtils.getProjectedObj(schoolClass, classesRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, classesRef, referencedClass, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to update the referenced class ${schoolClass.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-      }
-    }
-
-    // the deleted classes
-    for (const schoolClass of notification[Private.Notification.Removed] || []) {
-      console.log(
-        `\n${ProfessorsConstants.ServiceName}: remove the deleted class ${schoolClass.id} from the professors`
-      );
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, classesRef, { id: schoolClass.id }, _ctx);
-      if (rRemove.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to remove the class ${schoolClass.id}: ${rRemove.error.message}`
-        );
-        failure ??= rRemove;
-      }
-    }
-
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * schedules notification: a schedule is in the schedules of its professors (the professors it lists)
-   * - added, modified: the schedule is added to its professors (the ones that do not have it yet), removed from the
-   *   professors that are not in it anymore (a professor removed from it keeps its other schedules), and where it is
-   *   referenced it is updated (only the older ones, modifiedCount)
-   * - removed (the schedule was deleted): the schedule is removed from all the professors
-   * a failure is logged and the next schedules are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onSchedulesNotification: async (notification, _ctx) => {
-    if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
-    }
-
-    const config = await Private.getConfig(_ctx);
-    const [, , schedulesRef] = config.references; // schedules[] (the references: user, classes[], schedules[])
-
-    const addedSchedules = notification[Private.Notification.Added] || [];
-    const modifiedSchedules = notification[Private.Notification.Modified] || [];
-    let failure = null; // the first failure (the next schedules are still done)
-    for (const schedule of [...addedSchedules, ...modifiedSchedules]) {
-      const referencedSchedule = CommonUtils.getProjectedObj(schedule, schedulesRef.projection);
-
-      // the professors of the schedule (a notification without them changes only where it is referenced)
-      if (Array.isArray(schedule.professors)) {
-        const scheduleProfessorsIDs = schedule.professors.map((professor) => professor.id);
-
-        // added to its professors
-        const rAdd = await DbOpsUtils.addManyReferences(
-          config,
-          scheduleProfessorsIDs,
-          schedulesRef,
-          referencedSchedule,
-          _ctx
-        );
-        if (rAdd.error) {
-          console.log(
-            `\n${ProfessorsConstants.ServiceName}: failed to add the schedule ${schedule.id}: ${rAdd.error.message}`
-          );
-          failure ??= rAdd;
-          continue;
-        }
-
-        // removed from the professors that are not in it anymore
-        const otherProfessors = { filter: { id: { $nin: scheduleProfessorsIDs } } };
-        const rRemove = await DbOpsUtils.deleteManyReferences(
-          config,
-          schedulesRef,
-          { id: schedule.id },
-          _ctx,
-          otherProfessors
-        );
-        if (rRemove.error) {
-          console.log(
-            `\n${ProfessorsConstants.ServiceName}: failed to remove the schedule ${schedule.id}: ${rRemove.error.message}`
-          );
-          failure ??= rRemove;
-          continue;
-        }
-      }
-
-      // where it is referenced
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, schedulesRef, referencedSchedule, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to update the referenced schedule ${schedule.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-      }
-    }
-
-    // the deleted schedules
-    for (const schedule of notification[Private.Notification.Removed] || []) {
-      console.log(
-        `\n${ProfessorsConstants.ServiceName}: remove the deleted schedule ${schedule.id} from the professors`
-      );
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, schedulesRef, { id: schedule.id }, _ctx);
-      if (rRemove.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to remove the schedule ${schedule.id}: ${rRemove.error.message}`
-        );
-        failure ??= rRemove;
-      }
-    }
-
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * schools notification: a school that was deleted (only a portal admin deletes one) loses its professors: the collection
-   * of the school is dropped, its traces too; the other changes of a school change nothing here
-   * example: { serviceName: 'schools', removed: [{ id: 'school1' }] } -> the collection professors_school1 is dropped
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value: true when a collection was dropped } or { status, error }
-   */
-  onSchoolsNotification: async (notification, _ctx) => {
-    let dropped = false;
-    let failure = null; // the first failure (the next schools are still done)
-    for (const school of notification[NotificationsUtils.Constants.Notification.Removed] || []) {
-      console.log(`\n${ProfessorsConstants.ServiceName}: drop the professors of the deleted school ${school.id}`);
-      const r = await ProfessorsDatabase.drop({ ..._ctx, tenantID: school.id });
-      if (r.error) {
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: failed to drop the professors of ${school.id}: ${r.error.message}`
-        );
-        failure ??= r;
-        continue;
-      }
-      dropped ||= r.value;
-    }
-    return failure || { status: 200, value: dropped };
-  },
-};
-
-const Public = {
   /**
    * init
    */
@@ -694,7 +373,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAll(config, filter, _ctx, options);
   },
 
@@ -709,7 +388,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
   },
 
@@ -726,7 +405,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
@@ -739,7 +418,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getOne(config, objID, projection, _ctx);
   },
 
@@ -764,7 +443,7 @@ const Public = {
     objInfo.user = objInfo.id;
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references (the user of a users notification is not read again)
     const [userRef] = config.references;
@@ -813,7 +492,7 @@ const Public = {
 
     // a professor of the school: it decides the write (a trace is deleted, a member loses its role), read on the
     // primary (a trace made by the request before is seen)
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const rget = await DbOpsUtils.getOne(config, objID, Private.ResProjection, _ctx, {
       readPreference: DbOpsUtils.Constants.ReadPrimary,
     });
@@ -823,9 +502,9 @@ const Public = {
 
     // a trace (its role was already removed, or its account was deleted): it is deleted now, its references follow
     // (the removed notification)
-    if (Private.isTrace(rget.value.user)) {
+    if (Public.isTrace(rget.value.user)) {
       console.log(`\n${ProfessorsConstants.ServiceName}: delete the trace of the professor ${objID}`);
-      const rDelete = await Private.deleteProfessor(config, objID, _ctx);
+      const rDelete = await Public.deleteProfessor(config, objID, _ctx);
       if (rDelete.error) {
         return rDelete;
       }
@@ -842,7 +521,7 @@ const Public = {
     // the professor follows the removed role (done by the users notification; a professor kept without its role by an
     // earlier version is done now)
     const user = { ...rget.value.user, id: objID };
-    const rRemove = await Private.onUsersRemoved([user], _ctx);
+    const rRemove = await Public.removeProfessors([user], _ctx);
     if (rRemove.error) {
       return rRemove;
     }
@@ -875,7 +554,7 @@ const Public = {
 
     // the traces of a deleted account with this email (read on the primary: an account deleted just before has its
     // traces there)
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const filter = {
       filter: {
         'user.email': objInfo.email,
@@ -943,7 +622,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     let rf = await ReferencesUtils.populateReferences({ ...config, fillReferences: true }, objInfo, _ctx);
@@ -989,7 +668,7 @@ const Public = {
     patchInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     const configRef = { ...config, fillReferences: true };
@@ -1024,39 +703,6 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, Private.ResProjection, _ctx);
-  },
-
-  /**
-   * notification: the objects referenced by the professors follow their sources (each source has its own flow)
-   * - users: the professors of the users with the professor role (created, status, referenced user), kept as traces or
-   *   deleted when the role is removed
-   * - classes: the referenced classes of the professors
-   * - schedules: a schedule is in the schedules of its professors
-   * notification: { serviceName, added?, modified?, removed? }
-   */
-  notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
-
-    switch (notification.serviceName) {
-      case SchoolsRest.Constants.ServiceName:
-        return await Private.onSchoolsNotification(notification, _ctx);
-      case UsersRest.Constants.ServiceName:
-        return await Private.onUsersNotification(notification, _ctx);
-      case ClassesRest.Constants.ServiceName:
-        return await Private.onClassesNotification(notification, _ctx);
-      case SchedulesRest.Constants.ServiceName:
-        return await Private.onSchedulesNotification(notification, _ctx);
-      default:
-        console.log(
-          `\n${ProfessorsConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
-        );
-        return { status: 200, value: false };
-    }
   },
 
   /**

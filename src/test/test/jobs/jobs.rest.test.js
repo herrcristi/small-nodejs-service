@@ -55,10 +55,15 @@ describe('Jobs Rest', function () {
    * in one process the calls reach the functions of the service (put, patch)
    */
   it('should reach the functions of the service in one process', async () => {
-    // stub
+    // stub, before the setup of the direct calls (it takes the functions of the service)
     const JobsService = require('../../../services/jobs/jobs.service.js');
+    const JobsConfig = require('../../../services/jobs/jobs.config.js');
     const stubPut = sinon.stub(JobsService, 'put').resolves(ok);
     const stubPatch = sinon.stub(JobsService, 'patch').resolves(ok);
+    const config = await RestCommsUtils.getConfig();
+    const local = { ...config.local };
+    JobsConfig.initComms(local, {});
+    sinon.stub(config, 'local').value(local);
 
     // call
     await JobsRest.put('students1', { percentage: 40 }, _ctx);

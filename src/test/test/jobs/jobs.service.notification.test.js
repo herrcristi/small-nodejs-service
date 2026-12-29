@@ -2,7 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const JobsDatabase = require('../../../services/jobs/jobs.database.js');
-const JobsService = require('../../../services/jobs/jobs.service.js');
+const JobsReferencesService = require('../../../services/jobs/jobs.references.service.js');
 
 describe('Jobs Service notification', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', service: 'Jobs', tenantID: 'school1' };
@@ -26,7 +26,10 @@ describe('Jobs Service notification', function () {
     const stubDrop = sinon.stub(JobsDatabase, 'drop');
 
     // call
-    const res = await JobsService.notification({ serviceName: 'students', removed: [{ id: 'student1' }] }, _ctx);
+    const res = await JobsReferencesService.notification(
+      { serviceName: 'students', removed: [{ id: 'student1' }] },
+      _ctx
+    );
 
     // check
     chai.expect(res).to.deep.equal({ status: 200, value: false });
@@ -38,7 +41,7 @@ describe('Jobs Service notification', function () {
    */
   it('should notification fail validation', async () => {
     // call: no service name
-    const res = await JobsService.notification({ removed: [{ id: 'school1' }] }, _ctx);
+    const res = await JobsReferencesService.notification({ removed: [{ id: 'school1' }] }, _ctx);
 
     // check
     chai.expect(res.status).to.equal(400);

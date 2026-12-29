@@ -3,6 +3,7 @@
  */
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthService = require('./users-auth.service.js');
+const UsersAuthReferencesService = require('./users-auth.references.service.js');
 const UsersAuthSetupService = require('./users-auth.setup.service.js');
 const UsersAuthSessionsDatabase = require('./users-auth.sessions.database.js');
 const UsersAuthRouter = require('./users-auth.router.js');
@@ -43,7 +44,8 @@ const Public = {
     setupRemote[UsersAuthConstants.ServiceName] = { path: UsersAuthConstants.ApiPath };
 
     // the internal calls (only between services): 'users-auth-internal' -> '/api/internal_v1/users-auth'
-    setupLocal[UsersAuthConstants.ServiceNameInternal] = UsersAuthService;
+    // the notifications are in UsersAuthReferencesService
+    setupLocal[UsersAuthConstants.ServiceNameInternal] = { ...UsersAuthService, ...UsersAuthReferencesService };
     setupRemote[UsersAuthConstants.ServiceNameInternal] = { path: UsersAuthConstants.ApiPathInternal };
   },
 

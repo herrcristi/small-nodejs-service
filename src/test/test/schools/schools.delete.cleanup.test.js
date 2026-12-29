@@ -21,7 +21,7 @@ const TenantServices = [
   name,
   collections: name === 'jobs' ? ['jobs', 'jobs-inner'] : [name], // the inner jobs have their own collection
   Database: require(`../../../services/${name}/${name}.database.js`),
-  Service: require(`../../../services/${name}/${name}.service.js`),
+  ReferencesService: require(`../../../services/${name}/${name}.references.service.js`),
 }));
 
 describe('Schools delete cleanup', function () {
@@ -66,7 +66,7 @@ describe('Schools delete cleanup', function () {
    * a school deleted: each service drops the collection of the school; a modified school changes nothing
    */
   it('should drop the collections of the deleted schools', async () => {
-    for (const { name, Database, Service } of TenantServices) {
+    for (const { name, Database, ReferencesService } of TenantServices) {
       const stubDrop = sinon.stub(Database, 'drop').resolves({ status: 200, value: true });
 
       // call: school1 and school2 deleted, school3 changed
@@ -75,7 +75,7 @@ describe('Schools delete cleanup', function () {
         removed: [{ id: 'school1' }, { id: 'school2' }],
         modified: [{ id: 'school3', name: 'North High School' }],
       };
-      const res = await Service.notification(notification, _ctx);
+      const res = await ReferencesService.notification(notification, _ctx);
 
       // check: the collections of the deleted schools, in their tenant
       chai.expect(res, name).to.deep.equal({ status: 200, value: true });
@@ -88,11 +88,17 @@ describe('Schools delete cleanup', function () {
 
       // case: only a modified school, or schools already dropped: nothing dropped
       stubDrop.resetHistory();
-      const resModified = await Service.notification({ serviceName: 'schools', modified: notification.modified }, _ctx);
+      const resModified = await ReferencesService.notification(
+        { serviceName: 'schools', modified: notification.modified },
+        _ctx
+      );
       chai.expect(resModified, name).to.deep.equal({ status: 200, value: false });
       chai.expect(stubDrop.callCount, name).to.equal(0);
       stubDrop.resolves({ status: 200, value: false });
-      const resDropped = await Service.notification({ serviceName: 'schools', removed: notification.removed }, _ctx);
+      const resDropped = await ReferencesService.notification(
+        { serviceName: 'schools', removed: notification.removed },
+        _ctx
+      );
       chai.expect(resDropped, name).to.deep.equal({ status: 200, value: false });
       sinon.restore();
     }
@@ -102,14 +108,14 @@ describe('Schools delete cleanup', function () {
    * a collection can not be dropped: the next schools are still done, the first failure is returned at the end
    */
   it('should drop the next schools after a failure', async () => {
-    for (const { name, Database, Service } of TenantServices) {
+    for (const { name, Database, ReferencesService } of TenantServices) {
       const stubDrop = sinon.stub(Database, 'drop');
       stubDrop.onFirstCall().resolves(fail);
       stubDrop.onSecondCall().resolves({ status: 200, value: true });
 
       // call
       const notification = { serviceName: 'schools', removed: [{ id: 'school1' }, { id: 'school2' }] };
-      const res = await Service.notification(notification, _ctx);
+      const res = await ReferencesService.notification(notification, _ctx);
 
       // check: both tried, the failure
       chai.expect(stubDrop.callCount, name).to.equal(2);

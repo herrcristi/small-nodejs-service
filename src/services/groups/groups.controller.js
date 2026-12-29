@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const GroupsConstants = require('./groups.constants.js');
 const GroupsService = require('./groups.service.js');
+const GroupsReferencesService = require('./groups.references.service.js');
 
 /**
  * controller functions called from router
@@ -216,7 +217,7 @@ const Public = {
       );
 
       // post
-      const r = await GroupsService.notification(req.body, _ctx);
+      const r = await GroupsReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

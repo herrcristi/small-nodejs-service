@@ -5,6 +5,7 @@ const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 
 const ProfessorsConstants = require('./professors.constants.js');
 const ProfessorsService = require('./professors.service.js');
+const ProfessorsReferencesService = require('./professors.references.service.js');
 const ProfessorsDatabase = require('./professors.database.js');
 const ProfessorsRouter = require('./professors.router.js');
 const ProfessorsRest = require('../rest/professors.rest.js');
@@ -53,7 +54,8 @@ const Public = {
     setupRemote[ProfessorsConstants.ServiceName] = { path: ProfessorsConstants.ApiPath };
 
     // the internal calls (only between services): 'professors-internal' -> '/api/internal_v1/professors'
-    setupLocal[ProfessorsConstants.ServiceNameInternal] = ProfessorsService;
+    // the notifications are in ProfessorsReferencesService
+    setupLocal[ProfessorsConstants.ServiceNameInternal] = { ...ProfessorsService, ...ProfessorsReferencesService };
     setupRemote[ProfessorsConstants.ServiceNameInternal] = { path: ProfessorsConstants.ApiPathInternal };
   },
 

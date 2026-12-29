@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const ProfessorsConstants = require('./professors.constants.js');
 const ProfessorsService = require('./professors.service.js');
+const ProfessorsReferencesService = require('./professors.references.service.js');
 
 /**
  * controller functions called from router
@@ -188,7 +189,7 @@ const Public = {
       );
 
       // post
-      const r = await ProfessorsService.notification(req.body, _ctx);
+      const r = await ProfessorsReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

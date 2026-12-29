@@ -14,6 +14,7 @@ const UsersService = require('../../../services/users/users.service.js');
 const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
 const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const StudentsService = require('../../../services/students/students.service.js');
+const StudentsReferencesService = require('../../../services/students/students.references.service.js');
 const ProfessorsService = require('../../../services/professors/professors.service.js');
 const AdminsService = require('../../../services/admins/admins.service.js');
 const EventsService = require('../../../services/events/events.service.js');
@@ -175,7 +176,12 @@ describe('Calls between services', function () {
       ['StudentsRest.relinkTraces', StudentsService, 'relinkTraces', () => StudentsRest.relinkTraces({}, _ctx)],
       ['ProfessorsRest.relinkTraces', ProfessorsService, 'relinkTraces', () => ProfessorsRest.relinkTraces({}, _ctx)],
       ['AdminsRest.relinkTraces', AdminsService, 'relinkTraces', () => AdminsRest.relinkTraces({}, _ctx)],
-      ['StudentsRest.notification', StudentsService, 'notification', () => StudentsRest.notification({}, _ctx)],
+      [
+        'StudentsRest.notification',
+        StudentsReferencesService,
+        'notification',
+        () => StudentsRest.notification({}, _ctx),
+      ],
       ['EventsRest.post', EventsService, 'post', () => EventsRest.post({ name: 'login' }, _ctx)],
       [
         'UsersAuthRest.checkPassword',

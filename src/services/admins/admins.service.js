@@ -59,13 +59,50 @@ const Private = {
   Action: {
     ...BaseServiceUtils.Constants.Action,
     Relink: 'relink', // a trace of a deleted account is linked to the user invited again (its new id)
-    Restore: 'restore', // a trace is an admin again (the role was given again)
     Remove: 'remove', // the role was removed: the admin is kept as a trace (its user is removed)
     AccountDeleted: 'accountDeleted', // the account was deleted: the admin is kept as a trace (its user is deleted)
   },
+
   Notification: NotificationsUtils.Constants.Notification,
+
   ResProjection: { ...BaseServiceUtils.Constants.DefaultProjection, user: 1 },
 
+  /**
+   * keep an admin as a trace: the status of its referenced user is deleted or removed (its other fields are kept),
+   * with an event
+   * returns { status, value } or { status, error }
+   */
+  putTraceStatus: async (config, adminID, status, _ctx) => {
+    const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
+    const [userRef] = config.references; // user (its status, with its translations)
+    const traceInfo = TranslationsUtils.addReferenceTranslations({ 'user.status': status }, userRef, { status }, _ctx);
+    const r = await DbOpsUtils.put(config, adminID, traceInfo, projection, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    // raise event for the trace
+    const event = status === UsersRest.Constants.Status.Deleted ? Private.Action.AccountDeleted : Private.Action.Remove;
+    const eventObj = { ...r.value, name: r.value.user?.name };
+    await EventsRest.raiseEventForObject(AdminsConstants.ServiceName, event, eventObj, { status }, _ctx);
+
+    return r;
+  },
+
+  /**
+   * get error response for missing tenant
+   */
+  errorNoTenant: (_ctx) => {
+    const msg = 'Missing tenant';
+    console.log(`\nError: ${msg}`);
+    return {
+      status: 400,
+      error: { message: msg, error: new Error(msg) },
+    };
+  },
+};
+
+const Public = {
   /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
@@ -89,45 +126,11 @@ const Private = {
   },
 
   /**
-   * get error response for missing tenant
-   */
-  errorNoTenant: (_ctx) => {
-    const msg = 'Missing tenant';
-    console.log(`\nError: ${msg}`);
-    return {
-      status: 400,
-      error: { message: msg, error: new Error(msg) },
-    };
-  },
-
-  /**
    * a trace: a referenced user that does not have the role anymore (deleted: the account was deleted, removed: the
    * role was removed); it stays in the lists
    */
   isTrace: (user) => {
     return [UsersRest.Constants.Status.Deleted, UsersRest.Constants.Status.Removed].includes(user?.status);
-  },
-
-  /**
-   * keep an admin as a trace: the status of its referenced user is deleted or removed (its other fields are kept),
-   * with an event
-   * returns { status, value } or { status, error }
-   */
-  putTraceStatus: async (config, adminID, status, _ctx) => {
-    const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
-    const [userRef] = config.references; // user (its status, with its translations)
-    const traceInfo = TranslationsUtils.addReferenceTranslations({ 'user.status': status }, userRef, { status }, _ctx);
-    const r = await DbOpsUtils.put(config, adminID, traceInfo, projection, _ctx);
-    if (r.error) {
-      return r;
-    }
-
-    // raise event for the trace
-    const event = status === UsersRest.Constants.Status.Deleted ? Private.Action.AccountDeleted : Private.Action.Remove;
-    const eventObj = { ...r.value, name: r.value.user?.name };
-    await EventsRest.raiseEventForObject(AdminsConstants.ServiceName, event, eventObj, { status }, _ctx);
-
-    return r;
   },
 
   /**
@@ -153,93 +156,6 @@ const Private = {
   },
 
   /**
-   * save the admins of the users that have the admin role in the school (the users notification: added, modified)
-   * - a new admin: its record is created, with its referenced user
-   * - an admin: its referenced user is updated when it is older (see DbOpsUtils.updateManyReferences)
-   * - a trace (its role was removed, or its account was deleted): it is an admin again (an event) when its user has the
-   *   role again and is not pending; a user invited again is pending until its first login: its trace is not changed
-   *   until then, and nothing is notified
-   * nothing is notified (no other service references the admins)
-   * users: [ { id, status, ... } ] (as notified by the users service)
-   * a failure is logged and the next users are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onUsersAddedOrModified: async (users, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const [userRef] = config.references; // the referenced user (user): the only reference of the admins
-
-    // the admins that exist already
-    const usersIDs = users.map((user) => user.id);
-    const existingProjection = { _id: 0, id: 1, type: 1, user: 1 }; // the type: the target of the restore event
-    // the notification is handled in the request that wrote (a trace relinked by the invite): read the primary
-    const rAdmins = await DbOpsUtils.getAllByIDs(config, usersIDs, existingProjection, _ctx, {
-      readPreference: DbOpsUtils.Constants.ReadPrimary,
-    });
-    if (rAdmins.error) {
-      return rAdmins;
-    }
-    const adminsMap = {};
-    for (const admin of rAdmins.value) {
-      adminsMap[admin.id] = admin;
-    }
-
-    const changedAdminsIDs = new Set();
-    let failure = null; // the first failure (the next users are still done)
-    for (const user of users) {
-      const admin = adminsMap[user.id];
-
-      // a new admin
-      if (!admin) {
-        console.log(`\n${AdminsConstants.ServiceName}: create the admin of the user ${user.id}`);
-        // the user is the answer of the write that notified it: its reference is filled from it, it is not read again
-        const rPost = await Public.post({ id: user.id }, _ctx, user);
-        if (rPost.error) {
-          console.log(
-            `\n${AdminsConstants.ServiceName}: failed to create the admin of the user ${user.id}: ${rPost.error.message}`
-          );
-          failure ??= rPost;
-        }
-        continue;
-      }
-
-      // a trace of a user invited again: kept until its first login
-      const isTrace = Private.isTrace(admin.user);
-      if (isTrace && user.status === UsersRest.Constants.Status.Pending) {
-        console.log(`\n${AdminsConstants.ServiceName}: the trace ${user.id} is kept until the user logs in`);
-        continue;
-      }
-
-      // its referenced user (only an older one)
-      const referencedUser = CommonUtils.getProjectedObj(user, userRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, userRef, referencedUser, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${AdminsConstants.ServiceName}: failed to update the referenced user ${user.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-        continue;
-      }
-      rUpdate.ids.forEach((id) => changedAdminsIDs.add(id));
-
-      // a trace that is an admin again
-      if (isTrace && rUpdate.ids.includes(admin.id)) {
-        console.log(`\n${AdminsConstants.ServiceName}: the trace ${user.id} is an admin again`);
-        const eventObj = { ...admin, name: user.name };
-        const eventInfo = { status: user.status };
-        await EventsRest.raiseEventForObject(
-          AdminsConstants.ServiceName,
-          Private.Action.Restore,
-          eventObj,
-          eventInfo,
-          _ctx
-        );
-      }
-    }
-
-    return failure || { status: 200, value: [...changedAdminsIDs] };
-  },
-
-  /**
    * the admins of the users that are not admins of the school anymore (the users notification, removed: the role was
    * removed, or the account was deleted: the notified user is deleted)
    * - an admin that never logged in (its referenced user is pending): deleted (an unused invitation leaves nothing)
@@ -253,8 +169,8 @@ const Private = {
    * a failure is logged and the next users are still done; the first failure is returned at the end
    * returns { status, value } or { status, error }
    */
-  onUsersRemoved: async (users, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+  removeAdmins: async (users, _ctx) => {
+    const config = await Public.getConfig(_ctx);
 
     // the setting of the school
     const rSettings = await SchoolsRest.getSettings(_ctx.tenantID, _ctx);
@@ -283,7 +199,7 @@ const Private = {
 
       // already a trace
       const adminUser = rAdmin.value.user;
-      if (Private.isTrace(adminUser)) {
+      if (Public.isTrace(adminUser)) {
         continue;
       }
 
@@ -291,7 +207,7 @@ const Private = {
       const neverJoined = adminUser?.status === UsersRest.Constants.Status.Pending;
       if (neverJoined || !keepTraces) {
         console.log(`\n${AdminsConstants.ServiceName}: delete the admin ${user.id} (never joined: ${neverJoined})`);
-        const rDelete = await Private.deleteAdmin(config, user.id, _ctx);
+        const rDelete = await Public.deleteAdmin(config, user.id, _ctx);
         if (rDelete.error && rDelete.status !== 404) {
           console.log(
             `\n${AdminsConstants.ServiceName}: failed to delete the admin ${user.id}: ${rDelete.error.message}`
@@ -319,82 +235,6 @@ const Private = {
     return failure || { status: 200, value: [...changedAdminsIDs] };
   },
 
-  /**
-   * users notification, split by school (the schools where the user has, or had, the admin role):
-   * - added, modified: the admins are saved (created when missing, otherwise their status and their referenced user)
-   * - roleRemoved (the admin role was removed), removed (the account was deleted, or the invitation expired): the admins are kept as traces or
-   *   deleted, by the setting of the school
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onUsersNotification: async (notification, _ctx) => {
-    const adminsNotification = UsersRest.filterNotificationByRole(notification, AdminsConstants.Type, _ctx);
-    const schoolsNotifications = UsersRest.convertToTenantNotifications(adminsNotification, _ctx);
-    let failure = null; // the first failure (the next schools are still done)
-
-    for (const schoolNotification of schoolsNotifications) {
-      const schoolCtx = { ..._ctx, tenantID: schoolNotification.tenantID };
-      const usersNotification = schoolNotification.notification;
-
-      // the users with the admin role
-      const addedUsers = usersNotification[Private.Notification.Added] || [];
-      const modifiedUsers = usersNotification[Private.Notification.Modified] || [];
-      const users = [...addedUsers, ...modifiedUsers];
-      if (users.length) {
-        const rSave = await Private.onUsersAddedOrModified(users, schoolCtx);
-        if (rSave.error) {
-          console.log(
-            `\n${AdminsConstants.ServiceName}: failed to save the admins of the school ${schoolNotification.tenantID}: ${rSave.error.message}`
-          );
-          failure ??= rSave;
-        }
-      }
-
-      // the users without the admin role: the role was removed (roleRemoved), or the user does not exist anymore
-      // (removed); both are kept as traces or deleted, by the setting of the school
-      const removedUsers = [
-        ...(usersNotification[UsersRest.Constants.Notification.RoleRemoved] || []),
-        ...(usersNotification[Private.Notification.Removed] || []),
-      ];
-      if (removedUsers.length) {
-        const rRemove = await Private.onUsersRemoved(removedUsers, schoolCtx);
-        if (rRemove.error) {
-          console.log(
-            `\n${AdminsConstants.ServiceName}: failed to remove the admins of the school ${schoolNotification.tenantID}: ${rRemove.error.message}`
-          );
-          failure ??= rRemove;
-        }
-      }
-    }
-
-    return failure || { status: 200, value: true };
-  },
-
-  /**
-   * schools notification: a school that was deleted (only a portal admin deletes one) loses its admins: the collection
-   * of the school is dropped, its traces too; the other changes of a school change nothing here
-   * example: { serviceName: 'schools', removed: [{ id: 'school1' }] } -> the collection admins_school1 is dropped
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value: true when a collection was dropped } or { status, error }
-   */
-  onSchoolsNotification: async (notification, _ctx) => {
-    let dropped = false;
-    let failure = null; // the first failure (the next schools are still done)
-    for (const school of notification[NotificationsUtils.Constants.Notification.Removed] || []) {
-      console.log(`\n${AdminsConstants.ServiceName}: drop the admins of the deleted school ${school.id}`);
-      const r = await AdminsDatabase.drop({ ..._ctx, tenantID: school.id });
-      if (r.error) {
-        console.log(`\n${AdminsConstants.ServiceName}: failed to drop the admins of ${school.id}: ${r.error.message}`);
-        failure ??= r;
-        continue;
-      }
-      dropped ||= r.value;
-    }
-    return failure || { status: 200, value: dropped };
-  },
-};
-
-const Public = {
   /**
    * init
    */
@@ -453,7 +293,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAll(config, filter, _ctx, options);
   },
 
@@ -468,7 +308,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
   },
 
@@ -485,7 +325,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
@@ -498,7 +338,7 @@ const Public = {
       return Private.errorNoTenant(_ctx);
     }
 
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getOne(config, objID, projection, _ctx);
   },
 
@@ -523,7 +363,7 @@ const Public = {
     objInfo.user = objInfo.id;
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references (the user of a users notification is not read again)
     const [userRef] = config.references;
@@ -579,7 +419,7 @@ const Public = {
 
     // an admin of the school: it decides the write (a trace is deleted, a member loses its role), read on the
     // primary (a trace made by the request before is seen)
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const rget = await DbOpsUtils.getOne(config, objID, Private.ResProjection, _ctx, {
       readPreference: DbOpsUtils.Constants.ReadPrimary,
     });
@@ -589,9 +429,9 @@ const Public = {
 
     // a trace (its role was already removed, or its account was deleted): it is deleted now, its references follow
     // (the removed notification)
-    if (Private.isTrace(rget.value.user)) {
+    if (Public.isTrace(rget.value.user)) {
       console.log(`\n${AdminsConstants.ServiceName}: delete the trace of the admin ${objID}`);
-      const rDelete = await Private.deleteAdmin(config, objID, _ctx);
+      const rDelete = await Public.deleteAdmin(config, objID, _ctx);
       if (rDelete.error) {
         return rDelete;
       }
@@ -608,7 +448,7 @@ const Public = {
     // the admin follows the removed role (done by the users notification; an admin kept without its role by an
     // earlier version is done now)
     const user = { ...rget.value.user, id: objID };
-    const rRemove = await Private.onUsersRemoved([user], _ctx);
+    const rRemove = await Public.removeAdmins([user], _ctx);
     if (rRemove.error) {
       return rRemove;
     }
@@ -640,7 +480,7 @@ const Public = {
 
     // the traces of a deleted account with this email (read on the primary: an account deleted just before has its
     // traces there)
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const filter = {
       filter: {
         'user.email': objInfo.email,
@@ -700,7 +540,7 @@ const Public = {
     objInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     let rf = await ReferencesUtils.populateReferences({ ...config, fillReferences: true }, objInfo, _ctx);
@@ -746,7 +586,7 @@ const Public = {
     patchInfo = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     const configRef = { ...config, fillReferences: true };
@@ -775,33 +615,6 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, Private.ResProjection, _ctx);
-  },
-
-  /**
-   * notification: the objects referenced by the admins follow their sources (each source has its own flow)
-   * - users: the admins of the users with the admin role (created, status, referenced user), kept as traces or deleted
-   *   when the role is removed
-   * notification: { serviceName, added?, modified?, removed? }
-   */
-  notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
-
-    switch (notification.serviceName) {
-      case SchoolsRest.Constants.ServiceName:
-        return await Private.onSchoolsNotification(notification, _ctx);
-      case UsersRest.Constants.ServiceName:
-        return await Private.onUsersNotification(notification, _ctx);
-      default:
-        console.log(
-          `\n${AdminsConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
-        );
-        return { status: 200, value: false };
-    }
   },
 
   /**

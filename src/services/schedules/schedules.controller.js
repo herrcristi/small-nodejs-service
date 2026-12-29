@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const SchedulesConstants = require('./schedules.constants.js');
 const SchedulesService = require('./schedules.service.js');
+const SchedulesReferencesService = require('./schedules.references.service.js');
 
 /**
  * controller functions called from router
@@ -216,7 +217,7 @@ const Public = {
       );
 
       // post
-      const r = await SchedulesService.notification(req.body, _ctx);
+      const r = await SchedulesReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

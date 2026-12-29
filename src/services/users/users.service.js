@@ -185,6 +185,7 @@ const Private = {
    * the timer of the cleanup of the pending users (see Public.deleteExpiredPending), and the most users removed at once
    */
   PendingCleanupTimer: null,
+
   PendingCleanupBatch: 100,
 
   /**
@@ -233,7 +234,7 @@ const Private = {
    * returns { status, value } with the default projection, or { status, error }
    */
   getCurrentStatus: async (objID, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
     // after a conditional write that changed nothing (no object in its answer): read on the primary
     const rget = await DbOpsUtils.getOne(config, objID, projection, _ctx, {
@@ -275,6 +276,56 @@ const Private = {
   isPortalTenant: (_ctx) => {
     const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
     return !!portalSchoolID && _ctx.tenantID === portalSchoolID;
+  },
+
+  /**
+   * update the referenced schools of the memberships a request wrote (a new user, the memberships a patch adds): the
+   * schools are read again after the write; a school changed between its read (populateReferences) and the write,
+   * like a school the portal admin disabled, was notified before the membership existed, so its change is applied now
+   * (as its notification would be: only where the referenced school is older); a school deleted in between is removed
+   * an invite or a change of roles reads its schools once more; the other requests do not
+   * memberships: the memberships as written [{ id, name, status, createdTimestamp, modifiedCount, roles }]
+   * returns { status, value: [ids of the users changed] } or the failure
+   */
+  updateReferencedSchools: async (memberships, _ctx) => {
+    if (!memberships?.length) {
+      return { status: 200, value: [] };
+    }
+    const config = await Public.getConfig(_ctx);
+    const [schoolsRef] = config.references; // the referenced schools (schools[])
+
+    // the schools now, on the primary: { A: { id: 'A', status: 'disabled', modifiedCount: 4, ... } }
+    const ids = memberships.map((school) => school.id);
+    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const rSchools = await SchoolsRest.getAllByIDs(ids, { ...schoolsRef.projection, _id: 0 }, _ctx, options);
+    if (rSchools.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to read again the schools ${ids}: ${rSchools.error.message}`
+      );
+      return rSchools;
+    }
+    const schoolsNow = Object.fromEntries(rSchools.value.map((school) => [school.id, school]));
+
+    // changed since they were read: a larger modifiedCount, or created again (another createdTimestamp); or deleted
+    const isChanged = (school) => {
+      const now = schoolsNow[school.id];
+      return now.modifiedCount > school.modifiedCount || now.createdTimestamp !== school.createdTimestamp;
+    };
+    const modified = memberships.filter((school) => schoolsNow[school.id] && isChanged(school));
+    const removed = memberships.filter((school) => !schoolsNow[school.id]);
+    if (!modified.length && !removed.length) {
+      return { status: 200, value: [] };
+    }
+
+    // applied as the notification of the schools (UsersReferencesService.notification): the modified ones as they are
+    // now, the removed ones
+    console.log(`\n${UsersConstants.ServiceName}: schools changed while their memberships were written: ${ids}`);
+    const notification = {
+      serviceName: SchoolsRest.Constants.ServiceName,
+      [Private.Notification.Modified]: modified.map((school) => schoolsNow[school.id]),
+      [Private.Notification.Removed]: removed,
+    };
+    return await UsersRest.notification(notification, _ctx);
   },
 
   /**
@@ -325,38 +376,6 @@ const Private = {
         meta: metaInfo.meta,
       },
     };
-  },
-
-  /**
-   * config
-   * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
-   */
-  getConfig: async (_ctx) => {
-    const config = {
-      serviceName: UsersConstants.ServiceName,
-      collection: await UsersDatabase.collection(_ctx),
-      maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-      references: [
-        {
-          fieldName: 'schools[]',
-          service: SchoolsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 }, // the createdTimestamp and modifiedCount of the referenced school
-        },
-      ],
-      notifications: {
-        projection: {
-          id: 1,
-          name: 1,
-          type: 1,
-          status: 1,
-          email: 1,
-          schools: 1,
-          createdTimestamp: 1,
-          modifiedCount: 1,
-        } /* for sync+async */,
-      },
-    };
-    return config;
   },
 
   /**
@@ -513,150 +532,41 @@ const Private = {
     }
     return [...schools.values()];
   },
-
-  /**
-   * update the referenced schools of the memberships a request wrote (a new user, the memberships a patch adds): the
-   * schools are read again after the write; a school changed between its read (populateReferences) and the write,
-   * like a school the portal admin disabled, was notified before the membership existed, so its change is applied now
-   * (as its notification would be: only where the referenced school is older); a school deleted in between is removed
-   * an invite or a change of roles reads its schools once more; the other requests do not
-   * memberships: the memberships as written [{ id, name, status, createdTimestamp, modifiedCount, roles }]
-   * returns { status, value: [ids of the users changed] } or the failure
-   */
-  updateReferencedSchools: async (memberships, _ctx) => {
-    if (!memberships?.length) {
-      return { status: 200, value: [] };
-    }
-    const config = await Private.getConfig(_ctx);
-    const [schoolsRef] = config.references; // the referenced schools (schools[])
-
-    // the schools now, on the primary: { A: { id: 'A', status: 'disabled', modifiedCount: 4, ... } }
-    const ids = memberships.map((school) => school.id);
-    const options = { readPreference: DbOpsUtils.Constants.ReadPrimary };
-    const rSchools = await SchoolsRest.getAllByIDs(ids, { ...schoolsRef.projection, _id: 0 }, _ctx, options);
-    if (rSchools.error) {
-      console.log(
-        `\n${UsersConstants.ServiceName}: failed to read again the schools ${ids}: ${rSchools.error.message}`
-      );
-      return rSchools;
-    }
-    const schoolsNow = Object.fromEntries(rSchools.value.map((school) => [school.id, school]));
-
-    // changed since they were read: a larger modifiedCount, or created again (another createdTimestamp); or deleted
-    const isChanged = (school) => {
-      const now = schoolsNow[school.id];
-      return now.modifiedCount > school.modifiedCount || now.createdTimestamp !== school.createdTimestamp;
-    };
-    const modified = memberships.filter((school) => schoolsNow[school.id] && isChanged(school));
-    const removed = memberships.filter((school) => !schoolsNow[school.id]);
-    if (!modified.length && !removed.length) {
-      return { status: 200, value: [] };
-    }
-
-    // applied as the notification of the schools: the modified ones as they are now, the removed ones
-    console.log(`\n${UsersConstants.ServiceName}: schools changed while their memberships were written: ${ids}`);
-    const notification = {
-      serviceName: SchoolsRest.Constants.ServiceName,
-      [Private.Notification.Modified]: modified.map((school) => schoolsNow[school.id]),
-      [Private.Notification.Removed]: removed,
-    };
-    return await Private.onSchoolsNotification(notification, _ctx);
-  },
-
-  /**
-   * remove the users invited only to a school that was deleted, that never logged in (pending): as when an invitation
-   * is not used in time (deleteExpiredPending), the user, its login and its links are removed; a user of another school
-   * too, or one that logged in, keeps its account (it loses only the membership)
-   * example: school B deleted; jane pending only in B -> removed; john pending in A and B -> kept (he loses B)
-   * a failure is logged and the next users are still removed; the first failure is returned at the end
-   * returns { status, value: [ removed ids ] } or { status, error }
-   */
-  deletePendingOfSchool: async (config, schoolID, _ctx) => {
-    const filter = {
-      filter: { status: UsersConstants.Status.Pending, 'schools.id': schoolID, schools: { $size: 1 } },
-      projection: { _id: 0, id: 1 },
-    };
-    // read on the primary: a user that logged in just before is still pending on a secondary, it would be removed
-    const rUsers = await DbOpsUtils.getAll(config, filter, _ctx, { readPreference: DbOpsUtils.Constants.ReadPrimary });
-    if (rUsers.error) {
-      console.log(
-        `\n${UsersConstants.ServiceName}: failed to read the pending users of ${schoolID}: ${rUsers.error.message}`
-      );
-      return rUsers;
-    }
-
-    const removedIDs = [];
-    let failure = null; // the first failure (the next users are still removed)
-    for (const user of rUsers.value) {
-      console.log(`\n${UsersConstants.ServiceName}: ${user.id} was invited only to the deleted school: it is removed`);
-      const r = await Public.delete(user.id, _ctx);
-      if (r.error) {
-        console.log(
-          `\n${UsersConstants.ServiceName}: failed to remove the pending user ${user.id}: ${r.error.message}`
-        );
-        failure ??= r;
-        continue;
-      }
-      removedIDs.push(user.id);
-    }
-    return failure || { status: 200, value: removedIDs };
-  },
-
-  /**
-   * schools notification: the schools referenced by the users (schools[])
-   * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the school was deleted): the users invited only to it that never logged in (pending) are removed, as
-   *   when their invitation is not used in time; the memberships of the school are removed from the other users
-   * (a membership is added by an invite or a role, not by a notification)
-   * nothing is notified (the memberships are not referenced by other services)
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
-   */
-  onSchoolsNotification: async (notification, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-    const [schoolsRef] = config.references; // the referenced schools (schools[]): the only references of the users
-    const changedUsersIDs = new Set();
-    let failure = null; // the first failure (the next schools are still done)
-
-    // the modified schools, where they are referenced
-    for (const school of notification[Private.Notification.Modified] || []) {
-      const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, schoolsRef, referencedSchool, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${UsersConstants.ServiceName}: failed to update the referenced school ${school.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-        continue;
-      }
-      rUpdate.ids.forEach((id) => changedUsersIDs.add(id));
-    }
-
-    // the deleted schools
-    for (const school of notification[Private.Notification.Removed] || []) {
-      // the users invited only to this school, that never logged in: removed with their login and their links
-      const rPending = await Private.deletePendingOfSchool(config, school.id, _ctx);
-      if (rPending.error) {
-        failure ??= rPending;
-      }
-
-      console.log(`\n${UsersConstants.ServiceName}: remove the deleted school ${school.id} from the users`);
-
-      const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, schoolsRef, referencedSchool, _ctx);
-      if (rRemove.error) {
-        console.log(
-          `\n${UsersConstants.ServiceName}: failed to remove the school ${school.id}: ${rRemove.error.message}`
-        );
-        failure ??= rRemove;
-      }
-    }
-
-    return failure || { status: 200, value: [...changedUsersIDs] };
-  },
 };
 
 const Public = {
+  /**
+   * config
+   * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
+   */
+  getConfig: async (_ctx) => {
+    const config = {
+      serviceName: UsersConstants.ServiceName,
+      collection: await UsersDatabase.collection(_ctx),
+      maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
+      references: [
+        {
+          fieldName: 'schools[]',
+          service: SchoolsRest,
+          projection: { id: 1, name: 1, type: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 }, // the createdTimestamp and modifiedCount of the referenced school
+        },
+      ],
+      notifications: {
+        projection: {
+          id: 1,
+          name: 1,
+          type: 1,
+          status: 1,
+          email: 1,
+          schools: 1,
+          createdTimestamp: 1,
+          modifiedCount: 1,
+        } /* for sync+async */,
+      },
+    };
+    return config;
+  },
+
   /**
    * init
    */
@@ -747,7 +657,7 @@ const Public = {
       return Private.portalRequired();
     }
 
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const adminRole = UsersConstants.Roles.Admin;
 
     // the user must be an admin of the school (read on the primary: an admin given by the request before is found)
@@ -776,7 +686,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAll: async (filter, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAll(config, filter, _ctx, options);
   },
 
@@ -787,7 +697,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAllCount: async (filter, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
   },
 
@@ -800,7 +710,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     return await DbOpsUtils.getAllByIDs(config, ids, projection, _ctx, options);
   },
 
@@ -809,7 +719,7 @@ const Public = {
    * returns { status, value } or { status, error }
    */
   getOne: async (objID, projection, _ctx) => {
-    const config = await Private.getConfig(_ctx); // { serviceName, collection }
+    const config = await Public.getConfig(_ctx); // { serviceName, collection }
     const rAccess = await Private.getAccess(config, objID, _ctx);
     if (rAccess.error) {
       return rAccess;
@@ -838,7 +748,7 @@ const Public = {
     objInfo.status = UsersConstants.Status.Pending; // add default status pending (removed when its invitation is not used in time)
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // populate references
     let rf = await ReferencesUtils.populateReferences({ ...config, fillReferences: true }, objInfo, _ctx);
@@ -875,7 +785,7 @@ const Public = {
    */
   delete: async (objID, _ctx) => {
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
 
     // delete
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
@@ -895,6 +805,45 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, null /*default projection */, _ctx);
+  },
+
+  /**
+   * remove the users invited only to a school that was deleted, that never logged in (pending): as when an invitation
+   * is not used in time (deleteExpiredPending), the user, its login and its links are removed; a user of another school
+   * too, or one that logged in, keeps its account (it loses only the membership)
+   * example: school B deleted; jane pending only in B -> removed; john pending in A and B -> kept (he loses B)
+   * a failure is logged and the next users are still removed; the first failure is returned at the end
+   * returns { status, value: [ removed ids ] } or { status, error }
+   */
+  deletePendingOfSchool: async (config, schoolID, _ctx) => {
+    const filter = {
+      filter: { status: UsersConstants.Status.Pending, 'schools.id': schoolID, schools: { $size: 1 } },
+      projection: { _id: 0, id: 1 },
+    };
+    // read on the primary: a user that logged in just before is still pending on a secondary, it would be removed
+    const rUsers = await DbOpsUtils.getAll(config, filter, _ctx, { readPreference: DbOpsUtils.Constants.ReadPrimary });
+    if (rUsers.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to read the pending users of ${schoolID}: ${rUsers.error.message}`
+      );
+      return rUsers;
+    }
+
+    const removedIDs = [];
+    let failure = null; // the first failure (the next users are still removed)
+    for (const user of rUsers.value) {
+      console.log(`\n${UsersConstants.ServiceName}: ${user.id} was invited only to the deleted school: it is removed`);
+      const r = await Public.delete(user.id, _ctx);
+      if (r.error) {
+        console.log(
+          `\n${UsersConstants.ServiceName}: failed to remove the pending user ${user.id}: ${r.error.message}`
+        );
+        failure ??= r;
+        continue;
+      }
+      removedIDs.push(user.id);
+    }
+    return failure || { status: 200, value: removedIDs };
   },
 
   /**
@@ -922,7 +871,7 @@ const Public = {
     }
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
 
     // no need to take diff before and after for users and trigger notification for deleted schools roles changes
@@ -959,7 +908,7 @@ const Public = {
    * put for a request: the user itself or a member of the current school (profile fields), or a portal admin (the name)
    */
   put: async (objID, objInfo, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const rAccess = await Private.getAccess(config, objID, _ctx);
     if (rAccess.error) {
       return rAccess;
@@ -1013,7 +962,7 @@ const Public = {
    * returns { status, value: [ removed ids ] } or { status, error }
    */
   deleteExpiredPending: async (_ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const expiresIn = ConfigSettings.getPendingExpiresIn() * 1000;
     const expiredBefore = new Date(Date.now() - expiresIn).toISOString();
     const filter = {
@@ -1092,7 +1041,7 @@ const Public = {
     // the status is changed by putStatus (its guard: a user does not disable itself), never by a patch
 
     // { serviceName, collection, references, notifications.projection }
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
 
     // need to take diff before and after for users and trigger notification for deleted schools roles changes (read on
@@ -1151,7 +1100,7 @@ const Public = {
    * patch for a request: the user itself or a member of the current school (profile fields), or a portal admin (the name)
    */
   patch: async (objID, patchInfo, _ctx) => {
-    const config = await Private.getConfig(_ctx);
+    const config = await Public.getConfig(_ctx);
     const rAccess = await Private.getAccess(config, objID, _ctx);
     if (rAccess.error) {
       return rAccess;
@@ -1186,30 +1135,6 @@ const Public = {
   patchSchool: async (objID, patchInfo, _ctx) => {
     // called from users-auth by school admin
     return await Public.patchInternal(objID, patchInfo, Validators.PatchSchool, Private.Action.PatchSchool, _ctx);
-  },
-
-  /**
-   * notification: the objects referenced by the users follow their sources (each source has its own flow)
-   * - schools: the schools referenced by the memberships of the users (a deleted school: its memberships are removed)
-   * notification: { serviceName, added?, modified?, removed? }
-   */
-  notification: async (notification, _ctx) => {
-    // validate
-    const v = NotificationsUtils.getNotificationSchema().validate(notification);
-    if (v.error) {
-      return CommonUtils.getSchemaValidationError(v, notification, _ctx);
-    }
-    notification = v.value; // the validated value: converted (normalized emails, iso dates), no unknown keys
-
-    switch (notification.serviceName) {
-      case SchoolsRest.Constants.ServiceName:
-        return await Private.onSchoolsNotification(notification, _ctx);
-      default:
-        console.log(
-          `\n${UsersConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
-        );
-        return { status: 200, value: false };
-    }
   },
 
   /**

@@ -8,7 +8,7 @@ const TestConstants = require('../../test-constants.js');
 
 const ClassesDatabase = require('../../../services/classes/classes.database.js');
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
-const SchedulesService = require('../../../services/schedules/schedules.service.js');
+const SchedulesReferencesService = require('../../../services/schedules/schedules.references.service.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
 const EventsDatabase = require('../../../services/events/events.database.js');
 
@@ -257,9 +257,15 @@ describe('Classes Functional', function () {
     chai.expect(schedule.class.status).to.equal('deleted');
 
     // case: a late notification of its last change, and the same delete delivered again: it stays deleted
-    const rLate = await SchedulesService.notification({ serviceName: 'classes', modified: [lastClass] }, _ctx);
+    const rLate = await SchedulesReferencesService.notification(
+      { serviceName: 'classes', modified: [lastClass] },
+      _ctx
+    );
     chai.expect(rLate).to.deep.equal({ status: 200, value: [] });
-    const rAgain = await SchedulesService.notification({ serviceName: 'classes', removed: [lastClass] }, _ctx);
+    const rAgain = await SchedulesReferencesService.notification(
+      { serviceName: 'classes', removed: [lastClass] },
+      _ctx
+    );
     chai.expect(rAgain).to.deep.equal({ status: 200, value: [] });
     const scheduleAfter = await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
     chai.expect(scheduleAfter.class).to.deep.equal(schedule.class);

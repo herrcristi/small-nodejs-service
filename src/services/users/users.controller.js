@@ -8,6 +8,7 @@ const RestMessagesUtils = require('../../core/utils/rest-messages.utils.js');
 
 const UsersConstants = require('./users.constants.js');
 const UsersService = require('./users.service.js');
+const UsersReferencesService = require('./users.references.service.js');
 const UsersAgreementsService = require('./users.agreements.service.js');
 
 const Private = {
@@ -591,7 +592,7 @@ const Public = {
       );
 
       // post
-      const r = await UsersService.notification(req.body, _ctx);
+      const r = await UsersReferencesService.notification(req.body, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

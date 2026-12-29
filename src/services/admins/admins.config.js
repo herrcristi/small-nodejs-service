@@ -3,6 +3,7 @@
  */
 const AdminsConstants = require('./admins.constants.js');
 const AdminsService = require('./admins.service.js');
+const AdminsReferencesService = require('./admins.references.service.js');
 const AdminsDatabase = require('./admins.database.js');
 const AdminsRouter = require('./admins.router.js');
 
@@ -41,7 +42,8 @@ const Public = {
     setupRemote[AdminsConstants.ServiceName] = { path: AdminsConstants.ApiPath };
 
     // the internal calls (only between services): 'admins-internal' -> '/api/internal_v1/admins'
-    setupLocal[AdminsConstants.ServiceNameInternal] = AdminsService;
+    // the notifications are in AdminsReferencesService
+    setupLocal[AdminsConstants.ServiceNameInternal] = { ...AdminsService, ...AdminsReferencesService };
     setupRemote[AdminsConstants.ServiceNameInternal] = { path: AdminsConstants.ApiPathInternal };
   },
 

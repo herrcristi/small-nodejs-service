@@ -5,6 +5,7 @@ const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 
 const SchedulesConstants = require('./schedules.constants.js');
 const SchedulesService = require('./schedules.service.js');
+const SchedulesReferencesService = require('./schedules.references.service.js');
 const SchedulesDatabase = require('./schedules.database.js');
 const SchedulesRouter = require('./schedules.router.js');
 const SchedulesRest = require('../rest/schedules.rest.js');
@@ -62,7 +63,8 @@ const Public = {
     setupRemote[SchedulesConstants.ServiceName] = { path: SchedulesConstants.ApiPath };
 
     // the internal calls (only between services): 'schedules-internal' -> '/api/internal_v1/schedules'
-    setupLocal[SchedulesConstants.ServiceNameInternal] = SchedulesService;
+    // the notifications are in SchedulesReferencesService
+    setupLocal[SchedulesConstants.ServiceNameInternal] = { ...SchedulesService, ...SchedulesReferencesService };
     setupRemote[SchedulesConstants.ServiceNameInternal] = { path: SchedulesConstants.ApiPathInternal };
   },
 
