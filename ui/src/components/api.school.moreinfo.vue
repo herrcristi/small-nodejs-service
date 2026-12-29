@@ -126,6 +126,7 @@ async function load() {
     if (!adminsCalls.isLatest(callNumber)) {
       return;
     }
+
     admins.value = response.data?.data || [];
     nodatatext.value = '';
   } catch (e) {
@@ -135,6 +136,7 @@ async function load() {
     if (!adminsCalls.isLatest(callNumber)) {
       return;
     }
+
     admins.value = [];
     nodatatext.value = ComponentsUtils.getErrorText(e, t);
   } finally {
@@ -175,6 +177,7 @@ function openEdit(item) {
   if (!props.write || saveCall.inProgress) {
     return;
   }
+
   editingUser.value = { ...item };
   dialog.value = true;
 }
@@ -200,6 +203,7 @@ function openInvite() {
   if (!props.write || saveCall.inProgress) {
     return;
   }
+
   inviteEmail.value = '';
   inviteLanguage.value = locale.value; // the language of the person who invites
   inviteDialog.value = true;

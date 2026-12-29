@@ -380,6 +380,7 @@ function openEdit() {
   if (loading.value || saveCall.inProgress) {
     return;
   }
+
   edit.value = { ...profile.value };
   edit.value.language ??= locale.value; // none chosen yet: the language shown
   if (edit.value.birthday) {
@@ -394,6 +395,7 @@ function openEdit() {
   } else {
     datePicker.value = null;
   }
+
   editDialog.value = true;
 }
 
@@ -413,6 +415,7 @@ async function onSave() {
       return;
     }
   }
+
   await saveEdit();
 }
 
@@ -487,6 +490,7 @@ function onDatePicked(value) {
   } else {
     edit.value.birthday = '';
   }
+
   birthdaymenu.value = false;
 }
 
@@ -497,6 +501,7 @@ function getDateString(date) {
   if (!date) {
     return '';
   }
+
   try {
     const d = new Date(date);
     return d.toLocaleDateString(undefined, {
@@ -516,6 +521,7 @@ function getUTCISOString(date) {
   if (!date) {
     return '';
   }
+
   try {
     const d = new Date(date);
     const year = d.getFullYear();

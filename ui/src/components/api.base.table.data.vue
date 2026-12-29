@@ -470,6 +470,7 @@ function confirmDelete(itemID) {
   if (deleteCalls.isInProgress(itemID)) {
     return;
   }
+
   toDeleteID.value = itemID;
   confirmDeleteDialog.value = true;
 }

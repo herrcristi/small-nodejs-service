@@ -53,6 +53,7 @@ export function setLanguage(code) {
   if (!Languages.some((language) => language.code === code)) {
     return;
   }
+
   i18n.global.locale.value = code;
   try {
     localStorage.setItem(LastLanguageKey, code);

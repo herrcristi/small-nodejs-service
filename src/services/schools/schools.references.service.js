@@ -24,6 +24,7 @@ const Public = {
     console.log(
       `\n${SchoolsConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
     );
+
     return { status: 200, value: false };
   },
 };

@@ -264,10 +264,12 @@ const Private = {
     if (r.error) {
       return r;
     }
+
     if (r.value.purpose !== purpose) {
       const msg = 'The link is not valid';
       return { status: 401, error: { message: msg, error: new Error(msg) } };
     }
+
     return r;
   },
 
@@ -294,6 +296,7 @@ const Private = {
 
     _ctx.username = r.value.username;
     _ctx.userID = r.value.userID;
+
     return { status: 200, value: { userID: _ctx.userID, username: _ctx.username, type: UsersAuthConstants.Type } };
   },
 
@@ -415,6 +418,7 @@ const Private = {
       console.log(`\n${UsersAuthConstants.ServiceName}: the email is not sent now (status ${r.status})`);
       return false;
     }
+
     return true;
   },
 
@@ -528,6 +532,7 @@ const Private = {
     if (!Private.isValidRouteForRoles(['current-user'], method, route)) {
       return false;
     }
+
     const isUsersAuthRoute = new RegExp(`^${UsersAuthRest.Constants.ApiPath}/:id`).test(route);
     const paramID = isUsersAuthRoute ? _ctx.username : _ctx.userID;
     return Private.isValidRouteForParam(route, paramID, _ctx);
@@ -717,6 +722,7 @@ const Public = {
     if (r.error) {
       return r;
     }
+
     return { status: 200, value: true };
   },
 
@@ -801,6 +807,7 @@ const Public = {
         const rDisabled = disabled();
         return loginFailed(rDisabled, 'User is disabled');
       }
+
       user.status = UsersRest.Constants.Status.Active;
     }
 
@@ -1136,6 +1143,7 @@ const Public = {
     if (rLogin.error) {
       return rLogin;
     }
+
     return { status: 200, value: true };
   },
 
@@ -1175,6 +1183,7 @@ const Public = {
     if (rEnd.error) {
       return rEnd;
     }
+
     const tokenInfo = { username: _ctx.username, userID: _ctx.userID };
     const rT = await Private.newSession(config, tokenInfo, _ctx);
     if (rT.error) {
@@ -1191,6 +1200,7 @@ const Public = {
 
     // success (the controller sets the new token as the cookie)
     const value = { userID: _ctx.userID, username: _ctx.username, type: UsersAuthConstants.Type };
+
     return { status: 200, value, token };
   },
 
@@ -1332,6 +1342,7 @@ const Public = {
       if (!patchInfo[op]) {
         continue;
       }
+
       let roles = patchInfo[op].roles;
 
       // portal-admin only on the portal school
@@ -1368,6 +1379,7 @@ const Public = {
       const msg = 'The user is not a member of this school';
       return { status: 404, error: { message: msg, error: new Error(msg) } };
     }
+
     const addedRoles = (patchInfo.add?.roles || []).filter((role) => !currentRoles.includes(role));
     const removedRoles = (patchInfo.remove?.roles || []).filter((role) => currentRoles.includes(role));
     if (!addedRoles.length && !removedRoles.length) {

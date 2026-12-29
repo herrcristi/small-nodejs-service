@@ -76,6 +76,7 @@ function openEdit(item) {
   if (!write || saveCall.inProgress) {
     return;
   }
+
   editingUser.value = { ...item };
   dialog.value = true;
 }

@@ -445,6 +445,7 @@ async function submit() {
   if (payload.location?.id) {
     payload.location = payload.location.id;
   }
+
   if (payload.frequencyTimestamp) {
     try {
       const d = new Date(payload.frequencyTimestamp || Date.now());
@@ -476,6 +477,7 @@ async function submit() {
           // nothing to change
           break;
       }
+
       payload.timestamp = d.toISOString();
     } catch (e) {
       console.log('Error parsing date:', e);

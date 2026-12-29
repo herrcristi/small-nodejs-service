@@ -80,9 +80,11 @@ const Private = {
         partSize = size;
         continue;
       }
+
       part.push(obj);
       partSize += size;
     }
+
     return parts;
   },
 

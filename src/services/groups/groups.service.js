@@ -254,6 +254,7 @@ const Public = {
     if (r.error) {
       return r;
     }
+
     if (!r.value.length) {
       const msg = 'Not found';
       return { status: 404, error: { message: msg, error: new Error(msg) } };
@@ -263,6 +264,7 @@ const Public = {
     if (rAllowed.error) {
       return rAllowed;
     }
+
     return { status: 200, value: r.value[0] };
   },
 

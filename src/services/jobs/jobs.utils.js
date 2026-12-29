@@ -51,6 +51,7 @@ const Public = {
     if (states.includes(State.Cancelled) || !states.length) {
       return State.Cancelled;
     }
+
     return State.Success;
   },
 
@@ -83,11 +84,13 @@ const Public = {
       sum += percentage * parentQuota;
       quotas += parentQuota;
     }
+
     const percentage = quotas ? sum / quotas : 0;
 
     if (endState) {
       return { state: endState, percentage };
     }
+
     const isStarted = states.some((state) => state !== State.NotStarted);
     return isStarted ? { state: State.InProgress, percentage } : { percentage };
   },
@@ -108,6 +111,7 @@ const Public = {
     if (state === State.Cancelled) {
       return 410;
     }
+
     const isProgress = newState === State.Started || newState === State.InProgress;
     return state === State.Success && isProgress ? 200 : 409;
   },
@@ -127,6 +131,7 @@ const Public = {
     if (percentage !== undefined && (!state || state === State.Started)) {
       return { ...objInfo, state: State.InProgress };
     }
+
     return objInfo;
   },
 
@@ -144,6 +149,7 @@ const Public = {
     if (!isLoggedIn && !isAnonymous) {
       return { id: JobsConstants.SystemUser, username: JobsConstants.SystemUser };
     }
+
     return { id: _ctx.userID, username: _ctx.username };
   },
 
@@ -200,6 +206,7 @@ const Public = {
     if (projectedJob.percentage !== undefined) {
       projectedJob.percentage = Math.round(projectedJob.percentage * 100) / 100;
     }
+
     return projectedJob;
   },
 
@@ -226,6 +233,7 @@ const Public = {
         parent.innerJobs.push(projectedJobs.get(innerJob.id));
       }
     }
+
     return projectedJobs.get(job.id);
   },
 };

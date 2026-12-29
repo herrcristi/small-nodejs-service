@@ -31,6 +31,7 @@ const Private = {
       if (!Object.hasOwn(args, key)) {
         return placeholder;
       }
+
       return transform(`${args[key]}`);
     });
   },
@@ -66,6 +67,7 @@ const Public = {
       Private.Strings[language] = JSON.parse(text);
 
       console.log(`\nLanguage strings added ${language} from file ${file}`);
+
       return Private.Strings;
     } catch (e) {
       console.log(
@@ -91,6 +93,7 @@ const Public = {
       }
 
       console.log(`\nLanguage emails added ${language} from file ${file}`);
+
       return Private.Emails;
     } catch (e) {
       console.log(
@@ -183,6 +186,7 @@ const Public = {
         obj[`_lang_${lang}.${prop}`] = translations[prop][lang] || translations[prop]['en'];
       }
     }
+
     return obj;
   },
 
@@ -200,6 +204,7 @@ const Public = {
     for (const field of ref.translations || []) {
       translations[`${ref.fieldName}.${field}`] = Public.string(refObj?.[field], _ctx);
     }
+
     return Public.addTranslations(obj, translations, _ctx);
   },
 };

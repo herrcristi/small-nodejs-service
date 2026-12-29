@@ -44,6 +44,7 @@ const Private = {
     for (const name of Private.HopByHopHeaders) {
       delete sent[name];
     }
+
     return sent;
   },
 
@@ -120,6 +121,7 @@ const Private = {
         Private.sendToHost(req, res, route, nextHosts);
         return;
       }
+
       if (!res.headersSent) {
         res.sendStatus(502);
       }

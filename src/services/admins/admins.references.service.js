@@ -50,6 +50,7 @@ const Private = {
     if (rAdmins.error) {
       return rAdmins;
     }
+
     const adminsMap = {};
     for (const admin of rAdmins.value) {
       adminsMap[admin.id] = admin;
@@ -182,6 +183,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 };

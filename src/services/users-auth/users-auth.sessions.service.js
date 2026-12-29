@@ -92,6 +92,7 @@ const Private = {
     }
 
     await Private.raiseNotification(Private.Notification.Removed, sessions, _ctx);
+
     return r;
   },
 

@@ -26,6 +26,7 @@ const Public = {
       console.log(`\nNo tenant for getting locations collection. Stack: ${new Error().stack}`);
       return null;
     }
+
     // locationes collections are per tenant
     let collName = LocationsConstants.ServiceName + `_${_ctx.tenantID}`;
 
@@ -43,6 +44,7 @@ const Public = {
       const msg = 'No tenant for dropping the locations collection';
       return { status: 400, error: { message: msg, error: new Error(msg) } };
     }
+
     const collName = LocationsConstants.ServiceName + `_${_ctx.tenantID}`;
     return await DBMgr.dropCollection(Private.DB, collName, _ctx);
   },

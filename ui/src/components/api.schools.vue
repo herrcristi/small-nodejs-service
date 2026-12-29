@@ -259,6 +259,7 @@ function openEditUser(item) {
   if (!write || portalAdminsCall.inProgress) {
     return;
   }
+
   editingUser.value = { ...item };
   userDialog.value = true;
 }
@@ -286,6 +287,7 @@ const dialogTitle = computed(() => {
   if (dialogMode.value === 'portal') {
     return t('schools.portal.invite');
   }
+
   return editing.value ? t('edit') : t('add');
 });
 

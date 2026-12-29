@@ -229,6 +229,7 @@ const Public = {
         failure ??= rTrace;
         continue;
       }
+
       changedAdminsIDs.add(user.id);
     }
 
@@ -435,6 +436,7 @@ const Public = {
       if (rDelete.error) {
         return rDelete;
       }
+
       return BaseServiceUtils.getProjectedResponse(rget, Private.ResProjection, _ctx);
     }
 

@@ -60,6 +60,7 @@ const Private = {
       queue.running += 1;
       return;
     }
+
     await new Promise((resolve) => queue.waiting[priority].push(resolve));
   },
 
@@ -83,6 +84,7 @@ const Private = {
     if (lastTurns.medium >= turns.medium) {
       queue.lastTurns = { high: 0, medium: 0 };
     }
+
     return waiting.medium.shift();
   },
 
@@ -96,6 +98,7 @@ const Private = {
       startNext();
       return;
     }
+
     queue.running -= 1;
   },
 };
@@ -146,6 +149,7 @@ const Public = {
       if (isMedium && waited > queue.maxWait) {
         return Private.notRun(`The turn came after ${waited} ms`);
       }
+
       return await fn();
     } finally {
       Private.endTurn(queue);

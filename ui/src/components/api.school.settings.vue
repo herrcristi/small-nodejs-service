@@ -289,6 +289,7 @@ function openEdit() {
   if (loading.value || saveCall.inProgress) {
     return;
   }
+
   edit.value = { ...saved.value };
   editDialog.value = true;
 }
@@ -300,6 +301,7 @@ function openClassmates() {
   if (loading.value || saveCall.inProgress) {
     return;
   }
+
   edit.value = { ...saved.value };
   classmatesDialog.value = true;
 }

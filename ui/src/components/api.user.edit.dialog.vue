@@ -87,6 +87,7 @@ const statusItems = computed(() => {
   if (props.user?.status === 'pending') {
     return [{ title: t('pending'), value: 'pending', disabled: true }, ...items];
   }
+
   return items;
 });
 

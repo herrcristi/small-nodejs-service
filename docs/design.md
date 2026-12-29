@@ -180,6 +180,7 @@ Use the constants of the owning service. Do not repeat the literal values in con
 - Cross a service boundary only through a REST wrapper.
 - Keep status and role values in the constants of the owning service.
 - Comment boundaries and non-obvious rules with short block comments; separate flows with a comment before each group of statements.
+- Put an empty line between pieces of code that do different things (after a check that returns, after a loop, before the last `return`); a call, the check of its error and the line that takes its result stay together.
 - No generators (`yield`): a work on very many objects goes through them with `DbOpsUtils.enumAll` and an iterator (an empty object at the start), in a plain loop, until the answer is empty.
 - Wait for an async function (`await`). Only a work that must go on after its caller is not waited for, and its call is marked, with the reason in a comment above it: `// the mail server can be slow`, then `/* no await */ UsersAuthEmailsService.send(...)`.
 - Put a condition of a read in its filter, not in another parameter.

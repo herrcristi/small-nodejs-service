@@ -223,6 +223,7 @@ const Public = {
     if (r.value?.salt !== salt) {
       return Private.wrongPassword();
     }
+
     return { status: 200, value: true };
   },
 
@@ -268,6 +269,7 @@ const Public = {
     if (r.value.purpose !== UsersAuthConstants.TokenPurpose.Session) {
       return Private.invalidToken('Not a session token');
     }
+
     return r;
   },
 
@@ -482,6 +484,7 @@ const Public = {
 
     // success (the id of the record, to use the link)
     const value = { purpose: r.value.purpose, username: r.value.username, userID: r.value.userID };
+
     return { status: 200, value: { ...value, linkID: rLink.value.id } };
   },
 

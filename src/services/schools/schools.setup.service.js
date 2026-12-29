@@ -20,6 +20,7 @@ const Public = {
       if (existing.value.status !== SchoolsConstants.Status.Active) {
         throw new Error('Portal school must remain active');
       }
+
       return true;
     }
 

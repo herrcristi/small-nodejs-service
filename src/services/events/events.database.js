@@ -39,6 +39,7 @@ const Public = {
       const msg = 'No tenant for dropping the events collection';
       return { status: 400, error: { message: msg, error: new Error(msg) } };
     }
+
     const collName = EventsConstants.ServiceName + `_${_ctx.tenantID}`;
     return await DBMgr.dropCollection(Private.DB, collName, _ctx);
   },

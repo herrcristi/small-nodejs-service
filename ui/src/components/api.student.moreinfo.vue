@@ -134,6 +134,7 @@ async function updateFieldGroups(newIDs, removeIDs) {
   for (const groupID of newIDs) {
     await Api.updateGroupStudents(groupID, [props.itemID], []);
   }
+
   for (const groupID of removeIDs) {
     await Api.updateGroupStudents(groupID, [], [props.itemID]);
   }

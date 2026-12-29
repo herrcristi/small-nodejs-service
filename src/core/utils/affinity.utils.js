@@ -59,6 +59,7 @@ const Private = {
       lookup = Private.lookup(host);
       Private.Lookups.set(host, lookup);
     }
+
     const addresses = await lookup;
     Private.Lookups.delete(host);
     Private.Hosts.set(host, { addresses, time: performance.now() });
@@ -83,7 +84,9 @@ const Private = {
     if (performance.now() - time < Constants.FailedInterval) {
       return true;
     }
+
     Private.Failed.delete(address);
+
     return false;
   },
 };
@@ -101,6 +104,7 @@ const Public = {
     if (host === 'localhost' || net.isIP(host)) {
       return [host];
     }
+
     const addresses = await Private.getAddresses(host);
     if (addresses.length < 2) {
       return [host];

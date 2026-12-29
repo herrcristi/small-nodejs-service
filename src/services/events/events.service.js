@@ -97,9 +97,11 @@ const Private = {
         named[path] = value;
         return;
       }
+
       if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 3) {
         return;
       }
+
       for (const key of Object.keys(value)) {
         const keyPath = path ? `${path}.${key}` : key;
         add(value[key], keyPath, depth + 1);
@@ -113,10 +115,12 @@ const Private = {
       } catch (e) {
         continue; // not a JSON text: no named arguments
       }
+
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         add(value, '', 0);
       }
     }
+
     return named;
   },
 
@@ -383,6 +387,7 @@ const Public = {
       }
       removed += r.value;
     }
+
     return failure || { status: 200, value: removed };
   },
 

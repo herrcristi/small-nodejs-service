@@ -73,6 +73,7 @@ export function getRolesPermissions(tenantID, loginData) {
         write: rolesPages.some(({ write }) => write.includes(page)) ? 1 : 0,
       };
     }
+
     return permissions;
   } catch (e) {
     console.error('Error processing roles permissions', e);

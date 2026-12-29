@@ -176,6 +176,7 @@ const Utils = {
       if (e?.request) {
         return t('error.network');
       }
+
       return e?.message || `${e}`;
     }
 
@@ -184,6 +185,7 @@ const Utils = {
     if (ErrorStatuses.has(response.status)) {
       status = response.status;
     }
+
     const statusText = t(`error.status.${status}`);
 
     // the reason of a refused request (of a conflict: only the reason)
@@ -191,6 +193,7 @@ const Utils = {
     if (typeof detail === 'string' && detail) {
       return status === 409 ? detail : `${statusText}: ${detail}`;
     }
+
     return statusText;
   },
 
@@ -274,6 +277,7 @@ const Utils = {
         hitem.width = 50;
       }
     }
+
     // small width
     const smallWidthFields = new Set(['credits', 'required', 'severity', 'type', 'state', 'progress']);
     for (const hitem of h) {
@@ -284,6 +288,7 @@ const Utils = {
         hitem.width = 100;
       }
     }
+
     // a time is on two rows (base.timestamp.vue); the title of a job, with its message, has more than half of the table
     for (const hitem of h) {
       const field = hitem.key || hitem.value;
@@ -310,10 +315,12 @@ const Utils = {
     if (localText !== undefined && localText !== null) {
       return localText;
     }
+
     const englishText = read(item?._lang_en);
     if (englishText !== undefined && englishText !== null) {
       return englishText;
     }
+
     return read(item);
   },
 
@@ -335,6 +342,7 @@ const Utils = {
     if (status && te(status)) {
       return t(status);
     }
+
     return Utils.getServerText(item, path, locale);
   },
 
@@ -482,8 +490,10 @@ const Utils = {
         pattern += `[${letters}${letters.toUpperCase()}]`;
         continue;
       }
+
       pattern += character.replace(RegExpCharacters, '\\$&');
     }
+
     return pattern;
   },
 
@@ -535,6 +545,7 @@ const Utils = {
         return true;
       }
     }
+
     return false;
   },
 
@@ -568,6 +579,7 @@ const Utils = {
         const value = d.toString();
         dates.push({ title, value });
       }
+
       return dates;
     },
 
@@ -598,6 +610,7 @@ const Utils = {
           hours.push({ title, value });
         }
       }
+
       return hours;
     },
 
@@ -645,7 +658,9 @@ const Utils = {
         if (!v) {
           return t('email.invalid');
         }
+
         const value = v.toString().trim();
+
         return emailRegex.test(value) || t('email.invalid');
       },
       address: (v, t) => (!!v && v.toString().trim().length > 0) || t('required'),

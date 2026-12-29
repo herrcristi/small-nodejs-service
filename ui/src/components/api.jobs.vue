@@ -147,6 +147,7 @@ function openCancel(item) {
   if (!write || cancelCalls.isInProgress(item.id)) {
     return;
   }
+
   cancelItem.value = item;
   cancelDialog.value = true;
 }

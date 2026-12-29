@@ -183,6 +183,7 @@ function getProfile() {
   if (profile.address) {
     value.address = profile.address;
   }
+
   return value;
 }
 
@@ -199,6 +200,7 @@ function readToken() {
 
   const path = globalThis.location.pathname;
   globalThis.history.replaceState(null, '', path);
+
   return value;
 }
 
@@ -254,12 +256,14 @@ async function submit() {
       state.value = 'invalid';
       return;
     }
+
     // a document changed after it was read: it is read again (its box is not checked anymore); the link was not used
     const changed = await checksRef.value?.refresh();
     if (changed) {
       error.value = t('agreements.changed');
       return;
     }
+
     const errText = ComponentsUtils.getErrorText(e, t);
     error.value = `${t('password.reset.error')} - ${errText}`;
   }

@@ -58,6 +58,7 @@ const Private = {
       if (!Array.isArray(target[field])) {
         target[field] = objects.map(() => ({}));
       }
+
       objects.forEach((item, index) => Private.addProjectedField(item, innerPath, target[field][index]));
       return;
     }
@@ -67,6 +68,7 @@ const Private = {
       if (!Private.isPlainObject(target[field])) {
         target[field] = {};
       }
+
       Private.addProjectedField(value, innerPath, target[field]);
     }
   },
@@ -80,6 +82,7 @@ const Private = {
       source.forEach((item) => Private.removeProjectedField(item, path));
       return;
     }
+
     if (!Private.isPlainObject(source)) {
       return;
     }
@@ -89,6 +92,7 @@ const Private = {
       delete source[field];
       return;
     }
+
     Private.removeProjectedField(source[field], innerPath);
   },
 };
@@ -221,6 +225,7 @@ const Public = {
     if (!Array.isArray(value) || value.length <= MaxLoggedItems) {
       return value;
     }
+
     return [...value.slice(0, MaxLoggedItems), `... and ${value.length - MaxLoggedItems} more`];
   },
 
@@ -236,6 +241,7 @@ const Public = {
         2
       )}. Error: ${error}`
     );
+
     return { status: 400, error: { message: error, error: new Error(error) } };
   },
 
@@ -320,6 +326,7 @@ const Public = {
         Private.addProjectedField(obj, field.split('.'), objProjected);
       }
     }
+
     return objProjected;
   },
 
@@ -398,6 +405,7 @@ const Public = {
         if (!valSegm || Array.isArray(valSegm) || typeof valSegm !== 'object') {
           p[keySegment] = {};
         }
+
         p = p[keySegment];
       }
 
@@ -424,6 +432,7 @@ const Public = {
         if (fieldsMap[field]) {
           return true;
         }
+
         fieldsMap[field] = 1;
       }
     }
@@ -452,6 +461,7 @@ const Public = {
     for (const name of field.split('.')) {
       values = values.flatMap((value) => value?.[name] ?? []);
     }
+
     return values;
   },
 
@@ -471,8 +481,10 @@ const Public = {
       if (!owner || !Object.hasOwn(owner, name)) {
         return;
       }
+
       owner = owner[name];
     }
+
     if (owner) {
       delete owner[lastName];
     }
@@ -491,6 +503,7 @@ const Public = {
     if (typeof e?.message === 'string') {
       return e.message;
     }
+
     return JSON.stringify(e);
   },
 };

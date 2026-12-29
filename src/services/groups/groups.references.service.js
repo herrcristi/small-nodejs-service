@@ -56,6 +56,7 @@ const Private = {
       )}`
     );
     await GroupsRest.raiseNotification(Private.Notification.Modified, rGroups.value, _ctx);
+
     return { status: 200, value: groupsIDs };
   },
 
@@ -247,6 +248,7 @@ const Private = {
       }
       dropped ||= r.value;
     }
+
     return failure || { status: 200, value: dropped };
   },
 };

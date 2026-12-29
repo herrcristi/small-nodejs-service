@@ -85,6 +85,7 @@ async function onConfirm() {
   if (!result?.valid) {
     return;
   }
+
   emit('confirm', password.value);
   emit('update:modelValue', false);
 }

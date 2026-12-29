@@ -56,6 +56,7 @@ const Public = {
     }
 
     console.log(`\nInvited the portal admin ${email}`);
+
     return true;
   },
 };

@@ -26,6 +26,7 @@ const Public = {
       console.log(`\nNo tenant for getting groups collection. Stack: ${new Error().stack}`);
       return null;
     }
+
     // groupes collections are per tenant
     let collName = GroupsConstants.ServiceName + `_${_ctx.tenantID}`;
 
@@ -43,6 +44,7 @@ const Public = {
       const msg = 'No tenant for dropping the groups collection';
       return { status: 400, error: { message: msg, error: new Error(msg) } };
     }
+
     const collName = GroupsConstants.ServiceName + `_${_ctx.tenantID}`;
     return await DBMgr.dropCollection(Private.DB, collName, _ctx);
   },

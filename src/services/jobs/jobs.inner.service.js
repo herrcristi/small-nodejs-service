@@ -77,6 +77,7 @@ const Private = {
     if (r.status !== 409) {
       return r;
     }
+
     return await Private.setWithFilter(innerJobs, objID, withoutState, { ...notEnded, hasInnerJobs: false }, _ctx);
   },
 
@@ -97,10 +98,12 @@ const Private = {
     if (objInfo.state && innerJob.hasInnerJobs) {
       return Private.error(400, `The progress of the inner job ${objID} comes from its inner jobs`);
     }
+
     const status = JobsUtils.getEndedStatus(innerJob.state, objInfo.state);
     if (status !== 200) {
       return Private.error(status, `The inner job ${objID} has ended: ${innerJob.state}`);
     }
+
     return { status, value: innerJob };
   },
 
@@ -115,6 +118,7 @@ const Private = {
     if (parentID === jobID) {
       return [job];
     }
+
     return [{ config: configs.innerJobs, id: parentID, jobID }, job];
   },
 
@@ -146,6 +150,7 @@ const Private = {
     if (r.error && r.status !== 409) {
       return r;
     }
+
     return { status: 200, value: change };
   },
 };
@@ -222,12 +227,14 @@ const Public = {
     if (rParents.error) {
       return rParents;
     }
+
     for (const { id } of rParents.value) {
       const rParent = await Private.setParent(configs, { config: configs.innerJobs, id, jobID }, _ctx);
       if (rParent.error) {
         return rParent;
       }
     }
+
     return await Private.setParent(configs, { config: configs.jobs, id: jobID, jobID }, _ctx);
   },
 };
