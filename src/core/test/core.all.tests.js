@@ -17,6 +17,7 @@ require('./rest-communications.utils/rest-communications.utils.all.tests.js');
 
 require('./base-service.utils/base-service.utils.all.tests.js');
 require('./base-service.references.utils/base-service.references.utils.all.tests.js');
+require('./base-service.jobs.utils/base-service.jobs.utils.all.tests.js');
 require('./base-service.notifications.utils/base-service.notifications.utils.all.tests.js');
 
 require('./translations.utils/translations.utils.all.tests.js');

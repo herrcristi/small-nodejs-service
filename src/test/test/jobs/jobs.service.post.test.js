@@ -73,6 +73,22 @@ describe('Jobs Service post', function () {
   }).timeout(10000);
 
   /**
+   * an internal job (a work between two services): nobody looks at it after its end, so it is removed after a day
+   */
+  it('should post an internal job', async () => {
+    sinon.stub(DbOpsUtils, 'postAll').callsFake((config, objs) => ({ status: 201, value: objs }));
+    const stubPost = sinon.stub(DbOpsUtils, 'post').callsFake((config, obj) => ({ status: 201, value: obj }));
+    const job = { jobType: 'resync', titleID: 'students', innerJobs: [{ titleID: 'students' }] };
+    const getDays = (obj) => Math.round((obj.expiresAt - Date.now()) / (24 * 60 * 60 * 1000));
+
+    chai.expect((await JobsService.post({ ...job, isInternal: true }, _ctx)).status).to.equal(201);
+    await JobsService.post(job, _ctx);
+    const [internalJob, shownJob] = stubPost.args.map(([, obj]) => obj);
+    chai.expect([internalJob.isInternal, getDays(internalJob)]).to.deep.equal([true, 1]);
+    chai.expect([shownJob.isInternal, getDays(shownJob)]).to.deep.equal([undefined, 30]);
+  }).timeout(10000);
+
+  /**
    * post failed tenant, or validation: nothing is posted
    */
   it('should post refuse a request that is not valid', async () => {

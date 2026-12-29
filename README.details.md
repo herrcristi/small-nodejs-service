@@ -1267,7 +1267,7 @@ await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups:
 - **A caller ends a job early** with `JobsRest.put(jobID, { state: 'failed' }, _ctx)` (or `cancelled`), with the id of the job. Everything in it that did not end gets the same end. The job is `failed` if one of its inner jobs failed before.
 - **A parent is set from its inner jobs**, never incremented: after each update its percentage (their average, each with its `parentQuota`) and its state are computed from all of them as they are at that moment. So several callers at the same time give the right percentage, and when the process stops in the middle of an update, the next one repairs the parents.
 - **The cost of an update** is one write for the inner job, then one read (its inner jobs, 100 at most, by an index) and one write for each of its parents: three database calls in all for one level, five for two.
-- **A job is removed 30 days after its creation**, by the database.
+- **A job is removed 30 days after its creation** (an internal one after a day), by the database.
 
 **Cancelling a job.** A school admin cancels a job on the Jobs page (`PUT` or `PATCH /jobs/:id/state`, only `{ "state": "cancelled" }`). The job and everything in it that did not end are cancelled at once, and the event `jobs.cancel` names who did it. The work itself is done by another service, and nothing calls that service: **it finds out from its next update, which answers `410`, and it must stop there.** So every caller:
 
@@ -1285,6 +1285,14 @@ for (const [index, ids] of chunks.entries()) {
 }
 await JobsRest.put(students.id, { state: 'success' }, _ctx);
 ```
+
+**A work for another service.** A call between services has 30 seconds, so a longer work is not done inside the call. The service that asks creates the job, calls the other service with the id of an inner job, and reads the job until its end. The other service uses `JobsUtils` (`src/core/utils/base-service.jobs.utils.js`):
+
+1. `startJob`, then it answers the call. When the job has already ended (the call arrived too late) the work is not started;
+2. `updateJob` after each step of the work. An error means that the job has ended: an admin cancelled it, or the service that asked does not wait anymore and ended it. The work stops there;
+3. `finishJob` with the result of the work: the count of the changed objects, or the failure.
+
+A job that only the services need has `isInternal: true`: it is not in the lists of the jobs (`GET /jobs`, the Jobs page), and it is read by its id.
 
 **The Jobs page** (school admins; portal admins in the Portal School) lists the jobs, the newest first: the type, the title with the message under it, the state, the progress and the time it was created. The list can be sorted by all of them except the title, and searched by all of them except the progress. The more info of a job (its expanded row) shows who created it, its last update and its inner jobs. The list does not refresh by itself: the refresh button next to its title reads it again, with the inner jobs of an expanded job when that job changed.
 

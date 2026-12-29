@@ -121,6 +121,7 @@ const Validators = {
   // a job has at least one inner job; an inner job of the second level has none
   Post: Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({
     jobType: Joi.string().trim().min(1).max(64).required(), // the kind of work, for its display in the UI
+    isInternal: Joi.boolean(), // only for the services: it is not in the lists of the jobs
     innerJobs: Utils.getInnerJobsSchema(
       Schema.InnerJob.keys({ innerJobs: Utils.getInnerJobsSchema(Schema.InnerJob) })
     ).required(),
@@ -134,6 +135,13 @@ const Validators = {
 };
 
 const Private = {
+  /**
+   * a filter of the jobs, without the internal ones
+   */
+  withoutInternal: (filter) => {
+    return { ...filter, filter: { $and: [filter.filter || {}, { isInternal: { $ne: true } }] } };
+  },
+
   /**
    * get error response
    */
@@ -317,6 +325,7 @@ const Public = {
 
   /**
    * get all: the jobs, without their inner jobs; the ones without activity are cancelled first
+   * the internal ones (isInternal) are not in the list: only the services that made them read them, by their id
    * filter: { filter?, projection?, limit?, skip?, sort? }
    * options: { readPreference? } the options of the read (DbOpsUtils)
    * returns { status, value } or { status, error }
@@ -331,7 +340,7 @@ const Public = {
     const cancelled = await Private.cancelAllInactive(jobs, _ctx);
     const readOptions = cancelled ? { ...options, readPreference: DbOpsUtils.Constants.ReadPrimary } : options;
 
-    const r = await DbOpsUtils.getAll(jobs, filter, _ctx, readOptions);
+    const r = await DbOpsUtils.getAll(jobs, Private.withoutInternal(filter), _ctx, readOptions);
     if (r.error) {
       return r;
     }
@@ -350,7 +359,7 @@ const Public = {
     }
 
     const { jobs } = await JobsDatabase.getConfigs(_ctx);
-    return await DbOpsUtils.getAllCount(jobs, filter, _ctx, options);
+    return await DbOpsUtils.getAllCount(jobs, Private.withoutInternal(filter), _ctx, options);
   },
 
   /**
@@ -406,13 +415,23 @@ const Public = {
 
   /**
    * post: a job with all its inner jobs, none started (an inner job is not added later: the percentage would go back)
-   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [inner job] }
+   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, innerJobs: [inner job] }
    *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
    *   in percents
-   * example: { jobType: 'resync', titleID: 'jobs.resync', innerJobs: [
-   *   { titleID: 'jobs.resync.students', parentQuota: 40 },
-   *   { titleID: 'jobs.resync.groups', parentQuota: 60, innerJobs: [
-   *     { titleID: 'jobs.resync.names' }, { titleID: 'jobs.resync.members' }] }] }
+   *   isInternal: a work between two services, that the admins do not follow: it is not in the lists
+   * example: a work in two parts, the second one has two parts too
+   *   objInfo: {
+   *     jobType: 'resync',
+   *     titleID: 'jobs.resync',
+   *     innerJobs: [
+   *       { titleID: 'jobs.resync.students', parentQuota: 40 },
+   *       {
+   *         titleID: 'jobs.resync.groups',
+   *         parentQuota: 60,
+   *         innerJobs: [{ titleID: 'jobs.resync.names' }, { titleID: 'jobs.resync.members' }],
+   *       },
+   *     ],
+   *   }
    * the job has also the user who created it, from the request: { id, username }, or the system
    * returns { status, value: the job with its inner jobs } or { status, error }
    */
@@ -441,7 +460,8 @@ const Public = {
     const innerJobsToPost = JobsUtils.getInnerJobsToPost(jobID, jobID, innerJobs);
 
     // their translations, and when the database removes them (a date, for the TTL index)
-    const expiresAt = new Date(Date.now() + JobsConstants.ExpiresIn * 1000);
+    const expiresIn = jobInfo.isInternal ? JobsConstants.InternalExpiresIn : JobsConstants.ExpiresIn;
+    const expiresAt = new Date(Date.now() + expiresIn * 1000);
     const [newJob, ...newInnerJobs] = [job, ...innerJobsToPost].map((item) => {
       const translated = JobsUtils.translate(item, _ctx);
       return { ...CommonUtils.patch2obj(translated), expiresAt };

@@ -4,9 +4,15 @@
  * a job follows a work done by another service, its caller: the caller creates the job with its inner jobs, does the
  * work, and tells the progress of the inner jobs. The jobs service does no work itself
  * example: a work in two parts, the students (a quarter of it) and the groups
- *   const r = await JobsRest.post({ jobType: 'resync', titleID: 'jobs.resync', innerJobs: [
- *     { titleID: 'jobs.resync.students', parentQuota: 25 },
- *     { titleID: 'jobs.resync.groups', parentQuota: 75 }] }, _ctx);
+ *   const job = {
+ *     jobType: 'resync',
+ *     titleID: 'jobs.resync',
+ *     innerJobs: [
+ *       { titleID: 'jobs.resync.students', parentQuota: 25 },
+ *       { titleID: 'jobs.resync.groups', parentQuota: 75 },
+ *     ],
+ *   };
+ *   const r = await JobsRest.post(job, _ctx);
  *   const [students, groups] = r.value.innerJobs;
  *   await JobsRest.put(students.id, { percentage: 40 }, _ctx);     // the job: 10, in progress
  *   await JobsRest.put(students.id, { state: 'success' }, _ctx);   // the job: 25, in progress
@@ -30,6 +36,9 @@
  *     await updateStudents(ids, _ctx); // the step
  *   }
  *   await JobsRest.put(students.id, { state: 'success' }, _ctx);
+ *
+ * a work that a service does for another one, that waits for its end: JobsUtils (base-service.jobs.utils.js) does these
+ * updates; it stops the work also at a 409, because the service that waits has ended the job
  */
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
@@ -53,7 +62,8 @@ const Public = {
 
   /**
    * post (is internal)
-   * objInfo: { jobType, titleID, messageID?, params?, innerJobs: [inner job] }
+   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, innerJobs: [inner job] }
+   *   isInternal: a work between two services, that is not shown on the Jobs page
    *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
    *   in percents (100 in all, or none has it: equal parts)
    *   titleID, messageID: texts of src/translations (or the texts themselves), with the values of params in them

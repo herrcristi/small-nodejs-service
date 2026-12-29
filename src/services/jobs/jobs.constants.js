@@ -49,6 +49,7 @@ const Public = {
   // how long a job and its inner jobs stay in the database after their creation, in seconds (as the sessions: the
   // database removes them, a TTL index)
   ExpiresIn: 30 * 24 * 60 * 60,
+  InternalExpiresIn: 24 * 60 * 60, // an internal job: nobody looks at it after its end
 };
 
 module.exports = { ...Public };

@@ -58,10 +58,16 @@ const Public = {
    * the change of a parent, from all its inner jobs as they are now: its percentage is their average, each one with its
    * parentQuota; its state is their end (getEndState), or in progress once one of them started
    * innerJobs: [{ state, percentage, parentQuota }]
-   * example: names { inprogress, 60, quota 50 }, members { notstarted, 0, quota 50 } -> { state: 'inprogress',
-   *   percentage: 30 }
-   * example: none of them started -> { percentage: 0 } (the state stays)
-   * example: all of them succeeded -> { state: 'success', percentage: 100 } (exactly 100)
+   * example: the first one is in progress, the second one is not started
+   *   innerJobs: [
+   *     { state: 'inprogress', percentage: 60, parentQuota: 50 },
+   *     { state: 'notstarted', percentage: 0, parentQuota: 50 },
+   *   ]
+   *   returns { state: 'inprogress', percentage: 30 }
+   * example: none of them started
+   *   returns { percentage: 0 } (the state stays)
+   * example: all of them succeeded
+   *   returns { state: 'success', percentage: 100 } (exactly 100)
    */
   getParentChange: (innerJobs) => {
     const states = innerJobs.map((innerJob) => innerJob.state);

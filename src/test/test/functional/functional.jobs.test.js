@@ -2,6 +2,8 @@ const sinon = require('sinon');
 const chai = require('chai');
 const supertest = require('supertest');
 
+const JobsUtils = require('../../../core/utils/base-service.jobs.utils.js');
+
 const TestConstants = require('../../test-constants.js');
 const TestsUtils = require('../../tests.utils.js');
 
@@ -425,6 +427,98 @@ describe('Jobs Functional', function () {
     // an admin only cancels: no other change
     const resProgress = await cancel('put', { state: 'success' });
     chai.expect(resProgress.status).to.equal(400);
+  }).timeout(10000);
+
+  /**
+   * a work that a service does for another one (JobsUtils): the job follows it to its end; when the job has ended before
+   * (an admin cancelled it, or the service that waits does not wait anymore) the work stops
+   */
+  it('should follow a work done for another service', async () => {
+    const config = { service: JobsRest, messages: { success: '{count} students were changed', failed: 'It failed' } };
+    const jobInfo = { jobType: 'resync', titleID: 'students', isInternal: true, innerJobs: [{ titleID: 'students' }] };
+
+    // the service that asks: a new job
+    const postJob = async () => {
+      const r = await JobsRest.post(jobInfo, _ctx);
+      return { id: r.value.innerJobs[0].id, jobID: r.value.id };
+    };
+    const getJob = async (jobID) => {
+      const r = await JobsRest.getOne(jobID, null, _ctx);
+      const { state, percentage, innerJobs } = r.value;
+      return [state, percentage, innerJobs[0]._lang_en.message];
+    };
+
+    // the service that does the work, 4 steps; its own request has no school
+    const doWork = async (id, onStep) => {
+      const r = await JobsUtils.startJob(config, { id, tenantID: _ctx.tenantID }, { ..._ctx, tenantID: null });
+      chai.expect(r.status).to.equal(200);
+      const job = r.value;
+
+      let result = { status: 200, value: 4 };
+      const steps = [];
+      for (const step of [1, 2, 3, 4]) {
+        steps.push(step);
+        await onStep(step);
+        const rJob = await JobsUtils.updateJob(job, step * 25);
+        if (rJob.error) {
+          result = rJob;
+          break;
+        }
+      }
+      await JobsUtils.finishJob(job, result);
+      return steps;
+    };
+
+    // case: done; before its end it has 99 percents at most
+    const done = await postJob();
+    const percentages = [];
+    const steps = await doWork(done.id, async () => {
+      const [, percentage] = await getJob(done.jobID);
+      percentages.push(percentage);
+    });
+    chai.expect(steps).to.deep.equal([1, 2, 3, 4]);
+    chai.expect(percentages).to.deep.equal([0, 25, 50, 75]);
+    chai.expect(await getJob(done.jobID)).to.deep.equal(['success', 100, '4 students were changed']);
+
+    // case: the job is cancelled, or the service that waits ends it as failed, during the second step
+    for (const state of ['cancelled', 'failed']) {
+      const ended = await postJob();
+      const endedSteps = await doWork(ended.id, async (step) => {
+        if (step === 2) {
+          await JobsRest.put(ended.jobID, { state }, _ctx);
+        }
+      });
+      chai.expect(endedSteps, state).to.deep.equal([1, 2]);
+      const [endState, percentage] = await getJob(ended.jobID);
+      chai.expect([endState, percentage]).to.deep.equal([state, 25]);
+
+      // the call arrives too late: the work is not started
+      const rLate = await JobsUtils.startJob(config, { id: ended.id, tenantID: _ctx.tenantID }, _ctx);
+      chai.expect(rLate.status).to.equal(state === 'cancelled' ? 410 : 409);
+    }
+  }).timeout(10000);
+
+  /**
+   * an internal job is not in the lists of the jobs, nor in their count; the services read it by its id
+   */
+  it('should not list the internal jobs', async () => {
+    const rInternal = await JobsRest.post({ ...resync, isInternal: true }, _ctx);
+    const rShown = await JobsRest.post(resync, _ctx);
+    chai.expect([rInternal.status, rShown.status]).to.deep.equal([201, 201]);
+
+    const res = await supertest(TestConstants.WebServer)
+      .get(`${JobsConstants.ApiPath}?jobType=resync`)
+      .set('x-tenant-id', _ctx.tenantID)
+      .set('Origin', TestConstants.WebServer);
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.body.data.map((job) => job.id)).to.deep.equal([rShown.value.id]);
+    chai.expect(res.body.meta.count).to.equal(1);
+
+    const rJobs = await JobsRest.getAll('', _ctx);
+    chai.expect(rJobs.value.map((job) => job.id)).to.deep.equal([rShown.value.id]);
+
+    const rOne = await JobsRest.getOne(rInternal.value.id, null, _ctx);
+    chai.expect([rOne.status, rOne.value.innerJobs.length]).to.deep.equal([200, 2]);
   }).timeout(10000);
 
   /**
