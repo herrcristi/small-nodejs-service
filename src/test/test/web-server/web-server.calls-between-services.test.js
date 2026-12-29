@@ -75,14 +75,13 @@ describe('Calls between services', function () {
   }).timeout(10000);
 
   /**
-   * the targets of the references (populateReferences): every service is read by ids on its list route (the users on
-   * their internal one), on the primary as asked by the caller
+   * the targets of the references (populateReferences): every service is read by ids on its internal route, on the primary
+   * as asked by the caller
    */
   it('should read the targets of the references of every service over REST on the primary', async () => {
     // stub: the reads of the services
     const found = [{ id: 'id1', name: 'Name' }];
-    const stubRead = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: found });
-    sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 1 });
+    const stubRead = sinon.stub(DbOpsUtils, 'getAllByIDs').resolves({ status: 200, value: found });
 
     const services = { SchoolsRest, UsersRest, ClassesRest, GroupsRest, LocationsRest, SchedulesRest };
     Object.assign(services, { StudentsRest, ProfessorsRest, AdminsRest, EventsRest });
@@ -94,7 +93,9 @@ describe('Calls between services', function () {
       // check: found, read on the primary
       chai.expect(res.status, name).to.equal(200);
       chai.expect(res.value, name).to.deep.equal(found);
-      chai.expect(stubRead.firstCall.args[3], name).to.deep.equal(primary);
+      const [, ids, projection, , options] = stubRead.firstCall.args;
+      chai.expect([ids, projection], name).to.deep.equal([['id1'], { id: 1, name: 1 }]);
+      chai.expect(options, name).to.deep.equal(primary);
     }
   }).timeout(10000);
 

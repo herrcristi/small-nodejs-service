@@ -47,6 +47,41 @@ const Public = {
   },
 
   /**
+   * get all by ids (internal): objects that another service references (RestCommsUtils.getAllByIDs)
+   * body: { ids, projection }, answer: { data: [objects] }
+   */
+  getAllByIDs: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = SchedulesConstants.ServiceName;
+
+    try {
+      // validate
+      const v = RestApiUtils.getByIDsSchema().validate(req.body);
+      if (v.error) {
+        const rSchema = CommonUtils.getSchemaValidationError(v, req.body, _ctx);
+        const message = await RestMessagesUtils.statusError(rSchema.status, rSchema.error, _ctx);
+        return res.status(rSchema.status).json(message);
+      }
+      const { ids, projection } = v.value;
+      console.log(`\n${_ctx.serviceName}: Get all by ids called, ${ids.length} ids`);
+
+      // get all (with the options of the read of the calling service)
+      const r = await SchedulesService.getAllByIDs(ids, projection, _ctx, req.s2sOptions);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json({ data: r.value });
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
    * get one
    */
   getOne: async (req, res, next) => {

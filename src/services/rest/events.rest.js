@@ -28,7 +28,7 @@ const Public = {
    * options: { readPreference? } the options of the read, built by the caller
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
-    return await RestCommsUtils.getAllByIDs(EventsConstants.ServiceName, ids, projection, _ctx, options);
+    return await RestCommsUtils.getAllByIDs(EventsConstants.ServiceNameInternal, ids, projection, _ctx, options);
   },
 
   /**

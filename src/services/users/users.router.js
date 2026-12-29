@@ -30,6 +30,7 @@ router.route(`${UsersConstants.ApiPath}/:id/status`).patch(UsersController.patch
  * Internal
  */
 router.route(`${UsersConstants.ApiPathInternal}`).get(UsersController.getAllInternal); // called from signup / invite by email
+router.route(`${UsersConstants.ApiPathInternal}/get-by-ids`).post(UsersController.getAllByIDs); // called from the other services
 router.route(`${UsersConstants.ApiPathInternal}`).post(UsersController.post); // called from signup / invite
 router.route(`${UsersConstants.ApiPathInternal}/portal-admins`).get(UsersController.getPortalAdmins); // called from the bootstrap (portal school tenant)
 router.route(`${UsersConstants.ApiPathInternal}/:id`).delete(UsersController.delete); // called from users-auth

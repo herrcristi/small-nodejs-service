@@ -20,6 +20,7 @@ router.route(`${EventsConstants.ApiPath}/global/:id`).get(EventsController.getOn
 /**
  * Internal
  */
+router.route(`${EventsConstants.ApiPathInternal}/get-by-ids`).post(EventsController.getAllByIDs); // called from the other services
 router.route(`${EventsConstants.ApiPathInternal}`).post(EventsController.post);
 
 router.route(`${EventsConstants.ApiPathInternal}/notifications`).post(EventsController.notification);

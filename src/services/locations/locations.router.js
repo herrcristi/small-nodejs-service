@@ -23,6 +23,7 @@ router.route(`${LocationsConstants.ApiPath}/:id`).patch(LocationsController.patc
 /**
  * Internal
  */
+router.route(`${LocationsConstants.ApiPathInternal}/get-by-ids`).post(LocationsController.getAllByIDs); // called from the other services
 router.route(`${LocationsConstants.ApiPathInternal}/notifications`).post(LocationsController.notification);
 
 module.exports = router;
