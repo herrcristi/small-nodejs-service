@@ -5,6 +5,7 @@
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
+const ResyncRest = require('./resync.rest.js');
 const SchoolsConstants = require('../schools/schools.constants.js');
 
 const Private = {
@@ -105,6 +106,16 @@ const Public = {
   },
 
   /**
+   * resync (is internal): not called for now, the schools have no references to update; the schools service has no resync
+   * function and no route for it yet
+   * resyncInfo: { job, referenceServiceName?, referenceIDs?, previousIDs? } (NotificationsUtils.getResyncSchema)
+   * returns { status: 202, value: { id } } the job of the work, before the work, or { status, error }
+   */
+  resync: async (resyncInfo, _ctx) => {
+    return await RestCommsUtils.resync(SchoolsConstants.ServiceNameInternal, resyncInfo, _ctx);
+  },
+
+  /**
    * subscribe to receive sync notifications (this is called in the same service as the implementation)
    * subscriber: { serviceName, callback, projection }
    */
@@ -130,7 +141,14 @@ const Public = {
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
     const config = { serviceName: SchoolsConstants.ServiceName, subscribers: Private.Subscribers };
-    return await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
+    const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
+
+    // the subscribers that did not get the notification: the resync service calls them again later
+    if (r.error) {
+      await ResyncRest.post(r.failed, _ctx);
+    }
+
+    return r;
   },
 };
 

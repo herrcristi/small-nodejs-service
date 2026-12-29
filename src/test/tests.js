@@ -21,6 +21,7 @@ require('./test/users/users.all.tests.js');
 require('./test/schools/schools.all.tests.js');
 require('./test/events/events.all.tests.js');
 require('./test/jobs/jobs.all.tests.js');
+require('./test/resync/resync.all.tests.js');
 require('./test/cache/cache.all.tests.js');
 
 require('./test/admins/admins.all.tests.js');

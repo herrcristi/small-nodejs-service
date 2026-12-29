@@ -1,0 +1,149 @@
+const sinon = require('sinon');
+const chai = require('chai');
+
+const NotificationsUtils = require('../../../core/utils/base-service.notifications.utils.js');
+const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js');
+const ResyncRest = require('../../../services/rest/resync.rest.js');
+
+describe('Resync Rest', function () {
+  const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
+  const fail = { status: 503, error: { message: 'Busy' } };
+
+  before(async function () {});
+
+  beforeEach(async function () {});
+
+  afterEach(async function () {
+    sinon.restore();
+  });
+
+  after(async function () {});
+
+  /**
+   * a failed notification: only the ids of its objects are sent, of every type of the notification, with the previous
+   * id and the schools of a user
+   */
+  it('should send only the ids of a failed notification', async () => {
+    const stub = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 3 });
+    const notification = {
+      serviceName: 'users',
+      modified: [{ id: 'jane', name: 'Jane', email: 'jane@testdomain.test', schools: [{ id: 'A' }, { id: 'B' }] }],
+      roleRemoved: [{ id: 'john', name: 'John', schools: [{ id: 'A', roles: ['student'] }] }],
+      removed: [{ id: 'mary', previousID: 'mary1' }],
+    };
+
+    // call
+    const res = await ResyncRest.post([{ subscriber: 'students', notification }], _ctx);
+
+    // check
+    chai.expect(res).to.deep.equal({ status: 201, value: true });
+    const objInfo = {
+      serviceName: 'users',
+      targetServiceName: 'students',
+      objs: [
+        { id: 'jane', schoolsIDs: ['A', 'B'] },
+        { id: 'john', schoolsIDs: ['A'] },
+        { id: 'mary', previousID: 'mary1' },
+      ],
+    };
+    chai.expect(stub.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
+  }).timeout(10000);
+
+  /**
+   * one call for each subscriber, except the cache of the process (no name) and the resync service itself; a save that
+   * fails, or throws, does not stop the next ones and never throws
+   */
+  it('should save the failed notification of each subscriber', async () => {
+    const stub = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 1 });
+    stub.onFirstCall().resolves(fail);
+    stub.onSecondCall().rejects(new Error('Stopped'));
+    const notification = { serviceName: 'schools', removed: [{ id: 'A' }] };
+    const names = [undefined, 'users', 'students', 'resync', 'jobs'];
+
+    // call
+    const failed = names.map((subscriber) => ({ subscriber, notification }));
+    const res = await ResyncRest.post(failed, _ctx);
+
+    // check
+    chai.expect(res).to.deep.equal(fail);
+    chai.expect(stub.args.map(([, objInfo]) => objInfo.targetServiceName)).to.deep.equal(['users', 'students', 'jobs']);
+  }).timeout(10000);
+
+  /**
+   * the wrapper of each service gives the subscribers that did not get its notification to the resync service; nothing
+   * is saved when all of them got it
+   */
+  it('should be called by the services whose notification failed', async () => {
+    const names = ['schools', 'users', 'users-auth', 'admins', 'students', 'professors', 'classes', 'locations'];
+    for (const name of [...names, 'groups', 'schedules', 'events']) {
+      const rest = require(`../../../services/rest/${name}.rest.js`);
+      const failed = [{ subscriber: 'students', notification: { serviceName: name, modified: [{ id: 'id1' }] } }];
+      const r = { ...fail, failed };
+      const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves(r);
+      const stubPost = sinon.stub(ResyncRest, 'post').resolves({ status: 201, value: true });
+
+      chai.expect(await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx), name).to.equal(r);
+      chai.expect(stubRaise.firstCall.args[0].serviceName).to.equal(name);
+      chai.expect(stubPost.args, name).to.deep.equal([[failed, _ctx]]);
+
+      stubRaise.resolves({ status: 200, value: true });
+      await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx);
+      chai.expect(stubPost.callCount, name).to.equal(1);
+      sinon.restore();
+    }
+  }).timeout(10000);
+
+  /**
+   * the internal calls
+   */
+  it('should call the internal routes', async () => {
+    const stub = sinon.stub(RestCommsUtils, 'notification').resolves({ status: 200, value: true });
+    await ResyncRest.notification({ serviceName: 'schools' }, _ctx);
+    chai.expect(stub.args).to.deep.equal([['resync-internal', { serviceName: 'schools' }, _ctx]]);
+
+    // the calls of the resync service to the other ones: they answer before the work
+    const stubResync = sinon.stub(RestCommsUtils, 'resync').resolves({ status: 202, value: { id: 'J1' } });
+    const resyncInfo = {
+      job: { id: 'J1', tenantID: 'school1' },
+      referenceServiceName: 'classes',
+      referenceIDs: ['math'],
+    };
+    const names = ['users', 'users-auth', 'admins', 'students', 'professors', 'groups', 'schedules'];
+    for (const name of [...names, 'schools', 'classes', 'locations', 'events', 'jobs']) {
+      const rest = require(`../../../services/rest/${name}.rest.js`);
+      await rest.resync(resyncInfo, _ctx);
+      chai.expect(stubResync.lastCall.args).to.deep.equal([`${name}-internal`, resyncInfo, _ctx]);
+    }
+
+    // the reads of the referenced objects: the ids are in the body of an internal route
+    const stubByIDs = sinon.stub(RestCommsUtils, 'getAllByIDs').resolves({ status: 200, value: [] });
+    const publicNames = ['schools', 'admins', 'students', 'professors', 'classes', 'locations', 'groups', 'schedules'];
+    for (const name of ['users', 'events', ...publicNames]) {
+      const rest = require(`../../../services/rest/${name}.rest.js`);
+      const options = { readPreference: 'primary' };
+      await rest.getAllByIDs(['id1'], { id: 1 }, _ctx, options);
+      chai.expect(stubByIDs.lastCall.args).to.deep.equal([`${name}-internal`, ['id1'], { id: 1 }, _ctx, options]);
+    }
+  }).timeout(10000);
+
+  /**
+   * a change that is not notified: the resync service is asked to call the target service; it never throws
+   */
+  it('should start a resync', async () => {
+    const stub = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 1 });
+
+    // call: only the ids are sent
+    const res = await ResyncRest.startResync('schools', 'users', [{ id: 'A', name: 'College' }], _ctx);
+
+    // check
+    chai.expect(res).to.deep.equal({ status: 201, value: 1 });
+    const objInfo = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
+    chai.expect(stub.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
+
+    // the resync service is in the same process and it throws
+    stub.rejects(new Error('Stopped'));
+    const rFailed = await ResyncRest.startResync('schools', 'users', [{ id: 'A' }], _ctx);
+    chai.expect(rFailed.status).to.equal(500);
+    chai.expect(rFailed.error.message).to.equal('Stopped');
+  }).timeout(10000);
+});

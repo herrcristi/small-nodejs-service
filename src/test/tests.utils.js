@@ -2,6 +2,7 @@
  * Tests Utils
  */
 const _ = require('lodash');
+const sinon = require('sinon');
 
 const TestConstants = require('./test-constants.js');
 
@@ -9,7 +10,9 @@ const ConfigServices = require('../services/config.services.js');
 const CacheConfig = require('../services/cache/cache.config.js');
 const EventsDatabase = require('../services/events/events.database.js');
 const JobsDatabase = require('../services/jobs/jobs.database.js');
+const ResyncDatabase = require('../services/resync/resync.database.js');
 const SchoolsDatabase = require('../services/schools/schools.database.js');
+const JobsRest = require('../services/rest/jobs.rest.js');
 const UsersDatabase = require('../services/users/users.database.js');
 const AdminsDatabase = require('../services/admins/admins.database.js');
 const StudentsDatabase = require('../services/students/students.database.js');
@@ -36,6 +39,59 @@ const Public = {
     Private.IsCacheOpened = true;
     const services = ConfigServices.Constants.Modes.alllocal[0].services;
     await CacheConfig.init(services.map((service) => service.ServiceName));
+  },
+
+  /**
+   * call the resync of a service (it answers before its work), and wait for the end of the work (unit tests: the jobs
+   * service is stubbed)
+   * referencesInfo: { referenceServiceName, referenceIDs, previousIDs? }, or {} for all its objects
+   * putJob: what the jobs service answers to an update of the job (updateNumber: 1, 2, ...); success without it
+   * returns { state, count?, updatesCount }, or { status, error } when the call is refused
+   *   state, count: the end of the job
+   *   updatesCount: how many times the work updated its job, between its start and its end
+   */
+  resync: async (service, referencesInfo, _ctx, putJob = null) => {
+    const success = { status: 200, value: {} };
+    let updatesCount = 0;
+    let endWork = null;
+    const workEnded = new Promise((resolve) => (endWork = resolve));
+    const stubPut = sinon.stub(JobsRest, 'put').callsFake(async (id, { state, params }) => {
+      // the start of the job, then its end
+      if (state === 'started') {
+        return success;
+      }
+      if (params) {
+        endWork({ state, ...params });
+        return success;
+      }
+
+      // a step of the work
+      updatesCount += 1;
+      return putJob ? await putJob(updatesCount) : success;
+    });
+
+    const r = await service.resync({ job: { id: 'J1', tenantID: 'school1' }, ...referencesInfo }, _ctx);
+    const result = r.error ? r : { ...(await workEnded), updatesCount };
+    stubPut.restore();
+    return result;
+  },
+
+  /**
+   * wait until something is as expected (functional tests: a work in the background, e.g. the users of a changed school)
+   * check: async, it throws (chai) while it is not; after 5 seconds its error is thrown
+   */
+  waitUntil: async (check) => {
+    const endAt = Date.now() + 5000;
+    for (;;) {
+      try {
+        return await check();
+      } catch (e) {
+        if (Date.now() > endAt) {
+          throw e;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
   },
 
   /**
@@ -69,10 +125,12 @@ const Public = {
     await (await EventsDatabase.collection(_ctx)).deleteMany();
     await (await SchoolsDatabase.collection(_ctx)).deleteMany();
     await (await UsersDatabase.collection(_ctx)).deleteMany();
+    await (await ResyncDatabase.schoolsCollection(_ctx)).deleteMany();
     if (_ctx.tenantID) {
       await (await EventsDatabase.collection(_ctx)).deleteMany();
       await (await JobsDatabase.collection(_ctx)).deleteMany();
       await (await JobsDatabase.innerJobsCollection(_ctx)).deleteMany();
+      await (await ResyncDatabase.collection(_ctx)).deleteMany();
       await (await AdminsDatabase.collection(_ctx)).deleteMany();
       await (await StudentsDatabase.collection(_ctx)).deleteMany();
       await (await ProfessorsDatabase.collection(_ctx)).deleteMany();
@@ -85,6 +143,7 @@ const Public = {
       await (await EventsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await JobsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await JobsDatabase.innerJobsCollection({ ..._ctx, tenantID: school.id })).deleteMany();
+      await (await ResyncDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await AdminsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await StudentsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();
       await (await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id })).deleteMany();

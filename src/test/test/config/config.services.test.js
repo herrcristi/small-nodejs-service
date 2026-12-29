@@ -19,6 +19,7 @@ const LocationsConfig = require('../../../services/locations/locations.config.js
 const GroupsConfig = require('../../../services/groups/groups.config.js');
 const SchedulesConfig = require('../../../services/schedules/schedules.config.js');
 const JobsConfig = require('../../../services/jobs/jobs.config.js');
+const ResyncConfig = require('../../../services/resync/resync.config.js');
 const CacheConfig = require('../../../services/cache/cache.config.js');
 
 const SchoolsService = require('../../../services/schools/schools.service.js');
@@ -52,6 +53,8 @@ const SchedulesService = require('../../../services/schedules/schedules.service.
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
 const JobsService = require('../../../services/jobs/jobs.service.js');
 const JobsDatabase = require('../../../services/jobs/jobs.database.js');
+const ResyncService = require('../../../services/resync/resync.service.js');
+const ResyncDatabase = require('../../../services/resync/resync.database.js');
 const CacheService = require('../../../services/cache/cache.service.js');
 const CacheDatabase = require('../../../services/cache/cache.database.js');
 
@@ -67,6 +70,7 @@ const LocationsRest = require('../../../services/rest/locations.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
+const ResyncRest = require('../../../services/rest/resync.rest.js');
 
 describe('Config Services', function () {
   // all the services, in the order of their start
@@ -83,6 +87,7 @@ describe('Config Services', function () {
     GroupsConfig,
     SchedulesConfig,
     JobsConfig,
+    ResyncConfig,
   ];
   const names = services.map((service) => service.ServiceName);
 
@@ -153,7 +158,7 @@ describe('Config Services', function () {
     }));
     chai.expect(clusters).to.deep.equal([
       { name: 'accounts', services: ['schools', 'users-auth', 'users', 'admins', 'students', 'professors'] },
-      { name: 'events', services: ['events', 'jobs'] },
+      { name: 'events', services: ['events', 'jobs', 'resync'] },
       { name: 'classes-locations', services: ['classes', 'locations'] },
       { name: 'groups-schedules', services: ['groups', 'schedules'] },
     ]);
@@ -307,15 +312,16 @@ describe('Config Services', function () {
       GroupsService,
       SchedulesService,
       JobsService,
+      ResyncService,
     ];
     chai.expect(Object.keys(comms.local)).to.have.length(names.length * 2);
     names.forEach((name, index) => {
-      // the internal calls: the service and its references service (the notifications)
+      chai.expect(comms.local[name], name).to.equal(localServices[index]);
+      // the internal calls: the service and its references service (the notifications and the resync)
       const referencesService = require(`../../../services/${name}/${name}.references.service.js`);
       chai
         .expect(comms.local[`${name}-internal`], name)
         .to.deep.equal({ ...localServices[index], ...referencesService });
-      chai.expect(comms.local[name], name).to.equal(localServices[index]);
     });
 
     // the REST calls: every service on the port of the api
@@ -439,6 +445,7 @@ describe('Config Services', function () {
       { config: GroupsConfig, databases: [GroupsDatabase], service: GroupsService },
       { config: SchedulesConfig, databases: [SchedulesDatabase], service: SchedulesService },
       { config: JobsConfig, databases: [JobsDatabase], service: JobsService },
+      { config: ResyncConfig, databases: [ResyncDatabase], service: ResyncService },
     ];
 
     for (const { config, databases, service } of cases) {
@@ -550,6 +557,7 @@ describe('Config Services', function () {
           SchedulesRest,
           EventsRest,
           JobsRest,
+          ResyncRest,
         ],
         fields: [],
       },
@@ -612,7 +620,7 @@ describe('Config Services', function () {
       for (const [index, subscription] of subscriptions.entries()) {
         chai.expect(subscription.projection, config.ServiceName).to.deep.equal(projection);
 
-        // its name: a notification that it did not get is returned with it
+        // its name: a failed notification is saved for this service
         const { ServiceName } = subscribers[index].Constants;
         chai.expect(subscription.serviceName, config.ServiceName).to.equal(ServiceName);
       }

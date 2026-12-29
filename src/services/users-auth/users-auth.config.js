@@ -49,7 +49,7 @@ const Public = {
     setupRemote[UsersAuthConstants.ServiceName] = { path: UsersAuthConstants.ApiPath };
 
     // the internal calls (only between services): 'users-auth-internal' -> '/api/internal_v1/users-auth'
-    // the notifications are in UsersAuthReferencesService
+    // the notifications and the resync are in UsersAuthReferencesService
     setupLocal[UsersAuthConstants.ServiceNameInternal] = { ...UsersAuthService, ...UsersAuthReferencesService };
     setupRemote[UsersAuthConstants.ServiceNameInternal] = { path: UsersAuthConstants.ApiPathInternal };
   },

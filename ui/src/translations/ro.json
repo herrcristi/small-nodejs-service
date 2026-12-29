@@ -93,6 +93,7 @@
   "job.cancel.success": "Operațiunea a fost anulată",
   "job.parts": "Părți",
   "job.type.email": "Email",
+  "job.type.resync": "Resincronizare",
   "job.updated": "Ultima actualizare",
   "job.user": "Creată de",
   "job.user.anonymous": "Anonim",

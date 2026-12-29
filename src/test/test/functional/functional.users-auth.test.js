@@ -22,6 +22,7 @@ const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
 
 const EventsDatabase = require('../../../services/events/events.database.js');
+const ResyncConstants = require('../../../services/resync/resync.constants.js');
 const JobsDatabase = require('../../../services/jobs/jobs.database.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
@@ -333,8 +334,9 @@ describe('Users Auth Functional', function () {
 
   /**
    * the routes of each role (config.roles.routes.json), with real sessions: every member reads the classes of its
-   * school, only its admin changes them and reads the events and the admins, reads and cancels the jobs; the routes of the portal are only for
-   * the portal admins; the current user is read without a school
+   * school, only its admin changes them and reads the events and the admins, reads and cancels the jobs, and asks for the
+   * check of the references of its school (a portal admin: of any school); the routes of the portal are only for the
+   * portal admins; the current user is read without a school
    */
   it('should give each role only its routes', async () => {
     // a school with its admin, a professor and a student
@@ -376,6 +378,16 @@ describe('Users Auth Functional', function () {
       const rCancel = await api(method, `${JobsConstants.ApiPath}/unknown/state`, { ...inPortal, body });
       chai.expect(rCancel.status, method).to.equal(404);
     }
+
+    // check: the references of a school are checked for its admin (not of another school) and for a portal admin
+    const resync = async (cookie, tenant, id) =>
+      (await api('post', `${ResyncConstants.ApiPath}/${id}`, { cookie, tenant })).status;
+    chai.expect(await resync(professorCookie, schoolID, schoolID)).to.equal(403);
+    chai.expect(await resync(studentCookie, schoolID, schoolID)).to.equal(403);
+    chai.expect(await resync(adminCookie, schoolID, portalID())).to.equal(403);
+    chai.expect(await resync(adminCookie, portalID(), schoolID)).to.equal(403);
+    chai.expect(await resync(portalCookie, portalID(), 'unknown')).to.equal(404); // allowed, no such school
+    chai.expect(await resync(adminCookie, schoolID, schoolID)).to.equal(202);
 
     // check: the schools (a route of the portal) only for the portal admin, in the portal school
     const rPortal = await api('get', SchoolsConstants.ApiPath, { cookie: portalCookie, tenant: portalID() });

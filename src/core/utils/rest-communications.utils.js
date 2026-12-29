@@ -612,7 +612,7 @@ const Public = {
 
   /**
    * get all by ids: one internal call for IDsChunkSize ids, they are in its body (a url can have only a few of them)
-   * for the references of an object that is saved, and for a work on many objects
+   * for the references of an object that is saved, and for a work on many objects (a resync)
    * serviceName: the internal name of the service ('classes-internal')
    * projection: {id:1, name:1, ...}
    * options: { readPreference? } the options of the read (DbOpsUtils.getAllByIDs): passed to a local service, sent in
@@ -727,6 +727,26 @@ const Public = {
       body: notification,
       localCall: { fn: 'notification', params: { notification } },
       repeatable: true, // the handlers are idempotent: a notification that failed is delivered again (see isRetried)
+    };
+    return await Public.call(config, _ctx);
+  },
+
+  /**
+   * resync: the resync service calls a service to update its objects as their references are now
+   * the service answers before its work, and updates an inner job until the end of the work (JobsUtils); the resync
+   * service reads this job
+   * serviceName: the internal name of the service that is called ('students-internal')
+   * resyncInfo: { job, referenceServiceName?, referenceIDs?, previousIDs? } (NotificationsUtils.getResyncSchema)
+   * returns { status: 202, value: { id } } the inner job, or { status, error }
+   * not tried again when it fails: the work may have started, its job tells it
+   */
+  resync: async (serviceName, resyncInfo, _ctx) => {
+    const config = {
+      serviceName,
+      method: 'POST',
+      path: '/resync',
+      body: resyncInfo,
+      localCall: { fn: 'resync', params: { resyncInfo } },
     };
     return await Public.call(config, _ctx);
   },

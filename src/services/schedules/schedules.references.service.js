@@ -2,11 +2,13 @@
  * Schedules references service: what the schedules do when the objects of the other services change
  * a schedule keeps its class, its locations, its professors, its groups and its students
  * - notification: another service tells about its changes
+ * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
  * the references, with the fields that are kept, are in SchedulesService.getReferences
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
+const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const SchoolsRest = require('../rest/schools.rest.js');
 const ClassesRest = require('../rest/classes.rest.js');
@@ -16,6 +18,8 @@ const ProfessorsRest = require('../rest/professors.rest.js');
 const GroupsRest = require('../rest/groups.rest.js');
 const SchedulesRest = require('../rest/schedules.rest.js');
 
+const JobsRest = require('../rest/jobs.rest.js');
+const ResyncRest = require('../rest/resync.rest.js');
 const SchedulesConstants = require('./schedules.constants.js');
 const SchedulesService = require('./schedules.service.js');
 const SchedulesDatabase = require('./schedules.database.js');
@@ -443,6 +447,43 @@ const Public = {
         );
         return { status: 200, value: false };
     }
+  },
+
+  /**
+   * resync (is internal): the resync service calls it, to update the schedules as their references are now
+   * resyncInfo: { job, referenceServiceName?, referenceIDs?, previousIDs? } (NotificationsUtils.getResyncSchema)
+   *   job: { id, tenantID } the job of the work, created by the resync service, and the school it is in
+   *   referenceServiceName, referenceIDs: only the schedules that reference these objects (their notification was
+   *     lost); without them: all the schedules (the regular resync)
+   *   previousIDs: the ones of these objects that got another id
+   * returns { status: 202, value: { id } } the job, or { status, error }
+   * a placeholder: no schedule is updated yet, the job ends with 0 changed objects
+   */
+  resync: async (resyncInfo, _ctx) => {
+    if (!_ctx.tenantID) {
+      return Private.errorNoTenant(_ctx);
+    }
+
+    // validate
+    const v = NotificationsUtils.getResyncSchema().validate(resyncInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
+    }
+    const jobInfo = v.value.job;
+
+    // 1. start the job; it has already ended when the resync service does not wait for this call anymore
+    const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
+    const rJob = await JobsUtils.startJob(jobConfig, jobInfo, _ctx);
+    if (rJob.error) {
+      return rJob;
+    }
+
+    // 2. there is no work yet: finish the job
+    console.log(`\n${SchedulesConstants.ServiceName}: the resync is not implemented yet, no schedule is updated`);
+    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+
+    // 3. the resync service reads the end of the job
+    return { status: 202, value: { id: jobInfo.id } };
   },
 };
 

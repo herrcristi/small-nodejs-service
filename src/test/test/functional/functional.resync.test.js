@@ -1,0 +1,397 @@
+const sinon = require('sinon');
+const chai = require('chai');
+const supertest = require('supertest');
+
+const TestConstants = require('../../test-constants.js');
+const TestsUtils = require('../../tests.utils.js');
+
+const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js');
+const ResyncConstants = require('../../../services/resync/resync.constants.js');
+const ResyncDatabase = require('../../../services/resync/resync.database.js');
+const ResyncSchoolsService = require('../../../services/resync/resync.schools.service.js');
+const ResyncService = require('../../../services/resync/resync.service.js');
+const SchoolsDatabase = require('../../../services/schools/schools.database.js');
+const StudentsDatabase = require('../../../services/students/students.database.js');
+const UsersDatabase = require('../../../services/users/users.database.js');
+const ClassesRest = require('../../../services/rest/classes.rest.js');
+const EventsRest = require('../../../services/rest/events.rest.js');
+const JobsRest = require('../../../services/rest/jobs.rest.js');
+const SchoolsRest = require('../../../services/rest/schools.rest.js');
+const StudentsRest = require('../../../services/rest/students.rest.js');
+const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
+const UsersRest = require('../../../services/rest/users.rest.js');
+
+/**
+ * the notifications that were lost, with the database: they are saved, and the services that did not get them are called
+ * again; the resync of these services is a placeholder, so the references are not updated yet
+ */
+describe('Resync Functional', function () {
+  const schoolID = '00000000-0000-4000-8000-0000000000a1';
+  const otherSchoolID = '00000000-0000-4000-8000-0000000000a2';
+  const portalID = TestConstants.PortalSchoolID;
+  const _ctx = { reqID: 'Test-Resync', tenantID: schoolID, lang: 'en' };
+  const portalCtx = { ..._ctx, tenantID: portalID };
+
+  // the caller of the public requests
+  let caller = null;
+
+  // the objects of the school: { jane, math } a student and its class
+  let objs = null;
+
+  /**
+   * a school with a student and its class; by the services, so its references are right
+   */
+  const addObjects = async () => {
+    const roles = [{ id: schoolID, roles: ['student'] }];
+    const rJane = await UsersRest.post({ email: 'jane@testdomain.test', name: 'jane', schools: roles }, _ctx);
+    chai.expect(rJane.status).to.equal(201);
+    await UsersRest.activate(rJane.value.id, _ctx);
+
+    const classInfo = { name: 'Math', description: 'Math 1', credits: 5, required: 'required' };
+    const rMath = await ClassesRest.post(classInfo, _ctx);
+    chai.expect(rMath.status).to.equal(201);
+    await StudentsRest.put(rJane.value.id, { classes: [{ id: rMath.value.id }] }, _ctx);
+
+    return { jane: rJane.value.id, math: rMath.value.id };
+  };
+
+  const getStudent = async (id) => {
+    return await (await StudentsDatabase.collection(_ctx)).findOne({ id });
+  };
+
+  /**
+   * the calls of the target services are kept: [{ name: 'students', referenceServiceName?, referenceIDs? }]
+   * failedName: the name of a service that fails
+   */
+  const watchCalls = (failedName = null) => {
+    const { resync } = RestCommsUtils;
+    const calls = [];
+    const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (serviceName, resyncInfo, ctx) => {
+      const name = serviceName.replace('-internal', '');
+      const { job, previousIDs, ...referencesInfo } = resyncInfo;
+      calls.push({ name, ...referencesInfo });
+
+      const error = { message: 'Failed', error: new Error('Failed') };
+      return name === failedName ? { status: 503, error } : await resync(serviceName, resyncInfo, ctx);
+    });
+    return { calls, restore: () => stub.restore() };
+  };
+
+  /**
+   * the notifications of a service to these ones are lost, as when their process is stopped (the calls to them fail)
+   * isSaveLost: they can not be saved either
+   */
+  const loseNotifications = (subscribers, isSaveLost = false) => {
+    const { notification, post } = RestCommsUtils;
+    const lost = { status: 500, error: { message: 'connect ECONNREFUSED', error: new Error('connect ECONNREFUSED') } };
+    const stubNotification = sinon.stub(RestCommsUtils, 'notification').callsFake(async (name, ...args) => {
+      return subscribers.includes(name.replace('-internal', '')) ? lost : await notification(name, ...args);
+    });
+    const stubPost = sinon.stub(RestCommsUtils, 'post').callsFake(async (name, ...args) => {
+      const isSave = name === ResyncConstants.ServiceNameInternal;
+      return isSave && isSaveLost ? lost : await post(name, ...args);
+    });
+    return () => {
+      stubNotification.restore();
+      stubPost.restore();
+    };
+  };
+
+  /**
+   * the saved notifications of a school, without what changes: ['classes students <id>', ...]
+   */
+  const getSaved = async (ctx = _ctx) => {
+    const collection = await ResyncDatabase.collection(ctx);
+    const saved = await collection.find({}).toArray();
+    return saved.map((item) => `${item.referenceServiceName} ${item.targetServiceName} ${item.referenceID}`).sort();
+  };
+
+  /**
+   * the time of the saved notifications has come, then they are sent as the timer does it (after a resync in progress)
+   */
+  const sendNotifications = async () => {
+    const collection = await ResyncDatabase.schoolsCollection(_ctx);
+    await TestsUtils.waitUntil(async () => {
+      chai.expect(await collection.countDocuments({ lock: { $ne: null } })).to.equal(0);
+    });
+    const past = new Date(Date.now() - 1000).toISOString();
+    await collection.updateMany({ sendAt: { $ne: null } }, { $set: { sendAt: past } });
+    return await ResyncService.sendAllNotifications();
+  };
+
+  /**
+   * the resync of the school, asked by a request, until its job ended
+   */
+  const resyncSchool = async (id = schoolID, tenantID = schoolID) => {
+    const res = await supertest(TestConstants.WebServer)
+      .post(`${ResyncConstants.ApiPath}/${id}`)
+      .set('x-tenant-id', tenantID)
+      .set('Origin', TestConstants.WebServer);
+    if (res.status !== 202) {
+      return { status: res.status, body: res.body };
+    }
+    const jobCtx = { ..._ctx, tenantID };
+    for (;;) {
+      const r = await JobsRest.getOne(res.body.jobID, null, jobCtx);
+      const collection = await ResyncDatabase.schoolsCollection(_ctx);
+      const school = await collection.findOne({ id });
+      if (!['notstarted', 'inprogress'].includes(r.value.state) && !school.lock) {
+        return { status: res.status, job: r.value, school };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+
+  before(async function () {});
+
+  beforeEach(async function () {
+    // the resync service reads the jobs of the works more often than it does it in production
+    sinon.stub(ResyncConstants, 'PollInterval').value(5);
+    sinon.stub(ResyncConstants, 'MaxPollInterval').value(20);
+
+    const schools = [{ id: schoolID, roles: ['admin'] }];
+    caller = { userID: 'user.id', username: 'user.email', tenantVerified: true, schools };
+    sinon.stub(UsersAuthRest, 'validate').callsFake(async () => ({ status: 200, value: caller }));
+
+    // the schools with their versions, and nothing else
+    await TestsUtils.cleanupDatabase(_ctx);
+    await TestsUtils.cleanupDatabase(portalCtx);
+    await SchoolsRest.post({ id: schoolID, name: 'GitHub University', status: 'active' }, portalCtx);
+    await SchoolsRest.post({ id: otherSchoolID, name: 'Local Highschool', status: 'active' }, portalCtx);
+    objs = await addObjects();
+  });
+
+  afterEach(async function () {
+    sinon.restore();
+    await TestsUtils.cleanupDatabase(_ctx);
+    await TestsUtils.cleanupDatabase(portalCtx);
+  });
+
+  after(async function () {});
+
+  /**
+   * an admin asks for the resync of its school: the services that have references are called, one after the other, and the
+   * job and the event name who asked for it
+   */
+  it('should call the services that have references', async () => {
+    const watch = watchCalls();
+    const { status, job, school } = await resyncSchool();
+    watch.restore();
+
+    chai.expect(status).to.equal(202);
+    const names = ['users', 'admins', 'professors', 'students', 'groups', 'schedules'];
+    chai.expect(watch.calls).to.deep.equal(names.map((name) => ({ name })));
+    chai.expect(job.state).to.equal('success');
+    chai.expect(job.innerJobs.map((innerJob) => innerJob.state)).to.deep.equal(names.map(() => 'success'));
+    chai.expect(school.sendAt).to.equal(null);
+
+    const rJobs = await JobsRest.getAll('', _ctx);
+    chai.expect(rJobs.value.map(({ user }) => user.id)).to.deep.equal(['user.id']);
+    chai.expect(rJobs.value[0]._lang_en.title).to.equal("Resync of the references of the school 'GitHub University'");
+    const rEvents = await EventsRest.getAll('messageID=resync.start', _ctx);
+    chai.expect(rEvents.value.map((event) => event.user.username)).to.deep.equal(['user.email']);
+  }).timeout(20000);
+
+  /**
+   * a class was renamed while the services that reference it were stopped: only its id is saved, one for each of them;
+   * they are called later with it, and nothing is left
+   */
+  it('should send later the change of a class', async () => {
+    const restore = loseNotifications(['students', 'professors', 'schedules']);
+    await ClassesRest.put(objs.math, { name: 'Mathematics', credits: 6 }, _ctx);
+    restore();
+
+    // saved: only ids
+    chai
+      .expect(await getSaved())
+      .to.deep.equal([
+        `classes professors ${objs.math}`,
+        `classes schedules ${objs.math}`,
+        `classes students ${objs.math}`,
+      ]);
+    const collection = await ResyncDatabase.collection(_ctx);
+    const [saved] = await collection.find({}).toArray();
+    chai
+      .expect(Object.keys(saved))
+      .to.have.members([
+        '_id',
+        'id',
+        'referenceServiceName',
+        'targetServiceName',
+        'referenceID',
+        'expiresAt',
+        'createdTimestamp',
+        'lastModifiedTimestamp',
+        'modifiedCount',
+      ]);
+    chai.expect(saved.expiresAt - new Date()).to.be.within(7 * 24 * 3600 * 1000 - 10000, 7 * 24 * 3600 * 1000);
+
+    // not before its time
+    const watch = watchCalls();
+    chai.expect((await ResyncService.sendAllNotifications()).value).to.equal(0);
+    chai.expect(watch.calls).to.deep.equal([]);
+
+    // sent, and nothing is left; the admins do not see these jobs
+    chai.expect((await sendNotifications()).value).to.equal(1);
+    watch.restore();
+    const names = ['professors', 'students', 'schedules'];
+    const referencesInfo = { referenceServiceName: 'classes', referenceIDs: [objs.math] };
+    chai.expect(watch.calls).to.deep.equal(names.map((name) => ({ name, ...referencesInfo })));
+    chai.expect(await getSaved()).to.deep.equal([]);
+    chai.expect((await JobsRest.getAll('', _ctx)).value).to.deep.equal([]);
+  }).timeout(20000);
+
+  /**
+   * a school that was deleted while the other services were stopped: they are notified again later, and drop their
+   * collections; the saved ones are in the Portal School (the ones of the school are dropped with it)
+   */
+  it('should send later the delete of a school', async () => {
+    const restore = loseNotifications(['students', 'jobs']);
+    const r = await SchoolsRest.delete(schoolID, portalCtx);
+    chai.expect(r.status).to.equal(200);
+    restore();
+    chai.expect(await getSaved(portalCtx)).to.deep.equal([`schools jobs ${schoolID}`, `schools students ${schoolID}`]);
+    chai.expect(await getStudent(objs.jane)).to.not.equal(null);
+    await sendNotifications();
+
+    chai.expect(await getSaved(portalCtx)).to.deep.equal([]);
+    chai.expect(await getStudent(objs.jane)).to.equal(null);
+
+    // the regular work leaves nothing of the school
+    await sendNotifications();
+    await ResyncService.resyncAllSchools();
+    chai.expect(await getSaved()).to.deep.equal([]);
+    chai.expect((await ResyncSchoolsService.getAllIDs(_ctx)).value).to.not.include(schoolID);
+  }).timeout(20000);
+
+  /**
+   * a service that still fails keeps its notifications (sent again later), the other ones are done
+   */
+  it('should keep the notifications of a service that still fails', async () => {
+    const restore = loseNotifications(['students', 'schedules']);
+    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    restore();
+
+    // the students still fail: again in 5 minutes
+    const watch = watchCalls('students');
+    await sendNotifications();
+    watch.restore();
+    chai.expect(watch.calls.map(({ name }) => name)).to.deep.equal(['students', 'schedules']);
+    chai.expect(await getSaved()).to.deep.equal([`classes students ${objs.math}`]);
+    const collection = await ResyncDatabase.schoolsCollection(_ctx);
+    const school = await collection.findOne({ id: schoolID });
+    chai.expect(new Date(school.sendAt) - Date.now()).to.be.within(4 * 60 * 1000, 5 * 60 * 1000);
+    chai.expect(school.lock).to.equal(null);
+
+    // the students answer
+    await sendNotifications();
+    chai.expect(await getSaved()).to.deep.equal([]);
+    chai.expect((await collection.findOne({ id: schoolID })).sendAt).to.equal(null);
+  }).timeout(20000);
+
+  /**
+   * the job is cancelled in the middle of the resync: it stops there, no other service is asked, and it is not done
+   * again before its regular time
+   */
+  it('should stop the resync when its job is cancelled', async () => {
+    // cancelled when the turn of the students comes
+    const { resync } = RestCommsUtils;
+    const asked = [];
+    const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (name, resyncInfo, ctx) => {
+      asked.push(name.replace('-internal', ''));
+      if (asked.at(-1) === 'students') {
+        const rJobs = await JobsRest.getAll('state=inprogress', _ctx);
+        await JobsRest.put(rJobs.value[0].id, { state: 'cancelled' }, _ctx);
+      }
+      return await resync(name, resyncInfo, ctx);
+    });
+    const { job, school } = await resyncSchool();
+    stub.restore();
+
+    chai.expect(job.state).to.equal('cancelled');
+    chai.expect(asked).to.deep.equal(['users', 'admins', 'professors', 'students']);
+    chai.expect(new Date(school.resyncAt) - Date.now()).to.be.above(6 * 24 * 3600 * 1000);
+  }).timeout(20000);
+
+  /**
+   * several processes (pods): only one works on a school; a process that stopped in the middle leaves it free after its
+   * lock expired
+   */
+  it('should let only one process work on a school', async () => {
+    const collection = await ResyncDatabase.schoolsCollection(_ctx);
+    await ResyncSchoolsService.post(schoolID, _ctx);
+
+    // four of them at the same time
+    const rLocks = await Promise.all([1, 2, 3, 4].map(() => ResyncSchoolsService.lock(schoolID, null, _ctx)));
+    chai.expect(rLocks.map((r) => r.status).sort()).to.deep.equal([200, 409, 409, 409]);
+    const lockedSchool = rLocks.find((r) => r.status === 200).value;
+
+    // an admin asks for a resync meanwhile
+    const refused = await resyncSchool();
+    chai.expect(refused.status).to.equal(409);
+    chai.expect(refused.body.detail || refused.body.message).to.include('already in progress');
+
+    // it stopped: after its time another one goes on, and the first one can not
+    await collection.updateOne({ id: schoolID }, { $set: { 'lock.expiresAt': '2026-01-01T00:00:00.000Z' } });
+    const { job } = await resyncSchool();
+    chai.expect(job.state).to.equal('success');
+    chai.expect((await ResyncSchoolsService.extendLock(lockedSchool, _ctx)).status).to.equal(409);
+
+    // done by another process since the schools were read: not again
+    chai.expect((await ResyncSchoolsService.lock(schoolID, 'resyncAt', _ctx)).status).to.equal(409);
+  }).timeout(20000);
+
+  /**
+   * the regular resync: each school gets its time, then it is done with a job of the system in the school; the
+   * record of a school that does not exist is removed
+   */
+  it('should resync regularly the schools whose time has come', async () => {
+    await ResyncSchoolsService.post('unknown', _ctx);
+    const collection = await ResyncDatabase.schoolsCollection(_ctx);
+
+    // the time of none has come yet
+    chai.expect((await ResyncService.resyncAllSchools()).value).to.equal(0);
+    const schools = await collection.find({}).toArray();
+    chai.expect(schools.map((school) => school.id)).to.include.members([schoolID, otherSchoolID]);
+    chai.expect(schools.map((school) => school.id)).to.not.include('unknown');
+    for (const { resyncAt } of schools) {
+      chai.expect(new Date(resyncAt) - Date.now()).to.be.below(7 * 24 * 3600 * 1000);
+    }
+
+    // the time of one has come
+    await collection.updateOne({ id: schoolID }, { $set: { resyncAt: '2026-01-01T00:00:00.000Z' } });
+    chai.expect((await ResyncService.resyncAllSchools()).value).to.equal(1);
+    const { resyncAt } = await collection.findOne({ id: schoolID });
+    chai.expect(new Date(resyncAt) - Date.now()).to.be.above(6.9 * 24 * 3600 * 1000);
+    const rJobs = await JobsRest.getAll('', _ctx);
+    chai.expect(rJobs.value.map((job) => [job.state, job.user.id])).to.deep.equal([['success', 'system']]);
+
+    // done
+    chai.expect((await ResyncService.resyncAllSchools()).value).to.equal(0);
+  }).timeout(20000);
+
+  /**
+   * a portal admin asks for any school, the ones of the others and the Portal School itself; an unknown one: 404
+   * (the roles of the route are tested with the accounts: functional.users-auth.test.js)
+   */
+  it('should resync any school for a portal admin', async () => {
+    caller = { ...caller, schools: [{ id: portalID, roles: ['portal-admin'] }] };
+    chai.expect((await resyncSchool('unknown', portalID)).status).to.equal(404);
+    chai.expect((await resyncSchool(otherSchoolID, portalID)).job.state).to.equal('success');
+  }).timeout(20000);
+
+  /**
+   * the Portal School has no students, no classes, ... of its own: only the users service is called
+   */
+  it('should call only the users service for the Portal School', async () => {
+    // it is created when the services start
+    const portalSchool = { id: portalID, name: 'Portal School', status: 'active' };
+    await (await SchoolsDatabase.collection(_ctx)).insertOne(portalSchool);
+
+    caller = { ...caller, schools: [{ id: portalID, roles: ['portal-admin'] }] };
+    const { job } = await resyncSchool(portalID, portalID);
+    const names = job.innerJobs.map((innerJob) => innerJob.titleID);
+    chai.expect(names).to.deep.equal(['jobs.resync.users']);
+    chai.expect(job.state).to.equal('success');
+  }).timeout(20000);
+});

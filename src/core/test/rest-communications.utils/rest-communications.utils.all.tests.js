@@ -15,6 +15,7 @@ require('./rest-communications.utils.delete.test.js');
 require('./rest-communications.utils.put.test.js');
 require('./rest-communications.utils.patch.test.js');
 require('./rest-communications.utils.notification.test.js');
+require('./rest-communications.utils.resync.test.js');
 require('./rest-communications.utils.validate.test.js');
 require('./rest-communications.utils.retry.test.js');
 require('./rest-communications.utils.affinity.test.js');

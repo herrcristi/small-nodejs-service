@@ -19,6 +19,7 @@ const LocationsConfig = require('./locations/locations.config.js');
 const GroupsConfig = require('./groups/groups.config.js');
 const SchedulesConfig = require('./schedules/schedules.config.js');
 const JobsConfig = require('./jobs/jobs.config.js');
+const ResyncConfig = require('./resync/resync.config.js');
 
 const Public = {
   /**
@@ -34,9 +35,9 @@ const Public = {
     },
     {
       // the events and the jobs: the other services write them (what was done, the progress of a long work), so many
-      // writes do not slow down the other services
+      // writes do not slow down the other services; the resync works in the background, and writes jobs
       name: 'events',
-      services: [EventsConfig, JobsConfig],
+      services: [EventsConfig, JobsConfig, ResyncConfig],
     },
     {
       // the classes and the locations of a school: changed rarely, read by the others

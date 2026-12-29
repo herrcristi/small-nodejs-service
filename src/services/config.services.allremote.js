@@ -18,6 +18,7 @@ const LocationsConfig = require('./locations/locations.config.js');
 const GroupsConfig = require('./groups/groups.config.js');
 const SchedulesConfig = require('./schedules/schedules.config.js');
 const JobsConfig = require('./jobs/jobs.config.js');
+const ResyncConfig = require('./resync/resync.config.js');
 
 const Public = {
   /**
@@ -37,6 +38,7 @@ const Public = {
     GroupsConfig,
     SchedulesConfig,
     JobsConfig,
+    ResyncConfig,
   ].map((service) => ({ name: service.ServiceName, services: [service] })),
 };
 

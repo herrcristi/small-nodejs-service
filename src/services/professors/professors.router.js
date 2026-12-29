@@ -24,6 +24,7 @@ router.route(`${ProfessorsConstants.ApiPath}/:id`).patch(ProfessorsController.pa
  */
 router.route(`${ProfessorsConstants.ApiPathInternal}/get-by-ids`).post(ProfessorsController.getAllByIDs); // called from the other services
 router.route(`${ProfessorsConstants.ApiPathInternal}/notifications`).post(ProfessorsController.notification);
+router.route(`${ProfessorsConstants.ApiPathInternal}/resync`).post(ProfessorsController.resync); // called from resync
 router.route(`${ProfessorsConstants.ApiPathInternal}/relink-traces`).post(ProfessorsController.relinkTraces); // called from the invite
 
 module.exports = router;
