@@ -61,8 +61,11 @@ const Public = {
 
     await coll?.createIndex({ 'user.id': 1 }, {});
     await coll?.createIndex({ 'user.name': 1 }, {});
-    await coll?.createIndex({ 'classes.id': 1 }, {});
-    await coll?.createIndex({ 'schedules.id': 1 }, {});
+
+    // the references that many objects can have, with the id: the ids of these objects are read only from the index
+    // (DbOpsUtils.getIDs)
+    await coll?.createIndex({ 'classes.id': 1, id: 1 });
+    await coll?.createIndex({ 'schedules.id': 1, id: 1 });
 
     console.log(`\nIndexes added for ${collName}`);
   },

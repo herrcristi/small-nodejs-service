@@ -28,7 +28,8 @@ describe('DB-Ops Utils', function () {
 
     // stub: 5 objects have an older school; the third part fails the second time
     const ids = ['own1', 'own2', 'own3', 'own4', 'own5'];
-    const cursor = { project: () => cursor, limit: () => cursor, toArray: async () => ids.map((id) => ({ id })) };
+    const cursor = { toArray: async () => ids.map((id) => ({ id })) };
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
     const updateMany = sinon.stub().callsFake(async (filter) => ({ modifiedCount: filter.$and[1].id.$in.length }));
     updateMany.onCall(5).rejects(new Error('Test exception'));
     const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find: () => cursor, updateMany } };
@@ -46,6 +47,38 @@ describe('DB-Ops Utils', function () {
     // a part that fails: the failure is returned
     const resFailed = await DbOpsUtils.updateManyReferences(config, { fieldName: 'schools[]' }, objInfo, _ctx);
     chai.expect([resFailed.status, resFailed.error.message]).to.deep.equal([500, 'Test exception']);
+  }).timeout(10000);
+
+  /**
+   * very many objects: MaxIDs ids are read each time, the next ones after the last id; fewer than MaxIDs are the last ones
+   */
+  it('should updateManyReferences of very many objects', async () => {
+    sinon.stub(DbOpsUtils.Constants, 'MaxIDs').value(2);
+
+    // stub: 3 objects reference the school
+    const cursor = {
+      toArray: sinon
+        .stub()
+        .onFirstCall()
+        .resolves([{ id: 'own1' }, { id: 'own2' }])
+        .onSecondCall()
+        .resolves([{ id: 'own3' }]),
+    };
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = sinon.stub().returns(cursor)));
+    const find = sinon.stub().returns(cursor);
+    const updateMany = sinon.stub().callsFake(async (filter) => ({ modifiedCount: filter.$and[1].id.$in.length }));
+    const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find, updateMany } };
+
+    // call
+    const objInfo = { id: 'id1', name: 'name' };
+    const res = await DbOpsUtils.updateManyReferences(config, { fieldName: 'schools[]' }, objInfo, _ctx);
+
+    // check
+    chai.expect([res.status, res.value, res.ids]).to.deep.equal([200, 3, ['own1', 'own2', 'own3']]);
+    const filter = { 'schools.id': 'id1' };
+    const nextFilter = { $and: [filter, { id: { $gt: 'own2' } }] };
+    chai.expect(find.args.map(([idsFilter]) => idsFilter)).to.deep.equal([filter, nextFilter]);
+    chai.expect(cursor.sort.args).to.deep.equal([[{ id: 1 }], [{ id: 1 }]]);
   }).timeout(10000);
 
   /**
