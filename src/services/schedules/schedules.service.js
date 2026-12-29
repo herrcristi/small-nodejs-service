@@ -163,6 +163,58 @@ const Private = {
 
 const Public = {
   /**
+   * the references: the objects of the other services that the schedules keep, with the fields that are kept
+   */
+  getReferences: () => {
+    return [
+      {
+        fieldName: 'class',
+        service: ClassesRest,
+        projection: {
+          id: 1,
+          name: 1,
+          type: 1,
+          status: 1,
+          description: 1,
+          credits: 1,
+          required: 1,
+          createdTimestamp: 1,
+          modifiedCount: 1,
+        },
+      },
+      {
+        fieldName: 'schedules[].location',
+        service: LocationsRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, address: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+      {
+        fieldName: 'professors[]',
+        service: ProfessorsRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+      {
+        fieldName: 'groups[]',
+        service: GroupsRest,
+        projection: {
+          id: 1,
+          name: 1,
+          type: 1,
+          status: 1,
+          description: 1,
+          students: 1,
+          createdTimestamp: 1,
+          modifiedCount: 1,
+        },
+      },
+      {
+        fieldName: 'students[]',
+        service: StudentsRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+    ];
+  },
+
+  /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
    */
@@ -171,52 +223,7 @@ const Public = {
       serviceName: SchedulesConstants.ServiceName,
       collection: await SchedulesDatabase.collection(_ctx),
       maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-      references: [
-        {
-          fieldName: 'class',
-          service: ClassesRest,
-          projection: {
-            id: 1,
-            name: 1,
-            type: 1,
-            status: 1,
-            description: 1,
-            credits: 1,
-            required: 1,
-            createdTimestamp: 1,
-            modifiedCount: 1,
-          },
-        },
-        {
-          fieldName: 'schedules[].location',
-          service: LocationsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, address: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-        {
-          fieldName: 'professors[]',
-          service: ProfessorsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-        {
-          fieldName: 'groups[]',
-          service: GroupsRest,
-          projection: {
-            id: 1,
-            name: 1,
-            type: 1,
-            status: 1,
-            description: 1,
-            students: 1,
-            createdTimestamp: 1,
-            modifiedCount: 1,
-          },
-        },
-        {
-          fieldName: 'students[]',
-          service: StudentsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-      ],
+      references: Public.getReferences(),
       notifications: {
         projection: {
           ...BaseServiceUtils.Constants.DefaultProjection,

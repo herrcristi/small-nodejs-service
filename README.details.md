@@ -552,14 +552,14 @@ What is stored is the **projection** declared for the reference. Here the schedu
 
 There are three places, and each answers one question.
 
-**1. What is embedded?** The `references` in the `getConfig` of the service that stores the referenced object. `fieldName` is the field that holds the reference (`class`, `professors[]`, `schedules[].location`), and `projection` selects the embedded fields.
+**1. What is embedded?** The `getReferences` of the service that stores the referenced object (the `references` of its `getConfig`). `fieldName` is the field that holds the reference (`class`, `professors[]`, `schedules[].location`), and `projection` selects the embedded fields.
 
 ```js
-// src/services/schedules/schedules.service.js
-references: [
+// src/services/schedules/schedules.service.js, getReferences
+[
   { fieldName: 'class', service: ClassesRest, projection: { id: 1, name: 1, type: 1, status: 1, description: 1, credits: 1, required: 1, modifiedCount: 1 } },
   { fieldName: 'professors[]', service: ProfessorsRest, projection: { id: 1, name: 1, type: 1, status: 1, user: 1, modifiedCount: 1 } },
-],
+]
 ```
 
 **2. Who is told?** The owner raises a notification after each successful `post`, `put`, `patch`, and `delete`. The config of the owner subscribes the dependent services (`initNotifications`), and the subscription projection selects what is sent. The subscriptions are kept where the owner runs (its process raises the notifications), so they are in its config. A notification lists the objects by type: `added`, `modified`, `removed` (the object does not exist anymore), or a type of the owner: the users notify `roleRemoved` when some roles of a user are removed (the user has only the schools and the roles it lost; the admins, students and professors of those schools become traces or are deleted, by the setting of the school), and `removed` only for a user that does not exist anymore.

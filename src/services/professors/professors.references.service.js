@@ -2,7 +2,7 @@
  * Professors references service: what the professors do when the objects of the other services change
  * a professor keeps its user, its classes and its schedules
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in ProfessorsService.getConfig
+ * the references, with the fields that are kept, are in ProfessorsService.getReferences
  */
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');

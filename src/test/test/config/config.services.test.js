@@ -467,6 +467,70 @@ describe('Config Services', function () {
   }).timeout(10000);
 
   /**
+   * the references: the objects of the other services that a service keeps, the same ones in its config, in its service
+   * and in its getConfig
+   */
+  it('should have the references of each service', async () => {
+    // the field and the service it points to; the other services have no references
+    const cases = [
+      { config: UsersConfig, database: UsersDatabase, service: UsersService, references: ['schools[] schools'] },
+      { config: AdminsConfig, database: AdminsDatabase, service: AdminsService, references: ['user users'] },
+      {
+        config: StudentsConfig,
+        database: StudentsDatabase,
+        service: StudentsService,
+        references: ['user users', 'classes[] classes', 'groups[] groups', 'schedules[] schedules'],
+      },
+      {
+        config: ProfessorsConfig,
+        database: ProfessorsDatabase,
+        service: ProfessorsService,
+        references: ['user users', 'classes[] classes', 'schedules[] schedules'],
+      },
+      {
+        config: GroupsConfig,
+        database: GroupsDatabase,
+        service: GroupsService,
+        references: ['students[] students', 'schedules[] schedules'],
+      },
+      {
+        config: SchedulesConfig,
+        database: SchedulesDatabase,
+        service: SchedulesService,
+        references: [
+          'class classes',
+          'schedules[].location locations',
+          'professors[] professors',
+          'groups[] groups',
+          'students[] students',
+        ],
+      },
+    ];
+
+    for (const { config, database, service, references } of cases) {
+      // stub
+      sinon.stub(database, 'collection').resolves({});
+
+      // call
+      const serviceReferences = service.getReferences();
+      const serviceConfig = await service.getConfig({ tenantID: 'school1' });
+
+      // check: the fields, and the same list everywhere
+      const lines = serviceReferences.map((ref) => `${ref.fieldName} ${ref.service.Constants.ServiceName}`);
+      chai.expect(lines, config.ServiceName).to.deep.equal(references);
+      chai.expect(config.getReferences(), config.ServiceName).to.deep.equal(serviceReferences);
+      chai.expect(serviceConfig.references, config.ServiceName).to.deep.equal(serviceReferences);
+      sinon.restore();
+    }
+
+    // the other services: none
+    const withReferences = cases.map(({ config }) => config);
+    for (const config of services.filter((service) => !withReferences.includes(service))) {
+      chai.expect(config.getReferences(), config.ServiceName).to.deep.equal([]);
+    }
+  }).timeout(10000);
+
+  /**
    * the notifications: a service subscribes the services that keep its referenced objects, with the fields they keep
    */
   it('should subscribe the services that keep referenced objects', async () => {

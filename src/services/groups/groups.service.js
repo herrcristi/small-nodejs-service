@@ -100,6 +100,24 @@ const Private = {
 
 const Public = {
   /**
+   * the references: the objects of the other services that the groups keep, with the fields that are kept
+   */
+  getReferences: () => {
+    return [
+      {
+        fieldName: 'students[]',
+        service: StudentsRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+      {
+        fieldName: 'schedules[]',
+        service: SchedulesRest,
+        projection: { id: 1, name: 1, type: 1, status: 1, class: 1, createdTimestamp: 1, modifiedCount: 1 },
+      },
+    ];
+  },
+
+  /**
    * config
    * returns { serviceName, collection, maxTimeMS, schema, references, fillReferences, events }
    */
@@ -108,18 +126,7 @@ const Public = {
       serviceName: GroupsConstants.ServiceName,
       collection: await GroupsDatabase.collection(_ctx),
       maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
-      references: [
-        {
-          fieldName: 'students[]',
-          service: StudentsRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, user: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-        {
-          fieldName: 'schedules[]',
-          service: SchedulesRest,
-          projection: { id: 1, name: 1, type: 1, status: 1, class: 1, createdTimestamp: 1, modifiedCount: 1 },
-        },
-      ],
+      references: Public.getReferences(),
       notifications: {
         projection: { ...BaseServiceUtils.Constants.DefaultProjection, students: 1 },
       } /* for sync+async */,

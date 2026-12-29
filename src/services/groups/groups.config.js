@@ -49,6 +49,11 @@ const Public = {
   },
 
   /**
+   * the references: the objects of the other services that it keeps
+   */
+  getReferences: () => GroupsService.getReferences(),
+
+  /**
    * the calls to the service: it adds itself to the direct calls (setupLocal) and the paths of its routes to the REST
    * calls (setupRemote); it is called directly in the process that runs it, over REST from the others
    * setupLocal: { 'groups': GroupsService }, setupRemote: { 'groups': { path: '/api/v1/groups' } }

@@ -3,7 +3,7 @@
  *
  * the services run in one process or in several: the modes (npm run alllocal, allremote, clusters) are in
  * config.services.<mode>.js; each service has its own config (<service>/<service>.config.js): its init, the services
- * notified of its changes, how it is called, its setup and its routes
+ * notified of its changes, the objects of the others that it references, how it is called, its setup and its routes
  */
 const RestCommsUtils = require('../core/utils/rest-communications.utils.js');
 const DatabaseManagerUtils = require('../core/utils/database-manager.utils.js');

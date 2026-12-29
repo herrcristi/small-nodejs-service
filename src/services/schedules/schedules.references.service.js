@@ -2,7 +2,7 @@
  * Schedules references service: what the schedules do when the objects of the other services change
  * a schedule keeps its class, its locations, its professors, its groups and its students
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in SchedulesService.getConfig
+ * the references, with the fields that are kept, are in SchedulesService.getReferences
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils.js');

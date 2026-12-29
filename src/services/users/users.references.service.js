@@ -2,7 +2,7 @@
  * Users references service: what the users do when the objects of the other services change
  * the users keep their schools (the memberships)
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in UsersService.getConfig
+ * the references, with the fields that are kept, are in UsersService.getReferences
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils');

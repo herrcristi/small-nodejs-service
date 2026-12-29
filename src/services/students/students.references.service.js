@@ -2,7 +2,7 @@
  * Students references service: what the students do when the objects of the other services change
  * a student keeps its user, its classes, its groups and its schedules
  * - notification: another service tells about its changes
- * the references, with the fields that are kept, are in StudentsService.getConfig
+ * the references, with the fields that are kept, are in StudentsService.getReferences
  */
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
