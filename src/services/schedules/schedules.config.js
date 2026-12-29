@@ -72,7 +72,7 @@ const Public = {
     setupRemote[SchedulesConstants.ServiceName] = { path: SchedulesConstants.ApiPath };
 
     // the internal calls (only between services): 'schedules-internal' -> '/api/internal_v1/schedules'
-    // the notifications are in SchedulesReferencesService
+    // the notifications and the resync are in SchedulesReferencesService
     setupLocal[SchedulesConstants.ServiceNameInternal] = { ...SchedulesService, ...SchedulesReferencesService };
     setupRemote[SchedulesConstants.ServiceNameInternal] = { path: SchedulesConstants.ApiPathInternal };
   },

@@ -35,6 +35,7 @@ const Public = {
   NoLoginUsers: {
     PendingCleanup: 'cleanup pending', // the regular removal of the invitations and the signups not used in time
     ExpiredCleanup: 'cleanup expired', // the regular removal of the expired events (the user of its calls, no event)
+    Resync: 'resync', // the regular check of the references and the notifications sent again
     Setup: 'setup', // the start: the portal school and the invitation of the first portal admin
     Anonymous: 'anonymous', // a public form, nobody logged in (reset password)
   },

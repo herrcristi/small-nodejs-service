@@ -100,6 +100,16 @@ const Public = {
   notification: async (notification, _ctx) => {
     return await RestCommsUtils.notification(JobsConstants.ServiceNameInternal, notification, _ctx);
   },
+
+  /**
+   * resync (is internal): not called for now, the jobs have no references to update; the jobs service has no resync
+   * function and no route for it yet
+   * resyncInfo: { job, referenceServiceName?, referenceIDs?, previousIDs? } (NotificationsUtils.getResyncSchema)
+   * returns { status: 202, value: { id } } the job of the work, before the work, or { status, error }
+   */
+  resync: async (resyncInfo, _ctx) => {
+    return await RestCommsUtils.resync(JobsConstants.ServiceNameInternal, resyncInfo, _ctx);
+  },
 };
 
 module.exports = { ...Public, Constants: JobsConstants };

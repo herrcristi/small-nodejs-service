@@ -58,12 +58,12 @@ Every domain service has the same files under `src/services/<service>/`:
 | `<service>.router.js`             | The routes                                                                                                                                      |
 | `<service>.controller.js`         | The handlers                                                                                                                                    |
 | `<service>.service.js`            | Validators, the configuration of references and notifications, and the operations                                                               |
-| `<service>.references.service.js` | What the service does when the objects of the other services change (`notification`). It calls the service, never the other way                 |
+| `<service>.references.service.js` | What the service does when the objects of the other services change: `notification` and `resync`. It calls the service, never the other way     |
 | `<service>.database.js`           | The collection for a tenant, and its indexes                                                                                                    |
 | `<service>.config.js`             | Its setup in the process that runs it: its start, the services notified of its changes, how it is called, its setup after the start, its routes |
 | `<service>.Dockerfile`            | Its container, when it runs alone (`npm run dockers:allremote`)                                                                                 |
 
-and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, schedules, and jobs (the progress of the long works of the others).
+and a wrapper `src/services/rest/<service>.rest.js` that other services use to call it. The services are: schools, users, users-auth, events, admins, students, professors, classes, locations, groups, schedules, jobs (the progress of the long works of the others), and resync (the notifications that could not be delivered, and the regular resync of the references).
 
 ## Services talking to each other
 
@@ -78,7 +78,7 @@ flowchart LR
 
 - **Local call:** the wrapper calls the function of service B in the same process. This is the default (`npm start`).
 - **Internal REST:** the wrapper calls `/api/internal_v1/...` on service B, with a short-lived signed service token and the original request context (user, tenant, request id, language). Internal routes refuse calls without a valid token. This is how the services call each other when they run in several processes or containers (`npm run clusters`, `npm run allremote`, `npm run dockers`, `npm run dockers:allremote`).
-- **Retries:** a call that did not reach the service (a process that stops, starts again) is tried again, 4 attempts in all with pauses that double (about 200, 400, 800 ms, part of each random). A call that can be repeated (a read, a put, a notification) is also tried again when its connection closes before the answer or a proxy answers `502` / `504`, and a notification whose handler failed (`500`) is delivered again (the handlers are idempotent), also in one process. A `503` never is: the service or its database is overloaded, and under high usage another attempt adds load where there is already too much. A post, a patch or a delete that may have been done is not repeated.
+- **Retries:** a call that did not reach the service (a process that stops, starts again) is tried again, 4 attempts in all with pauses that double (about 200, 400, 800 ms, part of each random). A call that can be repeated (a read, a put, a notification) is also tried again when its connection closes before the answer or a proxy answers `502` / `504`, and a notification whose handler failed (`500`) is delivered again (the handlers are idempotent), also in one process. A `503` never is: the service or its database is overloaded, and under high usage another attempt adds load where there is already too much. A post, a patch or a delete that may have been done is not repeated. A notification that still could not be delivered is in the answer of `raiseNotification`: the service that has the change gives it to the resync service, which saves it and calls the other service later.
 - **Lists:** a list of all the objects of another service (`getAll`) is read in chunks of 10,000 (the most a list route gives at once), sorted by the sort asked and then by the id, so no chunk skips or repeats an object. When it is sorted only by the id (no sort asked) a chunk starts after the last id of the previous one, which the index finds directly; with another sort it starts at a position, slow for a very large list.
 - **By ids:** the objects that another service references (`getAllByIDs`) are read with one internal call for each 5000 ids (`POST /api/internal_v1/<service>/get-by-ids`), with the ids in its body.
 
@@ -103,7 +103,7 @@ The session and the user of a request are cached (`src/services/cache/`) in the 
 ## Tenancy in the data
 
 - **Global collections:** schools, users, and users-auth (the memberships are stored in the user).
-- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`), each with its own indexes.
+- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`, the notifications that could not be delivered in `resync_<tenantID>`), each with its own indexes. What the resync service has to do for each school, and when, is in one collection for all of them, `resync-global`.
 - **Size of an object:** at most 16 MB with all its referenced objects (a limit of MongoDB, also for one call and for an answer that is a single object); an answer with many objects is not limited ([details](../README.details.md#the-16-mb-limit-of-the-database)).
 - The tenant used for a request comes from the **verified** context, never from a value the client chooses freely. A service that works on tenant data refuses a request without one.
 
@@ -159,7 +159,7 @@ The event names who did it: the logged-in user, or the user of a flow without a 
 ### Add a relationship (a reference)
 
 1. In the service that keeps the reference, add it to its `getReferences`: the field, the service it points to, and the projection (the fields to keep). The first reference of a service also needs `getReferences` in its config (`<service>.config.js`), instead of the empty list.
-2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with its name and a projection that contains the fields it keeps. Write its handler (`on...Notification`) in `<service>.references.service.js`.
+2. Subscribe it to the other service's notifications, in the `initNotifications` of the config of the other service (its process raises them), with its name and a projection that contains the fields it keeps. Write its handler (`on...Notification`) in `<service>.references.service.js`. The first reference of a service also needs `resync` (service, controller, route; every wrapper has it already; a placeholder for now), and a new service its place in the list of `ResyncTargetsService` (`resync.targets.service.test.js` fails when one is missing).
 3. Choose the mode: copy on write with notifications, or join on read. [Data modes](../README.details.md#data-modes-joins-or-notifications) explains both.
 4. If the copied objects are people (students, professors) in a group or a schedule, the new place is filtered in `roles.permissions.js`: a test fills every place of people of the configuration and fails when one is not.
 

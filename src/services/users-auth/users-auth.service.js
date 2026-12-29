@@ -456,8 +456,9 @@ const Private = {
     const requestUrl = _ctx.callerUrl || _ctx.reqUrl;
     const urlPath = `${requestUrl}`.split('?')[0].split('#')[0];
 
-    for (const checkid of [paramID, encodeURIComponent(paramID)]) {
-      const expandRoute = `${route}`.replace(':id', () => checkid);
+    const paramIDs = [paramID, encodeURIComponent(paramID)];
+    for (const id of paramIDs) {
+      const expandRoute = `${route}`.replace(':id', () => id);
 
       // either is equal or it starts with expandedRoute/
       if (urlPath === expandRoute || urlPath.startsWith(`${expandRoute}/`)) {
@@ -481,7 +482,7 @@ const Private = {
    * check portal-admin membership on the configured portal school
    */
   isPortalAdmin: (user) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
+    const portalSchoolID = SchoolsRest.getPortalSchoolID();
     return (
       !!portalSchoolID &&
       user.schools?.some(
@@ -503,12 +504,11 @@ const Private = {
       return null;
     }
 
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    if (!Private.isPortalAdmin(user) || _ctx.tenantID !== portalSchoolID) {
+    if (!Private.isPortalAdmin(user) || !SchoolsRest.isPortalTenant(_ctx)) {
       return null;
     }
 
-    const portalSchool = user.schools.find((school) => school.id === portalSchoolID);
+    const portalSchool = user.schools.find((school) => school.id === _ctx.tenantID);
     return { status: 200, value: true, tenantName: portalSchool.name, tenantVerified: true };
   },
 
@@ -1305,8 +1305,7 @@ const Public = {
    * returns null when valid or an error { status, error }
    */
   validateTenantRoles: (roles, _ctx) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    const isPortalTenant = !!portalSchoolID && _ctx.tenantID === portalSchoolID;
+    const isPortalTenant = SchoolsRest.isPortalTenant(_ctx);
 
     for (const role of roles) {
       const isPortalRole = role === UsersRest.Constants.Roles.PortalAdmin;

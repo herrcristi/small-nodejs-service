@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
+const ResyncSchoolsService = require('../../../services/resync/resync.schools.service.js');
 
 /**
  * the services with a collection for each school: when a school is deleted, each one drops the collection of the school
@@ -17,6 +18,7 @@ const TenantServices = [
   'schedules',
   'events',
   'jobs',
+  'resync',
 ].map((name) => ({
   name,
   collections: name === 'jobs' ? ['jobs', 'jobs-inner'] : [name], // the inner jobs have their own collection
@@ -34,6 +36,10 @@ describe('Schools delete cleanup', function () {
     username: 'pa@testdomain.test',
   };
   const fail = { status: 500, error: { message: 'Test error message', error: new Error('Test error') } };
+
+  // the resync also removes its record of the school (its next times)
+  const stubResync = () =>
+    sinon.stub(ResyncSchoolsService, 'deleteSchoolResync').resolves({ status: 200, value: true });
 
   afterEach(async function () {
     sinon.restore();
@@ -67,6 +73,7 @@ describe('Schools delete cleanup', function () {
    */
   it('should drop the collections of the deleted schools', async () => {
     for (const { name, Database, ReferencesService } of TenantServices) {
+      stubResync();
       const stubDrop = sinon.stub(Database, 'drop').resolves({ status: 200, value: true });
 
       // call: school1 and school2 deleted, school3 changed
@@ -109,6 +116,7 @@ describe('Schools delete cleanup', function () {
    */
   it('should drop the next schools after a failure', async () => {
     for (const { name, Database, ReferencesService } of TenantServices) {
+      stubResync();
       const stubDrop = sinon.stub(Database, 'drop');
       stubDrop.onFirstCall().resolves(fail);
       stubDrop.onSecondCall().resolves({ status: 200, value: true });

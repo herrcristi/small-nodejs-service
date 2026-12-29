@@ -2,11 +2,15 @@
  * Users auth references service: what the logins do when the objects of the other services change
  * the logins keep no objects of the other services, but the login of a deleted user is removed
  * - notification: another service tells about its changes
+ * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
  */
 const CommonUtils = require('../../core/utils/common.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
+const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const UsersRest = require('../rest/users.rest.js');
+const JobsRest = require('../rest/jobs.rest.js');
+const ResyncRest = require('../rest/resync.rest.js');
 const UsersAuthConstants = require('./users-auth.constants.js');
 const UsersAuthService = require('./users-auth.service.js');
 const UsersAuthSessionsService = require('./users-auth.sessions.service.js'); // the sessions and the emailed links
@@ -99,6 +103,38 @@ const Public = {
         );
         return { status: 200, value: false };
     }
+  },
+
+  /**
+   * resync (is internal): the resync service calls it, to remove the logins of the deleted users
+   * resyncInfo: { job, referenceServiceName?, referenceIDs? } (NotificationsUtils.getResyncSchema)
+   *   job: { id, tenantID } the job of the work, created by the resync service, and the school it is in
+   *   referenceServiceName, referenceIDs: only the logins of these users (their notification was lost); without them:
+   *     nothing to do, the logins keep no fields of the users
+   * returns { status: 202, value: { id } } the job, or { status, error }
+   * a placeholder: no login is removed yet, the job ends with 0 changed objects
+   */
+  resync: async (resyncInfo, _ctx) => {
+    // validate
+    const v = NotificationsUtils.getResyncSchema().validate(resyncInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
+    }
+    const jobInfo = v.value.job;
+
+    // 1. start the job; it has already ended when the resync service does not wait for this call anymore
+    const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
+    const rJob = await JobsUtils.startJob(jobConfig, jobInfo, _ctx);
+    if (rJob.error) {
+      return rJob;
+    }
+
+    // 2. there is no work yet: finish the job
+    console.log(`\n${UsersAuthConstants.ServiceName}: the resync is not implemented yet, no login is removed`);
+    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+
+    // 3. the resync service reads the end of the job
+    return { status: 202, value: { id: jobInfo.id } };
   },
 };
 

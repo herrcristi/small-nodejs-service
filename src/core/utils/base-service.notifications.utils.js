@@ -21,17 +21,18 @@ const Constants = {
   MaxSize: 4 * 1000 * 1000,
 };
 
-const SchemaNotificationsObjects = Joi.array().items(
-  Joi.object()
-    .keys({ id: Joi.string().min(1).max(64).required() })
-    .unknown(true)
-);
+const SchemaID = Joi.string().min(1).max(64);
+const SchemaNotificationsObjects = Joi.array().items(Joi.object().keys({ id: SchemaID.required() }).unknown(true));
 const Schema = {
   /**
-   * notification schema
+   * notification schema: the objects of each type
+   * the types: added, modified, removed, or a type of the service that notifies (the users notify roleRemoved)
+   * example: jane is not a student of the school A anymore
+   *   {
+   *     serviceName: 'users',
+   *     roleRemoved: [{ id: 'jane', schools: [{ id: 'A', roles: ['student'] }] }],
+   *   }
    */
-  // the objects of each type: added, modified, removed, or a type of the service that notifies (the users notify
-  // roleRemoved), e.g. { serviceName: 'users', roleRemoved: [{ id: 'U1', schools: [{ id: 'A', roles: ['student'] }] }] }
   Notification: Joi.object()
     .keys({
       serviceName: Joi.string().min(1).max(64).required(),
@@ -40,6 +41,33 @@ const Schema = {
       removed: SchemaNotificationsObjects,
     })
     .pattern(/^[a-z][a-zA-Z]{0,63}$/, SchemaNotificationsObjects),
+
+  /**
+   * resync schema: the resync service calls a service, to update its objects as their references are now
+   * job: the inner job that the service updates while it works, and the tenant (the school) it is in
+   * without the other fields: all the objects of the service, with all their references
+   * with them: only the objects that reference some changed ones (their notification was lost)
+   *   referenceServiceName: the service that has the changed objects
+   *   referenceIDs: the ids of these objects (also of the deleted ones), 5000 at most
+   *   previousIDs: the ones that got another id
+   * example: the class math was renamed, the class art was deleted
+   *   {
+   *     job: { id: 'J1', tenantID: 'school1' },
+   *     referenceServiceName: 'classes',
+   *     referenceIDs: ['math', 'art'],
+   *   }
+   */
+  Resync: Joi.object()
+    .keys({
+      job: Joi.object().keys({ id: SchemaID.required(), tenantID: SchemaID.required() }).required(),
+      referenceServiceName: SchemaID,
+      referenceIDs: Joi.array().items(SchemaID).min(1).max(5000),
+      previousIDs: Joi.array()
+        .items(Joi.object().keys({ id: SchemaID.required(), previousID: SchemaID.required() }))
+        .max(5000),
+    })
+    .and('referenceServiceName', 'referenceIDs')
+    .with('previousIDs', 'referenceIDs'),
 };
 
 const Private = {
@@ -113,7 +141,7 @@ const Public = {
    * objs: the changed objects
    * returns { status, value } or { status, error, failed: [{ subscriber, notification }] }
    *   error: of the first subscriber that failed, failed: all the notifications that were not delivered, with the name of
-   *     their subscriber
+   *     their subscriber (the wrapper of the service gives them to the resync service)
    * example: the class math was renamed, and the students service does not answer
    *   returns {
    *     status: 503,
@@ -136,7 +164,8 @@ const Public = {
       const notifyObjs = objs.map((obj) => CommonUtils.getProjectedObj(obj, projection));
 
       // 2. many objects, or large ones, are sent in several notifications
-      for (const partObjs of Private.getParts(notifyObjs)) {
+      const parts = Private.getParts(notifyObjs);
+      for (const partObjs of parts) {
         const notification = { serviceName: config.serviceName, [notificationType]: partObjs };
         const logNotification = JSON.stringify(notification, CommonUtils.stringifyList, 2);
         console.log(`\n${config.serviceName}: Raise notification ${logNotification}`);
@@ -182,7 +211,7 @@ const Public = {
    * *.rest.js of every service that notifies exposes it
    * not implemented yet: it does nothing and answers success, nobody calls it (the subscribers use subscribe, the
    * synchronous delivery); kept for the asynchronous delivery, like broadcast (not decided yet)
-   * subscriber: { serviceName, callback, projection }
+   * subscriber: { callback, projection }
    */
   consume: async (subscriber, _ctx) => {
     return { status: 200, value: true };
@@ -193,6 +222,13 @@ const Public = {
    */
   getNotificationSchema: () => {
     return Schema.Notification;
+  },
+
+  /**
+   * resync schema
+   */
+  getResyncSchema: () => {
+    return Schema.Resync;
   },
 };
 

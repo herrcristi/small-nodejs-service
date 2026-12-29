@@ -63,7 +63,7 @@ const Public = {
     setupRemote[ProfessorsConstants.ServiceName] = { path: ProfessorsConstants.ApiPath };
 
     // the internal calls (only between services): 'professors-internal' -> '/api/internal_v1/professors'
-    // the notifications are in ProfessorsReferencesService
+    // the notifications and the resync are in ProfessorsReferencesService
     setupLocal[ProfessorsConstants.ServiceNameInternal] = { ...ProfessorsService, ...ProfessorsReferencesService };
     setupRemote[ProfessorsConstants.ServiceNameInternal] = { path: ProfessorsConstants.ApiPathInternal };
   },

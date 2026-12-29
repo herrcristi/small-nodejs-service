@@ -25,5 +25,6 @@ router.route(`${SchedulesConstants.ApiPath}/:id`).patch(SchedulesController.patc
  */
 router.route(`${SchedulesConstants.ApiPathInternal}/get-by-ids`).post(SchedulesController.getAllByIDs); // called from the other services
 router.route(`${SchedulesConstants.ApiPathInternal}/notifications`).post(SchedulesController.notification);
+router.route(`${SchedulesConstants.ApiPathInternal}/resync`).post(SchedulesController.resync); // called from resync
 
 module.exports = router;

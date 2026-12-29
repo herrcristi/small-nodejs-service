@@ -54,5 +54,6 @@ router.route(`${UsersAuthConstants.ApiPathInternal}/validate`).get(UsersAuthCont
 router.route(`${UsersAuthConstants.ApiPathInternal}/check-password`).post(UsersAuthController.checkPassword);
 
 router.route(`${UsersAuthConstants.ApiPathInternal}/notifications`).post(UsersAuthController.notification);
+router.route(`${UsersAuthConstants.ApiPathInternal}/resync`).post(UsersAuthController.resync); // called from resync
 
 module.exports = router;

@@ -13,6 +13,7 @@ const AllLocal = require('./config.services.alllocal.js');
 const AllRemote = require('./config.services.allremote.js');
 const Clusters = require('./config.services.clusters.js');
 const CacheConfig = require('./cache/cache.config.js');
+const ResyncConfig = require('./resync/resync.config.js');
 
 const UsersAuthMiddleware = require('./users-auth/users-auth.middleware.js');
 const Service2ServiceAuthMiddleware = require('./users-auth/service2service-auth.middleware.js');
@@ -73,8 +74,12 @@ const Public = {
    * one process: on the port of the api (SMALL_API_PORT); several: each one on its host
    * (ConfigSettings.getProcessesHost: localhost, or its name for the containers) and its port, from the first port
    * of the processes (ConfigSettings.getProcessesPort), one after the other; the gateway is then on the port of the api
-   * example: 'clusters' -> [{ name: 'accounts', services: [...], host: 'localhost', port: 8180 },
-   *   { name: 'events', ..., host: 'localhost', port: 8181 }, ...]
+   * example: the mode 'clusters'
+   *   returns [
+   *     { name: 'accounts', services: [...], host: 'localhost', port: 8180 },
+   *     { name: 'events', services: [...], host: 'localhost', port: 8181 },
+   *     ...
+   *   ]
    */
   getProcesses: (mode) => {
     const processes = Constants.Modes[mode];
@@ -166,6 +171,16 @@ const Public = {
     }
 
     await RestCommsUtils.init(config);
+
+    // the references of all the services, for the resync service: they are always the same, so no service is asked
+    // { students: [{ fieldName: 'classes[]', service: ClassesRest, projection }, ...], ... }
+    const references = {};
+    const allServices = processes.flatMap((serviceProcess) => serviceProcess.services);
+    for (const service of allServices) {
+      references[service.ServiceName] = service.getReferences();
+    }
+
+    ResyncConfig.initReferences(references);
   },
 
   /**

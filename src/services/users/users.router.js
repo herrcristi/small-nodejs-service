@@ -40,5 +40,6 @@ router.route(`${UsersConstants.ApiPathInternal}/:id/agreements`).post(UsersContr
 router.route(`${UsersConstants.ApiPathInternal}/:id/school`).patch(UsersController.patchSchool); // caled by admin to add/remove user from school
 
 router.route(`${UsersConstants.ApiPathInternal}/notifications`).post(UsersController.notification);
+router.route(`${UsersConstants.ApiPathInternal}/resync`).post(UsersController.resync); // called from resync
 
 module.exports = router;

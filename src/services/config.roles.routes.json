@@ -50,6 +50,9 @@
         "DELETE": ["/api/v1/schools/:id"],
         "PUT": ["/api/v1/schools/:id"],
         "PATCH": ["/api/v1/schools/:id"]
+      },
+      "resync": {
+        "POST": ["/api/v1/resync/:id"]
       }
     },
 
@@ -59,6 +62,9 @@
         "DELETE": ["/api/v1/schools/:id"],
         "PUT": ["/api/v1/schools/:id", "/api/v1/schools/:id/settings"],
         "PATCH": ["/api/v1/schools/:id"]
+      },
+      "resync": {
+        "POST": ["/api/v1/resync/:id"]
       }
     },
 
@@ -84,6 +90,9 @@
         "GET": ["/api/v1/jobs", "/api/v1/jobs/:id"],
         "PUT": ["/api/v1/jobs/:id/state"],
         "PATCH": ["/api/v1/jobs/:id/state"]
+      },
+      "resync": {
+        "POST": ["/api/v1/resync/:id"]
       },
       "classes": {
         "GET": ["/api/v1/classes", "/api/v1/classes/:id"],

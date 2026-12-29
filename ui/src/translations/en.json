@@ -93,6 +93,7 @@
   "job.cancel.success": "The job was cancelled",
   "job.parts": "Parts",
   "job.type.email": "Email",
+  "job.type.resync": "Resync",
   "job.updated": "Last update",
   "job.user": "Created by",
   "job.user.anonymous": "Anonymous",

@@ -2,13 +2,17 @@
  * Users references service: what the users do when the objects of the other services change
  * the users keep their schools (the memberships)
  * - notification: another service tells about its changes
+ * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
  * the references, with the fields that are kept, are in UsersService.getReferences
  */
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
+const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const SchoolsRest = require('../rest/schools.rest.js');
+const JobsRest = require('../rest/jobs.rest.js');
+const ResyncRest = require('../rest/resync.rest.js');
 const UsersConstants = require('./users.constants.js');
 const UsersService = require('./users.service.js');
 
@@ -92,6 +96,38 @@ const Public = {
         );
         return { status: 200, value: false };
     }
+  },
+
+  /**
+   * resync (is internal): the resync service calls it, to update the users as their references are now
+   * resyncInfo: { job, referenceServiceName?, referenceIDs? } (NotificationsUtils.getResyncSchema)
+   *   job: { id, tenantID } the job of the work, created by the resync service, and the school it is in
+   *   referenceServiceName, referenceIDs: only the users of these schools (a changed school, or a lost notification);
+   *     without them: all the users (the regular resync)
+   * returns { status: 202, value: { id } } the job, or { status, error }
+   * a placeholder: no user is updated yet, the job ends with 0 changed objects
+   */
+  resync: async (resyncInfo, _ctx) => {
+    // validate
+    const v = NotificationsUtils.getResyncSchema().validate(resyncInfo);
+    if (v.error) {
+      return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
+    }
+    const jobInfo = v.value.job;
+
+    // 1. start the job; it has already ended when the resync service does not wait for this call anymore
+    const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
+    const rJob = await JobsUtils.startJob(jobConfig, jobInfo, _ctx);
+    if (rJob.error) {
+      return rJob;
+    }
+
+    // 2. there is no work yet: finish the job
+    console.log(`\n${UsersConstants.ServiceName}: the resync is not implemented yet, no user is updated`);
+    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+
+    // 3. the resync service reads the end of the job
+    return { status: 202, value: { id: jobInfo.id } };
   },
 };
 

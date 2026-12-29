@@ -32,6 +32,9 @@ describe('Functional', function () {
   require('./functional.groups.test.js');
   require('./functional.schedules.test.js');
 
+  // the notifications that were lost: sent again, and the check of all the references
+  require('./functional.resync.test.js');
+
   // the flows of the accounts: signup, invite, login, validate, logout, reset password, the routes of each role
   require('./functional.users-auth.test.js');
 

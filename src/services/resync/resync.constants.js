@@ -1,0 +1,53 @@
+/**
+ * Constants file
+ */
+const WebConstants = require('../../web-server/web-server.constants.js');
+
+const Public = {
+  // paths
+  ApiPath: `${WebConstants.BaseApiPath}/resync`,
+  ApiPathInternal: `${WebConstants.BaseApiPathInternal}/resync`,
+
+  // service name; the failed notifications have their own collection for each school: resync_<school id>
+  ServiceName: 'resync',
+  ServiceNameInternal: 'resync-internal',
+  GlobalName: 'resync-global', // one collection for all the schools, with one record for each (ResyncSchoolsService)
+
+  // type (of the target of its events, and of its jobs)
+  Type: 'resync',
+
+  // the texts of a job at its end, for the services that do the work (JobsUtils.finishJob)
+  JobMessages: { success: 'jobs.resync.changed', failed: 'jobs.resync.failed' },
+
+  // the most ids of one call of a target service: it reads all these objects, then updates its own objects, each one
+  // once (with 10 calls of 1000 ids an object that references 10 of them can be written 10 times)
+  ChunkSize: 5000,
+
+  // how long a failed notification is kept, in seconds (a TTL index of the database); the regular resync of the school
+  // updates what it was about
+  ExpiresIn: 7 * 24 * 60 * 60,
+
+  // all the times below are in ms
+
+  // the regular works run every minute (notifyAllSchools, resyncAllSchools); when something fails, the next time is in
+  // 5 minutes, and it is done again then
+  TimerInterval: 60 * 1000,
+  TimerRetryInterval: 3 * 60 * 1000,
+
+  // all the references of a school are resynced this long after its last resync
+  ResyncDelay: 7 * 24 * 60 * 60 * 1000,
+
+  // a target service answers before its work: the resync service reads the job of the work after PollInterval, then
+  // less and less often, every MaxPollInterval at most
+  // when nothing changed in the job for InactivityTimeout the resync service does not wait anymore: one step of the
+  // work can have a few calls, each one of 30 s at most
+  PollInterval: 1000,
+  MaxPollInterval: 5 * 1000,
+  InactivityTimeout: 2 * 60 * 1000,
+
+  // only one process works on a school at a time: it locks the school for this long, and longer at each step; when the
+  // process stops in the middle, the lock expires after this time
+  LockTime: 5 * 60 * 1000,
+};
+
+module.exports = { ...Public };

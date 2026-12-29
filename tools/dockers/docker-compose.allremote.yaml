@@ -143,6 +143,13 @@ services:
       context: ../../src
       dockerfile: services/jobs/jobs.Dockerfile
 
+  resync:
+    <<: *process
+    image: small-allremote/resync
+    build:
+      context: ../../src
+      dockerfile: services/resync/resync.Dockerfile
+
   # the gateway: the port of the api, the only one published; the proxies in front of it are the ones of the shell
   gateway:
     <<: *user
@@ -169,3 +176,4 @@ services:
       - groups
       - schedules
       - jobs
+      - resync

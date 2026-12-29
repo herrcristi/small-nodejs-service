@@ -770,7 +770,8 @@ describe('Users Auth Service', function () {
 
       // check: the role is added on the selected school
       chai.expect(stubSchool.callCount).to.equal(0); // the selected school, no lookup
-      for (const call of stubPatchSchool.getCalls()) {
+      const patchCalls = stubPatchSchool.getCalls();
+      for (const call of patchCalls) {
         chai.expect(call.args[1]).to.deep.equal({ add: { schools: [{ id: _ctx.tenantID, roles: ['admin'] }] } });
       }
     }).timeout(10000);

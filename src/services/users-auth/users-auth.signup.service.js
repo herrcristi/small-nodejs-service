@@ -66,8 +66,7 @@ const Private = {
    * returns { status, value: _ctx of the school } or { status, error }
    */
   getSchoolCtxForPortalInvite: async (objInfo, _ctx) => {
-    const portalSchoolID = process.env.SMALL_API_PORTAL_SCHOOL_ID;
-    if (!portalSchoolID || _ctx.tenantID !== portalSchoolID) {
+    if (!SchoolsRest.isPortalTenant(_ctx)) {
       const msg = 'An invitation is for the selected school; only a portal admin can name another school';
       return { status: 403, error: { message: msg, error: new Error(msg) } };
     }

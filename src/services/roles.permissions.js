@@ -468,7 +468,8 @@ const Search = {
     const fields = [];
     for (const condition of filter?.$and || []) {
       // the field of the condition, and the ones of its $or
-      for (const part of [condition, ...(condition.$or || [])]) {
+      const parts = [condition, ...(condition.$or || [])];
+      for (const part of parts) {
         const names = Object.keys(part);
         fields.push(...names);
       }

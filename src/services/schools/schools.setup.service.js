@@ -10,7 +10,7 @@ const Public = {
    * ensure the configured portal school exists and remains active
    */
   init: async () => {
-    const id = process.env.SMALL_API_PORTAL_SCHOOL_ID;
+    const id = SchoolsRest.getPortalSchoolID();
     // the events of the start are done by the setup user
     const setupUser = EventsRest.Constants.NoLoginUsers.Setup;
     const _ctx = { reqID: 'SchoolsSetup', lang: 'en', userID: setupUser, username: setupUser };

@@ -1,0 +1,82 @@
+const sinon = require('sinon');
+const chai = require('chai');
+
+const TestsUtils = require('../../tests.utils.js');
+
+const JobsRest = require('../../../services/rest/jobs.rest.js');
+
+/**
+ * the resync of the services that keep references: a placeholder, it answers and ends its job, nothing is updated
+ */
+describe('Resync Subscribers', function () {
+  const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
+  const names = ['users', 'users-auth', 'admins', 'students', 'professors', 'groups', 'schedules'];
+  const getService = (name) => require(`../../../services/${name}/${name}.references.service.js`);
+
+  before(async function () {});
+
+  beforeEach(async function () {});
+
+  afterEach(async function () {
+    sinon.restore();
+  });
+
+  after(async function () {});
+
+  /**
+   * some changed objects, or all the references: the job ends with 0 changed objects
+   */
+  it('should end the job without a change', async () => {
+    for (const name of names) {
+      for (const referencesInfo of [{ referenceServiceName: 'classes', referenceIDs: ['math'] }, {}]) {
+        const res = await TestsUtils.resync(getService(name), referencesInfo, _ctx);
+        chai.expect(res, name).to.deep.equal({ state: 'success', count: 0, updatesCount: 0 });
+      }
+    }
+  }).timeout(10000);
+
+  /**
+   * the answer has the job, which is updated in its own school (the one of who asked for the resync)
+   */
+  it('should answer with the job', async () => {
+    for (const name of names) {
+      const stubPut = sinon.stub(JobsRest, 'put').resolves({ status: 200, value: {} });
+      const res = await getService(name).resync({ job: { id: 'J1', tenantID: 'portal' } }, _ctx);
+      chai.expect(res, name).to.deep.equal({ status: 202, value: { id: 'J1' } });
+
+      // the start, then the end
+      const updates = stubPut.args.map(([id, { state }, ctx]) => [id, state, ctx.tenantID]);
+      chai.expect(updates, name).to.deep.equal([
+        ['J1', 'started', 'portal'],
+        ['J1', 'success', 'portal'],
+      ]);
+      sinon.restore();
+    }
+  }).timeout(10000);
+
+  /**
+   * not valid, without a school, or a job that has already ended: the job is not finished
+   */
+  it('should refuse the other calls', async () => {
+    const job = { id: 'J1', tenantID: 'school1' };
+    for (const name of names) {
+      const service = getService(name);
+      const stubPut = sinon.stub(JobsRest, 'put').resolves({ status: 409, error: { message: 'Ended' } });
+
+      // not valid: without a job, the ids without their service
+      chai.expect((await service.resync({}, _ctx)).status, name).to.equal(400);
+      chai.expect((await service.resync({ job, referenceIDs: ['math'] }, _ctx)).status, name).to.equal(400);
+
+      // without a school (the users and the logins are not in a school)
+      if (!name.startsWith('users')) {
+        chai.expect((await service.resync({ job }, { ..._ctx, tenantID: null })).status, name).to.equal(400);
+      }
+      chai.expect(stubPut.callCount, name).to.equal(0);
+
+      // the job has ended
+      chai.expect((await service.resync({ job }, _ctx)).status, name).to.equal(409);
+      chai.expect(stubPut.callCount, name).to.equal(1);
+      sinon.restore();
+    }
+  }).timeout(10000);
+});

@@ -642,6 +642,35 @@ const Public = {
       res.end();
     }
   },
+
+  /**
+   * resync (internal): called by the resync service, to update the users as their references are now; it answers before
+   * the work
+   */
+  resync: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = UsersConstants.ServiceName;
+
+    try {
+      console.log(
+        `\n${_ctx.serviceName}: Resync called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+      );
+
+      // resync
+      const r = await UsersReferencesService.resync(req.body, _ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
 };
 
 module.exports = { ...Public };

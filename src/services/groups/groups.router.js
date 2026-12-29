@@ -25,5 +25,6 @@ router.route(`${GroupsConstants.ApiPath}/:id`).patch(GroupsController.patch);
  */
 router.route(`${GroupsConstants.ApiPathInternal}/get-by-ids`).post(GroupsController.getAllByIDs); // called from the other services
 router.route(`${GroupsConstants.ApiPathInternal}/notifications`).post(GroupsController.notification);
+router.route(`${GroupsConstants.ApiPathInternal}/resync`).post(GroupsController.resync); // called from resync
 
 module.exports = router;

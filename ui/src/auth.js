@@ -67,7 +67,8 @@ export function getRolesPermissions(tenantID, loginData) {
     const rolesPages = (school?.roles || []).map((role) => RolesPages[role]).filter((pages) => pages);
 
     const permissions = { hideFields: school?.hideFields || {} };
-    for (const page of new Set(Object.values(RolesPages).flatMap(({ read }) => read))) {
+    const allPages = new Set(Object.values(RolesPages).flatMap(({ read }) => read));
+    for (const page of allPages) {
       permissions[page] = {
         read: rolesPages.some(({ read }) => read.includes(page)) ? 1 : 0,
         write: rolesPages.some(({ write }) => write.includes(page)) ? 1 : 0,

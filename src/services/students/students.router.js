@@ -24,6 +24,7 @@ router.route(`${StudentsConstants.ApiPath}/:id`).patch(StudentsController.patch)
  */
 router.route(`${StudentsConstants.ApiPathInternal}/get-by-ids`).post(StudentsController.getAllByIDs); // called from the other services
 router.route(`${StudentsConstants.ApiPathInternal}/notifications`).post(StudentsController.notification);
+router.route(`${StudentsConstants.ApiPathInternal}/resync`).post(StudentsController.resync); // called from resync
 router.route(`${StudentsConstants.ApiPathInternal}/relink-traces`).post(StudentsController.relinkTraces); // called from the invite
 
 module.exports = router;
