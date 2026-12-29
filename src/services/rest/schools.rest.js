@@ -17,6 +17,21 @@ const Private = {
 
 const Public = {
   /**
+   * the id of the Portal School, from the configuration of the backend
+   */
+  getPortalSchoolID: () => {
+    return process.env.SMALL_API_PORTAL_SCHOOL_ID;
+  },
+
+  /**
+   * if the tenant is the Portal School
+   */
+  isPortalTenant: (_ctx) => {
+    const portalSchoolID = Public.getPortalSchoolID();
+    return !!portalSchoolID && _ctx.tenantID === portalSchoolID;
+  },
+
+  /**
    * get all
    * queryParams
    */

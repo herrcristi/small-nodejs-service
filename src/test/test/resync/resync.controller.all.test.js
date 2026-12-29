@@ -17,7 +17,7 @@ describe('Resync Controller', function () {
   // the routes: the service and its function that each one calls, and its parameters
   const saved = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
   const routes = [
-    { path: `${ResyncConstants.ApiPath}/school1`, service: ResyncService, fn: 'resyncSchool', params: ['school1'] },
+    { path: `${ResyncConstants.ApiPath}/school1`, service: ResyncService, fn: 'resyncOneSchool', params: ['school1'] },
     { path: ResyncConstants.ApiPathInternal, service: ResyncService, fn: 'post', body: saved, params: [saved] },
     {
       path: `${ResyncConstants.ApiPathInternal}/notifications`,

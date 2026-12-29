@@ -1,8 +1,8 @@
 /**
  * Resync service
  *
- * a service calls it from its own wrapper (raiseNotification), when a subscriber did not get its notification (post), or
- * for a change that is not notified because very many objects can reference it (startResync); see resync.service.js
+ * a service calls it from its own wrapper (raiseNotification), when a subscriber did not get its notification (post);
+ * see resync.service.js
  */
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
@@ -20,7 +20,7 @@ const Private = {
    *   notification: { serviceName: 'users', modified: [{ id: 'jane', name: 'Janet', schools: [{ id: 'A' }] }] }
    *   returns:      { serviceName: 'users', targetServiceName: 'students', objs: [{ id: 'jane', schoolsIDs: ['A'] }] }
    */
-  getObjInfo: (subscriber, notification) => {
+  getResyncInfo: (subscriber, notification) => {
     const { serviceName, ...objsByType } = notification; // { added?, modified?, removed?, ... }
     const allObjs = Object.values(objsByType).flat();
 
@@ -41,11 +41,11 @@ const Private = {
   },
 
   /**
-   * if a failed notification is saved; not for:
+   * if a subscriber is a service that the resync service calls later; not:
    * - the cache of the process of the service (a subscriber without a name): it is not another service
    * - the resync service itself: it looks regularly for the schools that were deleted
    */
-  isSaved: (subscriber) => {
+  isResyncTarget: (subscriber) => {
     return !!subscriber && subscriber !== ResyncConstants.ServiceName;
   },
 };
@@ -61,47 +61,28 @@ const Public = {
   post: async (failed, _ctx) => {
     let failure = null; // the first failure (the next subscribers are still done)
     for (const { subscriber, notification } of failed) {
-      if (!Private.isSaved(subscriber)) {
+      if (!Private.isResyncTarget(subscriber)) {
         continue;
       }
 
       // only the ids are saved
-      const objInfo = Private.getObjInfo(subscriber, notification);
+      const resyncInfo = Private.getResyncInfo(subscriber, notification);
       let r = null;
       try {
-        r = await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, objInfo, _ctx);
+        r = await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, resyncInfo, _ctx);
       } catch (e) {
         // the resync service is in the same process and it has thrown: a failure like the others
         r = { status: 500, error: { message: e.message, error: e } };
       }
       if (r.error) {
         console.log(
-          `\n${objInfo.serviceName}: the failed notification for ${subscriber} was not saved: ${r.status} ${r.error.message}`
+          `\n${resyncInfo.serviceName}: the failed notification for ${subscriber} was not saved: ${r.status} ${r.error.message}`
         );
         failure ??= r;
       }
     }
 
     return failure || { status: 201, value: true };
-  },
-
-  /**
-   * start a resync (is internal): for a change that is not notified, because very many objects can reference it
-   * the resync service saves the change and answers; after the answer it calls the target service, that updates its own
-   * objects
-   * serviceName: the service that has the change, targetServiceName: the service that references it
-   * objs: the changed objects
-   * returns { status, value } or { status, error }: the change was not saved and nobody is called; it never throws
-   * example: the school A was renamed, its users have to be updated: startResync('schools', 'users', [{ id: 'A' }])
-   */
-  startResync: async (serviceName, targetServiceName, objs, _ctx) => {
-    const objInfo = { serviceName, targetServiceName, startResync: true, objs: objs.map(({ id }) => ({ id })) };
-    try {
-      return await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, objInfo, _ctx);
-    } catch (e) {
-      // the resync service is in the same process and it has thrown: a failure like the others
-      return { status: 500, error: { message: e.message, error: e } };
-    }
   },
 
   /**

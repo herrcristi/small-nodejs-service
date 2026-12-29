@@ -18,7 +18,7 @@ require('./resync.schools.service.test.js');
 require('./resync.jobs.service.test.js');
 require('./resync.targets.service.test.js');
 require('./resync.notifications.service.test.js');
-require('./resync.full.service.test.js');
+require('./resync.all.service.test.js');
 require('./resync.service.test.js');
 
 // the services that keep references: their resync (placeholders)

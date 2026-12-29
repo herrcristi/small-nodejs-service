@@ -62,8 +62,9 @@ const Public = {
 
   /**
    * post (is internal)
-   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, innerJobs: [inner job] }
+   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, id?, innerJobs: [inner job] }
    *   isInternal: a work between two services, that is not shown on the Jobs page
+   *   id: only of an internal job that is tried again and again: the new job replaces the one of the last try
    *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
    *   in percents (100 in all, or none has it: equal parts)
    *   titleID, messageID: texts of src/translations (or the texts themselves), with the values of params in them

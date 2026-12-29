@@ -35,12 +35,12 @@ const Public = {
   },
 
   /**
-   * get collection of the schools: the next times of each one, all in one collection (the only one the timers read)
+   * get the global collection: one record for each school (the timers read only this one to know what they have to do)
    */
-  schoolsCollection: async (_ctx) => {
-    const collName = ResyncConstants.SchoolsName;
+  globalCollection: async (_ctx) => {
+    const collName = ResyncConstants.GlobalName;
 
-    await Public.createSchoolsIndexes(collName, _ctx);
+    await Public.createGlobalIndexes(collName, _ctx);
     return Private.DB?.collection(collName);
   },
 
@@ -76,9 +76,9 @@ const Public = {
   },
 
   /**
-   * index: the schools
+   * index: the global collection
    */
-  createSchoolsIndexes: async (collName, _ctx) => {
+  createGlobalIndexes: async (collName, _ctx) => {
     const addIndex = await DBMgr.addIndexes(Private.DB, collName, _ctx);
     if (!addIndex) {
       return;

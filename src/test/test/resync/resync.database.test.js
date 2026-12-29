@@ -18,7 +18,7 @@ describe('Resync Database', function () {
   after(async function () {});
 
   /**
-   * the collection of the notifications is per tenant, the one of the schools is one for all of them
+   * the collection of the notifications is per tenant, the global one is for all the schools
    */
   it('should add the indexes of the collections', async () => {
     // no school
@@ -39,17 +39,17 @@ describe('Resync Database', function () {
       [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
     ]);
 
-    // the schools
+    // the global one
     collection.createIndex.resetHistory();
-    chai.expect(await ResyncDatabase.schoolsCollection(_ctx)).to.equal(collection);
-    chai.expect(stubIndexes.lastCall.args[1]).to.equal('resync-schools');
+    chai.expect(await ResyncDatabase.globalCollection(_ctx)).to.equal(collection);
+    chai.expect(stubIndexes.lastCall.args[1]).to.equal('resync-global');
     chai.expect(collection.createIndex.args).to.deep.equal([[{ id: 1 }, { unique: true }]]);
 
     // they are added once
     stubIndexes.resolves(false);
     collection.createIndex.resetHistory();
     await ResyncDatabase.collection(_ctx);
-    await ResyncDatabase.schoolsCollection(_ctx);
+    await ResyncDatabase.globalCollection(_ctx);
     chai.expect(collection.createIndex.callCount).to.equal(0);
 
     // as before the test: no database

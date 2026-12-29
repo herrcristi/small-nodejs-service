@@ -5,7 +5,10 @@
  * creates the job, and reads it until its end
  * - the resync of all the references of a school has one job, with an inner job for each target service; the admins see
  *   it on the Jobs page
- * - the failed notifications have a job for each call, that the admins do not see (isInternal)
+ * - the failed notifications have a job for each call, that the admins do not see (isInternal); a resync that is done
+ *   again for the services that failed too
+ *   these can be tried every minute: for JobReuseTime a new try uses the same id, so its job replaces the one of the
+ *   last try (getInternalJobID)
  *
  * innerJob: { id, jobID, targetServiceName, _ctx }
  *   id: the inner job that the target service updates, jobID: the job it is in
@@ -29,13 +32,25 @@ const Private = {
   },
 
   /**
+   * the id of an internal job: the same one for JobReuseTime (3 hours), then another one
+   * name: 'all', or the name of a target service
+   * example: 'students' from 09:00 to 11:59 -> 'resync-students-2026-12-30T09:00:00.000Z'
+   *   at 12:00 -> 'resync-students-2026-12-30T12:00:00.000Z'
+   */
+  getInternalJobID: (name) => {
+    const { ServiceName, JobReuseTime } = ResyncConstants;
+    const startTime = Math.floor(Date.now() / JobReuseTime) * JobReuseTime;
+    return `${ServiceName}-${name}-${new Date(startTime).toISOString()}`;
+  },
+
+  /**
    * post a job with an inner job for each target service
-   * jobInfo: { titleID, params?, isInternal? }, targetsNames: ['users', 'students', ...]
+   * jobInfo: { titleID, params?, isInternal?, id? }, targetsNames: ['users', 'students', ...]
    * returns { status, value: { id, innerJobs: [innerJob] } } or { status, error }; it never throws
    */
   postJob: async (jobInfo, targetsNames, _ctx) => {
     const innerJobs = targetsNames.map((name) => ({ titleID: `jobs.resync.${name}` }));
-    const job = { jobType: ResyncConstants.JobType, ...jobInfo, innerJobs };
+    const job = { jobType: ResyncConstants.Type, ...jobInfo, innerJobs };
     let r = null;
     try {
       r = await JobsRest.post(job, _ctx);
@@ -63,21 +78,28 @@ const Public = {
    * post the job of the resync of all the references of a school
    * school: { id, name }, targetsNames: the services that are called, in their order
    * _ctx: the context of who asked for the resync
+   * options: { isRetry? } true: only the services that failed are called again, and the admins do not see it
    * returns { status, value: { id, innerJobs: [innerJob] } } or { status, error }
    * example: targetsNames: ['users', 'students']
    *   value: { id: 'J1', innerJobs: [{ id: 'J2', targetServiceName: 'users', ... }, { id: 'J3', ... }] }
    */
-  post: async (school, targetsNames, _ctx) => {
+  post: async (school, targetsNames, _ctx, options = null) => {
     const jobInfo = { titleID: 'jobs.resync', params: { school: school.name } };
+    if (options?.isRetry) {
+      Object.assign(jobInfo, { isInternal: true, id: Private.getInternalJobID('all') });
+    }
+
     return await Private.postJob(jobInfo, targetsNames, _ctx);
   },
 
   /**
-   * post the job of a call for some failed notifications; the admins do not see it, there can be one every few minutes
+   * post the job of a call for some failed notifications; the admins do not see it
+   * a school has one for each target service (getInternalJobID)
    * returns { status, value: innerJob } or { status, error }
    */
   postInternal: async (targetServiceName, _ctx) => {
-    const jobInfo = { titleID: 'jobs.resync.notifications', isInternal: true };
+    const id = Private.getInternalJobID(targetServiceName);
+    const jobInfo = { titleID: 'jobs.resync.notifications', isInternal: true, id };
     const r = await Private.postJob(jobInfo, [targetServiceName], _ctx);
     return r.error ? r : { status: 201, value: r.value.innerJobs[0] };
   },
@@ -101,7 +123,14 @@ const Public = {
     }
 
     const { modifiedCount, innerJobs } = r.value;
-    const { state, params } = innerJobs.find(({ id }) => id === innerJob.id);
+    const job = innerJobs.find(({ id }) => id === innerJob.id);
+    if (!job) {
+      // the job of another try, with the same id: an older one (a late answer of the database), or a newer one (another
+      // process has the school now, waitForEnd finds it out)
+      return Private.error(409, `The job ${innerJob.jobID} is of another try`);
+    }
+
+    const { state, params } = job;
     return { status: 200, value: { state, params, modifiedCount } };
   },
 

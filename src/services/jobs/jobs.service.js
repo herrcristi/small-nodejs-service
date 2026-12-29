@@ -124,6 +124,7 @@ const Validators = {
   Post: Schema.Texts.fork(['titleID'], (x) => x.required() /*make required */).keys({
     jobType: Joi.string().trim().min(1).max(64).required(), // the kind of work, for its display in the UI
     isInternal: Joi.boolean(), // only for the services: it is not in the lists of the jobs
+    id: Joi.string().min(1).max(64).when('isInternal', { is: true, otherwise: Joi.forbidden() }), // see post
     innerJobs: Utils.getInnerJobsSchema(
       Schema.InnerJob.keys({ innerJobs: Utils.getInnerJobsSchema(Schema.InnerJob) })
     ).required(),
@@ -226,6 +227,20 @@ const Private = {
     }
     const ended = JobsUtils.getProjectedJob({ ...value, ...rEnd.value });
     return { status: 200, value: { ...ended, jobID: objID } };
+  },
+
+  /**
+   * delete a job with its inner jobs; a job that does not exist is not an error
+   * returns { status, value: deleted count of jobs } or { status, error }
+   */
+  deleteJob: async (configs, jobID, _ctx) => {
+    const r = await DbOpsUtils.deleteAll(configs.jobs, { filter: { id: jobID } }, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    const rInnerJobs = await DbOpsUtils.deleteAll(configs.innerJobs, { filter: { jobID } }, _ctx);
+    return rInnerJobs.error ? rInnerJobs : r;
   },
 
   /**
@@ -425,10 +440,12 @@ const Public = {
 
   /**
    * post: a job with all its inner jobs, none started (an inner job is not added later: the percentage would go back)
-   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, innerJobs: [inner job] }
+   * objInfo: { jobType, titleID, messageID?, params?, isInternal?, id?, innerJobs: [inner job] }
    *   inner job: { titleID, messageID?, params?, parentQuota?, innerJobs? } parentQuota: the part of its parent that it is,
    *   in percents
    *   isInternal: a work between two services, that the admins do not follow: it is not in the lists
+   *   id: only of an internal job, for a work that is tried again and again: the new job replaces the one of the last
+   *   try, so there is only one. Its inner jobs have new ids: a work of the last try that still runs can not change them
    * example: a work in two parts, the second one has two parts too
    *   objInfo: {
    *     jobType: 'resync',
@@ -455,10 +472,19 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
     }
-    const { innerJobs, ...jobInfo } = v.value; // the validated value: converted, no unknown keys
+    const { innerJobs, id, ...jobInfo } = v.value; // the validated value: converted, no unknown keys
+    const configs = await JobsDatabase.getConfigs(_ctx);
+
+    // the job of the last try is replaced
+    if (id) {
+      const rDelete = await Private.deleteJob(configs, id, _ctx);
+      if (rDelete.error) {
+        return rDelete;
+      }
+    }
 
     // the job and its inner jobs, of both levels
-    const jobID = CommonUtils.uuidc();
+    const jobID = id || CommonUtils.uuidc();
     const job = {
       ...jobInfo,
       id: jobID,
@@ -478,7 +504,6 @@ const Public = {
     });
 
     // the inner jobs first: a job that is seen always has them
-    const configs = await JobsDatabase.getConfigs(_ctx);
     const rInnerJobs = await DbOpsUtils.postAll(configs.innerJobs, newInnerJobs, _ctx);
     const r = rInnerJobs.error ? rInnerJobs : await DbOpsUtils.post(configs.jobs, newJob, _ctx);
 

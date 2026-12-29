@@ -125,7 +125,7 @@ const Public = {
     await (await EventsDatabase.collection(_ctx)).deleteMany();
     await (await SchoolsDatabase.collection(_ctx)).deleteMany();
     await (await UsersDatabase.collection(_ctx)).deleteMany();
-    await (await ResyncDatabase.schoolsCollection(_ctx)).deleteMany();
+    await (await ResyncDatabase.globalCollection(_ctx)).deleteMany();
     if (_ctx.tenantID) {
       await (await EventsDatabase.collection(_ctx)).deleteMany();
       await (await JobsDatabase.collection(_ctx)).deleteMany();

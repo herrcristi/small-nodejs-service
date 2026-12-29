@@ -633,14 +633,14 @@ A subscriber can be stopped, or its database can fail, for longer than the retri
 
 > **Current state.** The resync service is complete, but the `resync` function of the services that it calls (users, users-auth, admins, students, professors, groups, schedules) is a placeholder: it checks the call and ends its job with 0 changed objects. So a notification that was lost is not repaired yet, and the referenced object is stale until the next change.
 
-**1. The notification is saved and sent later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
+**1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
 ```js
 // the class math was renamed while the schedules were stopped
 { referenceServiceName: 'classes', targetServiceName: 'schedules', referenceID: 'math', expiresAt: ... }
 ```
 
-Every minute the resync service looks for the schools with saved notifications and calls the target services, with up to 5000 ids in a call. It creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
+Every minute the resync service looks for the schools with saved notifications (`hasNotifications` in the record of the school), goes through them 5000 at a time, and calls the target services with the ids. It creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
 
 ```js
 // POST /api/internal_v1/schedules/resync
@@ -648,9 +648,12 @@ Every minute the resync service looks for the schools with saved notifications a
 // the answer: 202, and the job J1 tells how the work goes and how it ended
 ```
 
-The resync service reads the job every 1 to 5 s, and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 2 minutes, keeps its notifications and is called again 5 minutes later; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
+The resync service reads the job every 1 to 5 s, and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 2 minutes, keeps its notifications and is called again the next minute, until it succeeds; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs, and for 3 hours a new try replaces the job of the last one, then it has a new job. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
 
 **2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
+
+- When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.
+- The services that failed (`failedTargets`) are called again every minute, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not tried again before its regular time.
 
 An admin starts it at any time: a school admin for its school, a portal admin for any school. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of who asked (of a portal admin: in the Portal School), and cancelling it stops the resync.
 
@@ -658,7 +661,7 @@ An admin starts it at any time: a school admin for its school, a portal admin fo
 curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync/$TENANT_ID"
 ```
 
-- **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-schools`) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
+- **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
 - **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of an admin has only the id of the school.
 
 #### Caveats
@@ -1255,6 +1258,8 @@ curl --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$AP
 A job follows a long work: how far it is and how it ended. The jobs service does no work itself. The service that does the work (its caller) creates the job, does the work, and updates the job (`src/services/rest/jobs.rest.js`). Only services create and update jobs. School admins see the jobs of their school on the Jobs page, and can cancel them; portal admins the ones of the Portal School.
 
 **The jobs of today** are the emails: an invitation, a setup link, the reset of a password (`jobType` `email`, `src/services/users-auth/users-auth.emails.service.js`). An email a portal admin asked for, and an email without a school (the reset), have their job in the Portal School; the others in their school. The email is sent also when the jobs service does not answer, and it is not sent when its job was cancelled before. The resync of the references of a school (`jobType` `resync`) has a job too, with an inner job for each kind of object: in the school for the regular one (created by `system`) and for its admin, in the Portal School for a portal admin.
+
+A job that only the services need is internal (`isInternal`): it is not on the Jobs page, and it is removed after a day. When its work is tried again and again it has an `id` given by its caller: the new job replaces the one of the last try. Its inner jobs have new ids, so a work of the last try that still runs can not change them, and stops at its next update.
 
 **The user** (`user`: `{ id, username }`) is who created the job, as in an event: the logged-in user of the request, `anonymous` for a public form (the reset of a password), or `system` for what no user asked (the start, a regular task). The jobs service sets it, the caller does not give it.
 

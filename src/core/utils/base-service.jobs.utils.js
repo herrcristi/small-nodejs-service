@@ -23,8 +23,9 @@
  */
 
 const Constants = {
-  // the answers of the jobs service for a job that has ended: 409 it has failed or succeeded, 410 it was cancelled
-  EndedStatuses: [409, 410],
+  // the answers of the jobs service for a job that has ended: 409 it has failed or succeeded, 410 it was cancelled, 404
+  // it was removed (its school was deleted, or the work was started again with another job)
+  EndedStatuses: [404, 409, 410],
 
   // the most percents of a job whose work still runs: 100 is only for the end
   MaxPercentage: 99,
@@ -62,7 +63,7 @@ const Public = {
    *   messages: { success, failed } the texts of the job at its end (messageID), success has the param count
    * jobInfo: { id, tenantID } the job, and the school it is in (it can be another one than the school of the work)
    * returns { status, value: job } or { status, error }: the job could not be started, so the work must not be done
-   *   (409 or 410: it has already ended, the call arrived too late)
+   *   (404, 409 or 410: it has already ended, the call arrived too late)
    *   job: { config, id, _ctx } for updateJob and finishJob
    */
   startJob: async (config, jobInfo, _ctx) => {

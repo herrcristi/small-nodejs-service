@@ -125,25 +125,4 @@ describe('Resync Rest', function () {
       chai.expect(stubByIDs.lastCall.args).to.deep.equal([`${name}-internal`, ['id1'], { id: 1 }, _ctx, options]);
     }
   }).timeout(10000);
-
-  /**
-   * a change that is not notified: the resync service is asked to call the target service; it never throws
-   */
-  it('should start a resync', async () => {
-    const stub = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 1 });
-
-    // call: only the ids are sent
-    const res = await ResyncRest.startResync('schools', 'users', [{ id: 'A', name: 'College' }], _ctx);
-
-    // check
-    chai.expect(res).to.deep.equal({ status: 201, value: 1 });
-    const objInfo = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
-    chai.expect(stub.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
-
-    // the resync service is in the same process and it throws
-    stub.rejects(new Error('Stopped'));
-    const rFailed = await ResyncRest.startResync('schools', 'users', [{ id: 'A' }], _ctx);
-    chai.expect(rFailed.status).to.equal(500);
-    chai.expect(rFailed.error.message).to.equal('Stopped');
-  }).timeout(10000);
 });

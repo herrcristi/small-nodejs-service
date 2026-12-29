@@ -16,7 +16,7 @@ const ResyncTargetsService = require('../../../services/resync/resync.targets.se
 describe('Resync Targets Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
   const services = ConfigServices.Constants.Modes.alllocal[0].services;
-  const lockedSchool = { id: 'school1', lastSavedID: 'N1', lockID: 'L1' };
+  const lockedSchool = { id: 'school1', lockID: 'L1' };
   const jobCtx = { reqID: 'testReq', lang: 'en', tenantID: 'portal', userID: 'pa1' };
   const innerJob = { id: 'J2', jobID: 'job1', targetServiceName: 'students', _ctx: jobCtx };
   const referencesInfo = { referenceServiceName: 'classes', referenceIDs: ['math'] };
@@ -75,7 +75,7 @@ describe('Resync Targets Service', function () {
    * the services that have references, in the order of the services
    */
   it('should get the services with references', async () => {
-    const names = ResyncTargetsService.getTargetsNames('school1');
+    const names = ResyncTargetsService.getTargetsNames(_ctx);
     chai.expect(names).to.deep.equal(['users', 'admins', 'professors', 'students', 'groups', 'schedules']);
 
     const references = getReferences();
@@ -87,8 +87,12 @@ describe('Resync Targets Service', function () {
    * the Portal School: only the users (the other services have nothing there)
    */
   it('should call only the users service in the Portal School', async () => {
-    const names = ResyncTargetsService.getTargetsNames(process.env.SMALL_API_PORTAL_SCHOOL_ID);
-    chai.expect(names).to.deep.equal(['users']);
+    const portalCtx = { ..._ctx, tenantID: SchoolsRest.getPortalSchoolID() };
+    chai.expect(ResyncTargetsService.getTargetsNames(portalCtx)).to.deep.equal(['users']);
+
+    // without a Portal School in the configuration no tenant is the Portal School
+    sinon.stub(process, 'env').value({ ...process.env, SMALL_API_PORTAL_SCHOOL_ID: '' });
+    chai.expect(SchoolsRest.isPortalTenant({ ..._ctx, tenantID: '' })).to.equal(false);
   }).timeout(10000);
 
   /**

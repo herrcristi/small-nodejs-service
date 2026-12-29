@@ -103,7 +103,7 @@ The session and the user of a request are cached (`src/services/cache/`) in the 
 ## Tenancy in the data
 
 - **Global collections:** schools, users, and users-auth (the memberships are stored in the user).
-- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`, the notifications that could not be delivered in `resync_<tenantID>`), each with its own indexes. The time of the next resync of each school is in one collection for all of them, `resync-schools`.
+- **Per-school collections:** admins, students, professors, classes, locations, groups, schedules, events, and jobs, named from the service and the tenant (`<service>_<tenantID>`; the inner jobs in `jobs-inner_<tenantID>`, the notifications that could not be delivered in `resync_<tenantID>`), each with its own indexes. What the resync service has to do for each school, and when, is in one collection for all of them, `resync-global`.
 - **Size of an object:** at most 16 MB with all its referenced objects (a limit of MongoDB, also for one call and for an answer that is a single object); an answer with many objects is not limited ([details](../README.details.md#the-16-mb-limit-of-the-database)).
 - The tenant used for a request comes from the **verified** context, never from a value the client chooses freely. A service that works on tenant data refuses a request without one.
 

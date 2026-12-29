@@ -16,21 +16,21 @@ const Public = {
   /**
    * resync all the references of a school (its admin, or a portal admin): it answers before the work, with its job
    */
-  resyncSchool: async (req, res, next) => {
+  resyncOneSchool: async (req, res, next) => {
     let _ctx = req._ctx;
     _ctx.serviceName = ResyncConstants.ServiceName;
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Resync school called, param ${JSON.stringify(
+        `\n${_ctx.serviceName}: Resync one school called, param ${JSON.stringify(
           CommonUtils.protectData(req.params),
           null,
           2
         )}`
       );
 
-      // resync school
-      const r = await ResyncService.resyncSchool(req.params.id, _ctx);
+      // resync one school
+      const r = await ResyncService.resyncOneSchool(req.params.id, _ctx);
       if (r.error) {
         const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
         return res.status(r.status).json(message);

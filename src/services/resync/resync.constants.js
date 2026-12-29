@@ -11,11 +11,10 @@ const Public = {
   // service name; the failed notifications have their own collection for each school: resync_<school id>
   ServiceName: 'resync',
   ServiceNameInternal: 'resync-internal',
-  SchoolsName: 'resync-schools', // the next times of each school (one collection, one record for each school)
+  GlobalName: 'resync-global', // one collection for all the schools, with one record for each (ResyncSchoolsService)
 
-  // type (the target of the events: the school whose references are resynced), and the type of the jobs
-  Type: 'school',
-  JobType: 'resync',
+  // type (of the target of its events, and of its jobs)
+  Type: 'resync',
 
   // the texts of a job at its end, for the services that do the work (JobsUtils.finishJob)
   JobMessages: { success: 'jobs.resync.changed', failed: 'jobs.resync.failed' },
@@ -30,17 +29,15 @@ const Public = {
 
   // all the times below are in ms
 
-  // the failed notifications: the resync service looks for them every SendInterval; they are sent SendDelay after they
-  // were saved (the service that failed has time to start again), and again SendRetryDelay after another failure
-  SendInterval: 60 * 1000,
-  SendDelay: 60 * 1000,
-  SendRetryDelay: 5 * 60 * 1000,
+  // the regular works run every minute (notifyAllSchools, resyncAllSchools); what has failed is done again the next
+  // time
+  TimerInterval: 60 * 1000,
 
-  // the resync of all the references of a school: the resync service looks for the schools every ResyncInterval; a
-  // school is done ResyncDelay after its last resync, or ResyncRetryDelay after one that failed
-  ResyncInterval: 60 * 60 * 1000,
+  // all the references of a school are resynced this long after its last resync
   ResyncDelay: 7 * 24 * 60 * 60 * 1000,
-  ResyncRetryDelay: 24 * 60 * 60 * 1000,
+
+  // a work that is tried every minute has an internal job for this long, that each new try replaces; then a new one
+  JobReuseTime: 3 * 60 * 60 * 1000,
 
   // a target service answers before its work: the resync service reads the job of the work after PollInterval, then
   // less and less often, every MaxPollInterval at most
