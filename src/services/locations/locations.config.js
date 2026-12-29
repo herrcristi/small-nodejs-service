@@ -39,7 +39,11 @@ const Public = {
     // the fields they keep
     const projection = { ...BaseServiceUtils.Constants.DefaultProjection, address: 1 };
     for (const rest of [SchedulesRest]) {
-      await LocationsRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+      await LocationsRest.subscribe({
+        serviceName: rest.Constants.ServiceName,
+        callback: rest.notification,
+        projection: { ...projection },
+      });
     }
   },
 

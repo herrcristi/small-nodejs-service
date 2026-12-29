@@ -48,7 +48,11 @@ const Public = {
       students: 1,
     };
     for (const rest of [ProfessorsRest, GroupsRest, StudentsRest]) {
-      await SchedulesRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+      await SchedulesRest.subscribe({
+        serviceName: rest.Constants.ServiceName,
+        callback: rest.notification,
+        projection: { ...projection },
+      });
     }
   },
 

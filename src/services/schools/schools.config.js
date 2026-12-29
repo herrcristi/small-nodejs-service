@@ -65,7 +65,11 @@ const Public = {
       JobsRest,
     ];
     for (const rest of subscribers) {
-      await SchoolsRest.subscribe({ callback: rest.notification, projection: { ...projection } });
+      await SchoolsRest.subscribe({
+        serviceName: rest.Constants.ServiceName,
+        callback: rest.notification,
+        projection: { ...projection },
+      });
     }
   },
 

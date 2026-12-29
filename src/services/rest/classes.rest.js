@@ -8,7 +8,7 @@ const ClassesConstants = require('../classes/classes.constants.js');
 
 const Private = {
   /**
-   * subscribers for notifications { callback, projection }
+   * subscribers for notifications { serviceName, callback, projection }
    */
   Subscribers: [],
 };
@@ -74,7 +74,7 @@ const Public = {
 
   /**
    * subscribe to receive sync notifications (this is called in the same service as the implementation)
-   * subscriber: {callback, projection }
+   * subscriber: { serviceName, callback, projection }
    */
   subscribe: async (subscriber, _ctx) => {
     Private.Subscribers.push(subscriber);
@@ -83,16 +83,18 @@ const Public = {
 
   /**
    * subscribe to receive async notifications (via a queue)
-   * subscriber: {callback, projection }
+   * subscriber: { serviceName, callback, projection }
    */
   consume: async (subscriber, _ctx) => {
     return await NotificationsUtils.consume(subscriber, _ctx);
   },
 
   /**
-   * raise notification (sync + async)
+   * raise notification (sync + async): tell the subscribers about the change of some classes
    * notificationType: 'added', 'modified', 'removed'
-   * subscribers: [{ callback, projection }]
+   * objs: the changed classes
+   * subscribers: [{ serviceName, callback, projection }]
+   * returns { status, value } or { status, error, failed } (NotificationsUtils.raiseNotification)
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
     const config = { serviceName: ClassesConstants.ServiceName, subscribers: Private.Subscribers };

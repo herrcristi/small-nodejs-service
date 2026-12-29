@@ -545,8 +545,12 @@ describe('Config Services', function () {
       // the fields they keep: { id: 1, name: 1, ..., email: 1, schools: 1 }, each one its own projection
       const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
       fields.forEach((field) => (projection[field] = 1));
-      for (const subscription of subscriptions) {
+      for (const [index, subscription] of subscriptions.entries()) {
         chai.expect(subscription.projection, config.ServiceName).to.deep.equal(projection);
+
+        // its name: a notification that it did not get is returned with it
+        const { ServiceName } = subscribers[index].Constants;
+        chai.expect(subscription.serviceName, config.ServiceName).to.equal(ServiceName);
       }
       chai.expect(new Set(subscriptions.map((s) => s.projection)).size).to.equal(subscriptions.length);
       sinon.restore();

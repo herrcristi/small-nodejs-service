@@ -234,12 +234,11 @@ describe('Base Service', function () {
     console.log(`\nTest returned: ${JSON.stringify(res, null, 2)}\n`);
 
     // check
-    // even if callback failes the functions still succeeds
+    // it does not throw: the failure is returned, with who did not get what
     chai.expect(config.subscribers[0].callback.callCount).to.equal(1);
-    chai.expect(res).to.deep.equal({
-      status: 200,
-      value: true,
-    });
+    chai.expect([res.status, res.error.message]).to.deep.equal([500, 'Test error']);
+    const notification = { serviceName: 'service', added: [{ id: 'id4', name: 'name4' }] };
+    chai.expect(res.failed).to.deep.equal([{ subscriber: undefined, notification }]);
   }).timeout(10000);
 
   /**
@@ -251,7 +250,11 @@ describe('Base Service', function () {
     const stubLog = sinon.spy(console, 'log');
     const failing = sinon.stub().resolves({ status: 500, error: { message: 'Failed to update' } });
     const next = sinon.stub().resolves({ status: 200, value: [] });
-    const config = { serviceName: 'classes', subscribers: [{ callback: failing }, { callback: next }] };
+    const subscribers = [
+      { serviceName: 'students', callback: failing },
+      { serviceName: 'groups', callback: next },
+    ];
+    const config = { serviceName: 'classes', subscribers };
 
     // call
     const res = await NotificationsUtils.raiseNotification(
@@ -262,11 +265,77 @@ describe('Base Service', function () {
     );
 
     // check
-    chai.expect(res.status).to.equal(200);
+    chai.expect(res.status).to.equal(500);
     chai.expect(next.callCount).to.equal(1);
     const logged = stubLog.args.map((args) => args[0]).filter((line) => `${line}`.includes('Failed to deliver'));
     chai
       .expect(logged)
-      .to.deep.equal(['\nclasses: Failed to deliver the notification removed of class1, class2: 500 Failed to update']);
+      .to.deep.equal([
+        '\nclasses: Failed to deliver the notification removed of class1, class2 to students: 500 Failed to update',
+      ]);
+  }).timeout(10000);
+
+  /**
+   * the subscribers that failed (an answer with an error, or an exception) are returned, each one with its notification
+   * as it was sent (only the fields of the projection), with the first error; the ones that got it are not
+   */
+  it('should return the subscribers that failed', async () => {
+    // stub
+    const fail = { status: 503, error: { message: 'Busy' } };
+    const projection = { id: 1 };
+    const subscribers = [
+      { serviceName: 'students', callback: sinon.stub().resolves(fail), projection },
+      { serviceName: 'groups', callback: sinon.stub().resolves({ status: 200, value: true }), projection },
+      { serviceName: 'schedules', callback: sinon.stub().rejects(new Error('Stopped')), projection },
+    ];
+    const config = { serviceName: 'classes', subscribers };
+
+    // call
+    const res = await NotificationsUtils.raiseNotification(config, 'modified', [{ id: 'math', name: 'Math' }], _ctx);
+
+    // check
+    const notification = { serviceName: 'classes', modified: [{ id: 'math' }] };
+    chai.expect(res).to.deep.equal({
+      ...fail,
+      failed: [
+        { subscriber: 'students', notification },
+        { subscriber: 'schedules', notification },
+      ],
+    });
+  }).timeout(10000);
+
+  /**
+   * many objects, or large ones: several notifications, one after another; only the ones that failed are returned
+   */
+  it('should raise many or large objects in several notifications', async () => {
+    const { Modified } = NotificationsUtils.Constants.Notification;
+    const callback = sinon.stub().resolves({ status: 200, value: true });
+    config.subscribers = [{ serviceName: 'students', callback, projection: { id: 1, name: 1 } }];
+    const raise = async (objs) => {
+      callback.resetHistory();
+      const res = await NotificationsUtils.raiseNotification(config, Modified, objs, _ctx);
+      return [res, callback.args.map(([notification]) => notification.modified.length)];
+    };
+
+    // 2500 objects: 1000 at a time
+    const many = Array.from({ length: 2500 }, (value, index) => ({ id: `id${index}` }));
+    let [res, counts] = await raise(many);
+    chai.expect(res.status).to.equal(200);
+    chai.expect(counts).to.deep.equal([1000, 1000, 500]);
+    chai.expect(callback.args.flatMap(([notification]) => notification.modified)).to.deep.equal(many);
+
+    // 3 MB, 3 MB, 5 MB, small, small: not more than 4 MB together, a larger one is alone
+    const large = [3, 3, 5, 0, 0].map((size, index) => ({ id: `id${index}`, name: 'a'.repeat(size * 1000 * 1000) }));
+    [, counts] = await raise(large);
+    chai.expect(counts).to.deep.equal([1, 1, 1, 2]);
+
+    // the second notification fails: the third one is still sent
+    const fail = { status: 400, error: { message: 'Failed' } };
+    callback.onSecondCall().resolves(fail);
+    [res, counts] = await raise(many);
+    chai.expect(counts).to.deep.equal([1000, 1000, 500]);
+    chai.expect(res.error).to.deep.equal(fail.error);
+    chai.expect(res.failed.map(({ subscriber }) => subscriber)).to.deep.equal(['students']);
+    chai.expect(res.failed[0].notification.modified).to.deep.equal(many.slice(1000, 2000));
   }).timeout(10000);
 });
