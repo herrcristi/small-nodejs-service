@@ -19,14 +19,14 @@ const Constants = {
   // reads give none (the one of the client)
   ReadPrimary: 'primary',
 
-  // how many objects are read at once by a work on very many of them (getAllInChunks): 1000 at a time are as fast as
-  // 5000, need less memory, and the other requests are answered between them
+  // how many objects are read at once by a work on very many of them (enumAll): 1000 at a time are as fast as 5000, need
+  // less memory, and the other requests are answered between them
   ChunkSize: 1000,
 
-  // how many ids are read at once, when the objects themselves are not read (updateManyInChunks)
+  // how many objects are updated at once, when the objects themselves are not read (updateManyInChunks)
   IDsChunkSize: 5000,
 
-  // how many ids of a filter are read at once at most (getIDsInChunks)
+  // how many ids are read at once (getIDs), about 2 MB
   MaxIDs: 40 * 1000,
 };
 
@@ -82,86 +82,34 @@ const Utils = {
   },
 
   /**
-   * get the ids of all the objects of a filter, some at a time, each one once
+   * get the ids of the objects of a filter, in the order of the id, MaxIDs at most
+   * only the ids are read, from an index, and not the objects (they can be very many, and large): a reference that many
+   * objects can have has an index together with the id ({ 'classes.id': 1, id: 1 }, see the database file of a service);
+   * a condition on another field makes the database read the objects too
    * config: { collection }
    * filter: a filter of the database ({ 'classes.id': 'math' })
-   * options: { chunkSize, readPreference?, maxTimeMS } chunkSize: how many ids at a time
-   * each time: { ids, percentage } percentage: how much of all of them was given, with these ones
+   * readOptions: { readPreference?, maxTimeMS }
+   * returns [ids], empty when there is none
    * it throws what the database throws
    */
-  getIDsInChunks: async function* (config, filter, options) {
-    const { chunkSize, ...readOptions } = options;
-    const projection = { _id: 0, id: 1 };
-
-    // 1. a few objects (MaxIDs at most), the usual case: all their ids are read at once, with the index of the filter
+  getIDs: async (config, filter, readOptions) => {
     const values = await config.collection
       .find(filter, readOptions)
-      .project(projection)
-      .limit(Constants.MaxIDs + 1)
+      .project({ _id: 0, id: 1 })
+      .sort({ id: 1 })
+      .limit(Constants.MaxIDs)
       .toArray();
-    if (values.length <= Constants.MaxIDs) {
-      const allIDs = values.map((value) => value.id);
-      for (let start = 0; start < allIDs.length; start += chunkSize) {
-        const ids = allIDs.slice(start, start + chunkSize);
-        yield { ids, percentage: ((start + ids.length) * 100) / allIDs.length };
-      }
-      return;
-    }
-
-    // 2. very many objects: they are read in the order of their id, each time the ones after the last id
-    // example: the filter { 'classes.id': 'math' }, and the last id was 'jane'
-    //   { $and: [{ 'classes.id': 'math' }, { id: { $gt: 'jane' } }] }
-    const totalCount = await config.collection.countDocuments(filter, readOptions);
-    let readCount = 0;
-    let lastID = null;
-    for (;;) {
-      const nextFilter = lastID ? { $and: [filter, { id: { $gt: lastID } }] } : filter;
-      const nextValues = await config.collection
-        .find(nextFilter, { ...readOptions, hint: { id: 1 } }) // with another index all of them are sorted each time
-        .project(projection)
-        .sort({ id: 1 })
-        .limit(chunkSize)
-        .toArray();
-      if (!nextValues.length) {
-        return;
-      }
-
-      const ids = nextValues.map((value) => value.id);
-      readCount += ids.length;
-      lastID = ids.at(-1);
-
-      // 100 at most: other objects can be added after they were counted
-      yield { ids, percentage: Math.min(100, (readCount * 100) / totalCount) };
-    }
+    return values.map((value) => value.id);
   },
 
   /**
-   * get the objects of some ids, some at a time: as many as one answer of the database can have (16 MB)
-   * config: { collection }, ids: the ids of the objects
-   * projection: the fields of the objects (with the id), readOptions: { readPreference?, maxTimeMS }
-   * each time: [objects] (one that was deleted meanwhile is not in them)
-   * it throws what the database throws
-   * example: 1000 groups of 40 KB have 40 MB: 400 groups, then other 400, then the last 200
+   * get the filter of the next ids: the ones after the last id that was read
+   * lastID: null the first time
+   * example: the students of the class math, the last id was 'jane'
+   *   returns { $and: [{ 'classes.id': 'math' }, { id: { $gt: 'jane' } }] }
    */
-  getAllByIDsInChunks: async function* (config, ids, projection, readOptions) {
-    let leftIDs = ids;
-    while (leftIDs.length) {
-      // singleBatch: only the first answer, the driver would read all of them in the memory
-      const values = await config.collection
-        .find({ id: { $in: leftIDs } }, { ...readOptions, batchSize: ids.length, singleBatch: true })
-        .project(projection)
-        .toArray();
-
-      // the other ones were deleted meanwhile
-      if (!values.length) {
-        return;
-      }
-      yield values;
-
-      // the ones that did not fit in this answer
-      const readIDs = new Set(values.map((value) => value.id));
-      leftIDs = leftIDs.filter((id) => !readIDs.has(id));
-    }
+  getNextFilter: (filter, lastID) => {
+    return lastID ? { $and: [filter, { id: { $gt: lastID } }] } : filter;
   },
 
   /**
@@ -175,17 +123,28 @@ const Utils = {
   updateManyInChunks: async (config, filter, update, arrayFilters) => {
     // on the primary: the objects written just before in the same request are found
     const { maxTimeMS } = config;
-    const idsOptions = { readPreference: Constants.ReadPrimary, maxTimeMS, chunkSize: Constants.IDsChunkSize };
+    const readOptions = { readPreference: Constants.ReadPrimary, maxTimeMS };
 
     let value = 0;
     const allIDs = [];
-    for await (const { ids } of Utils.getIDsInChunks(config, filter, idsOptions)) {
-      // the filter is checked again by the write: an object that was changed meanwhile is not overwritten
-      const idsFilter = { $and: [filter, { id: { $in: ids } }] };
-      const r = await config.collection.updateMany(idsFilter, update, { arrayFilters, maxTimeMS });
-      value += r.modifiedCount;
-      ids.forEach((id) => allIDs.push(id));
-    }
+    let nextIDs = [];
+    do {
+      // 1. the next ids, the ones after the last id
+      const nextFilter = Utils.getNextFilter(filter, nextIDs.at(-1));
+      nextIDs = await Utils.getIDs(config, nextFilter, readOptions);
+
+      // 2. update their objects, IDsChunkSize at a time
+      for (const ids of CommonUtils.getChunks(nextIDs, Constants.IDsChunkSize)) {
+        // the filter is checked again by the write: an object that was changed meanwhile is not overwritten
+        const idsFilter = { $and: [filter, { id: { $in: ids } }] };
+        const r = await config.collection.updateMany(idsFilter, update, { arrayFilters, maxTimeMS });
+        value += r.modifiedCount;
+        ids.forEach((id) => allIDs.push(id));
+      }
+
+      // 3. fewer than MaxIDs were read: they were the last ones
+    } while (nextIDs.length === Constants.MaxIDs);
+
     return { value, ids: allIDs };
   },
 
@@ -370,61 +329,6 @@ const Public = {
   },
 
   /**
-   * get all in chunks: all the objects of a filter, some at a time, so only a few of them are in memory
-   * config: { serviceName, collection, maxTimeMS }
-   * filter: { filter, projection } (the projection has the id)
-   * options: { chunkSize?, readPreference?, alsoIDs? }
-   *   chunkSize: how many objects at a time (ChunkSize), fewer when they are large (16 MB, an answer of the database)
-   *   readPreference: see getAll
-   *   alsoIDs: the ids of other objects that are given too
-   * each time: { status, value: [objects], percentage } or { status, error } (then nothing more is read)
-   *   percentage: how much of all of them was given, with these ones
-   * example: 2500 students: 1000 with percentage 40, 1000 with 80, 500 with 100
-   */
-  getAllInChunks: async function* (config, filter, _ctx, options = null) {
-    const time = CommonUtils.getStartTime();
-    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
-
-    try {
-      const { chunkSize = Constants.ChunkSize, alsoIDs = [], ...findOptions } = options || {};
-      const readOptions = { ...findOptions, maxTimeMS: config.maxTimeMS };
-      const idsOptions = { ...readOptions, chunkSize };
-      const otherIDs = new Set(alsoIDs);
-
-      // 1. the objects of the filter; each time only their ids are read, then the objects of these ids, so an object that
-      // was changed meanwhile is read as it is now
-      for await (const { ids, percentage } of Utils.getIDsInChunks(config, filter.filter, idsOptions)) {
-        ids.forEach((id) => otherIDs.delete(id));
-        for await (const values of Utils.getAllByIDsInChunks(config, ids, filter.projection, readOptions)) {
-          yield { status: 200, value: values, percentage };
-        }
-      }
-
-      // 2. the objects of alsoIDs that are not in the filter (all their ids can be too many for one filter)
-      for (const ids of CommonUtils.getChunks([...otherIDs], chunkSize)) {
-        for await (const values of Utils.getAllByIDsInChunks(config, ids, filter.projection, readOptions)) {
-          yield { status: 200, value: values, percentage: 100 };
-        }
-      }
-
-      console.log(
-        `\nDB Calling: ${
-          config.serviceName
-        } getAllInChunks with filter ${logFilter} ended. Finished in ${CommonUtils.getDuration(time)} ms`
-      );
-    } catch (e) {
-      console.log(
-        `\nDB Calling Failed: ${
-          config.serviceName
-        } getAllInChunks with filter ${logFilter}. Error ${CommonUtils.getLogError(
-          e
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
-      );
-      yield Utils.exception(e, time, _ctx);
-    }
-  },
-
-  /**
    * count the objects of a filter
    * config: { serviceName, collection, maxTimeMS }
    * filter: { filter, countLimit? } countLimit: count at most this many (a list does not count a whole large
@@ -470,6 +374,97 @@ const Public = {
    */
   getAllByIDs: async (config, ids, projection, _ctx, options = null) => {
     return Public.getAll(config, { filter: { id: { $in: ids } }, projection }, _ctx, options);
+  },
+
+  /**
+   * enum all: go through all the objects of a filter, some of them each time, so a work on very many objects has only a
+   * few of them in memory
+   * config: { serviceName, collection, maxTimeMS }
+   * filter: { filter, projection } (the projection has the id)
+   * iterator: an empty object the first time, then the same one each time; it knows how to continue:
+   *   { ids, lastID, count, time }
+   *   ids: the ids that were read, and their objects were not given yet
+   *   lastID: the last id that was read
+   *   count: how many objects were given
+   *   time: when it started (CommonUtils.getStartTime)
+   * options: { chunkSize?, readPreference? }
+   *   chunkSize: how many objects at a time (ChunkSize), fewer when they are large
+   *   readPreference: see getAll
+   * returns { status, value: [objects] } or { status, error: { message, error } }
+   *   value: the next objects, empty when all of them were given
+   * example: 2500 students: 1000, 1000, 500, then none
+   *   const iterator = {};
+   *   for (;;) {
+   *     const rStudents = await DbOpsUtils.enumAll(config, filter, iterator, _ctx);
+   *     if (rStudents.error) {
+   *       return rStudents;
+   *     }
+   *     if (!rStudents.value.length) {
+   *       break;
+   *     }
+   *     // the work on rStudents.value
+   *   }
+   */
+  enumAll: async (config, filter, iterator, _ctx, options = null) => {
+    const time = CommonUtils.getStartTime();
+    const logFilter = JSON.stringify(filter, CommonUtils.stringifyFilter, 2);
+
+    try {
+      const { chunkSize = Constants.ChunkSize, ...findOptions } = options || {};
+      const readOptions = { ...findOptions, maxTimeMS: config.maxTimeMS };
+
+      // 1. the first time: nothing was read yet
+      if (!iterator.time) {
+        Object.assign(iterator, { ids: [], lastID: null, count: 0, time });
+      }
+
+      let values = [];
+      while (!values.length) {
+        // 2. the next ids, when the objects of the previous ones were all given
+        // example: 100000 students: 40000 ids, then 40000, then 20000, then none
+        if (!iterator.ids.length) {
+          const nextFilter = Utils.getNextFilter(filter.filter, iterator.lastID);
+          iterator.ids = await Utils.getIDs(config, nextFilter, readOptions);
+          if (!iterator.ids.length) {
+            break;
+          }
+
+          iterator.lastID = iterator.ids.at(-1);
+        }
+
+        // 3. the objects of the first ids, as they are now
+        // singleBatch: only one answer of the database (16 MB), the driver would read all of them in memory
+        const ids = iterator.ids.slice(0, chunkSize);
+        values = await config.collection
+          .find({ id: { $in: ids } }, { ...readOptions, batchSize: ids.length, singleBatch: true })
+          .project(filter.projection)
+          .toArray();
+
+        // 4. take their ids out of the iterator; the objects that did not fit in this answer are given the next time
+        // (when none is found, all of them were deleted meanwhile, and the next ones are read now)
+        // example: 1000 groups of 40 KB have 40 MB: 400 groups now, and 600 ids stay
+        const readIDs = new Set(values.map((value) => value.id));
+        const leftIDs = values.length ? ids.filter((id) => !readIDs.has(id)) : [];
+        iterator.ids = [...leftIDs, ...iterator.ids.slice(chunkSize)];
+      }
+
+      iterator.count += values.length;
+
+      // the time of this call, and at the end the time of all of them
+      const result = values.length
+        ? `returned ${values.length} objs. Finished in ${CommonUtils.getDuration(time)} ms`
+        : `ended, ${iterator.count} objs in all. Finished in ${CommonUtils.getDuration(iterator.time)} ms`;
+      console.log(`\nDB Calling: ${config.serviceName} enumAll with filter ${logFilter} ${result}`);
+
+      return { status: 200, value: values, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${config.serviceName} enumAll with filter ${logFilter}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
   },
 
   /**

@@ -101,7 +101,7 @@ describe('DB-Ops Utils', function () {
   it('should delete the references only from the objects that match the extra filter', async () => {
     // stub: the database (the ids of the students are read first)
     const cursor = { toArray: sinon.stub().resolves([{ id: 'S2' }]) };
-    ['project', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
     const collection = { find: () => cursor, updateMany: sinon.stub().resolves({ modifiedCount: 1 }) };
 
     // call: remove group G1 from the students that are not S1, S3

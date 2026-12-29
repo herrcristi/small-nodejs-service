@@ -9,6 +9,12 @@ const DBOpsArrayUtils = require('../../../core/utils/db-ops.array.utils.js');
 
 const TestConstants = require('../../test-constants.js');
 
+const GroupsService = require('../../../services/groups/groups.service.js');
+const ProfessorsService = require('../../../services/professors/professors.service.js');
+const SchedulesService = require('../../../services/schedules/schedules.service.js');
+const StudentsService = require('../../../services/students/students.service.js');
+const UsersService = require('../../../services/users/users.service.js');
+
 const TestsUtils = require('../../tests.utils.js');
 
 describe('Database Functional', function () {
@@ -1602,8 +1608,8 @@ describe('Database Functional', function () {
   }).timeout(10000);
 
   /**
-   * a work on many objects: they are read in chunks (getAllInChunks), and the changes of each chunk are written in one
-   * call (putMany); an object that another request changed after it was read is not overwritten
+   * a work on many objects: some of them are read each time (enumAll), and their changes are written in one call
+   * (putMany); an object that another request changed after it was read is not overwritten
    */
   it('should read and write many objects in chunks', async () => {
     const collection = database.collection('dbtests');
@@ -1621,9 +1627,15 @@ describe('Database Functional', function () {
       const filter = { filter: { status: 'active' }, projection: { _id: 0, id: 1, modifiedCount: 1 } };
       const chunks = [];
       const written = [];
-      for await (const r of DBOpsUtils.getAllInChunks(config, filter, _ctx, { chunkSize: 2 })) {
+      const iterator = {};
+      for (;;) {
+        const r = await DBOpsUtils.enumAll(config, filter, iterator, _ctx, { chunkSize: 2 });
         chai.expect(r.status).to.equal(200);
-        chunks.push([r.value.map(({ id }) => id), r.percentage]);
+        if (!r.value.length) {
+          break;
+        }
+
+        chunks.push(r.value.map(({ id }) => id));
 
         // another request changes O3 meanwhile
         await collection.updateOne({ id: 'O3' }, { $set: { name: 'other' }, $inc: { modifiedCount: 1 } });
@@ -1638,11 +1650,7 @@ describe('Database Functional', function () {
       }
 
       // check
-      chai.expect(chunks).to.deep.equal([
-        [['O1', 'O2'], 40],
-        [['O3', 'O4'], 80],
-        [['O5'], 100],
-      ]);
+      chai.expect(chunks).to.deep.equal([['O1', 'O2'], ['O3', 'O4'], ['O5']]);
       chai.expect(written).to.deep.equal([
         [200, 2],
         [200, 1],
@@ -1651,6 +1659,35 @@ describe('Database Functional', function () {
       const objs = await collection.find({}).sort({ id: 1 }).toArray();
       const names = [undefined, 'name O1', 'name O2', 'other', 'name O4', 'name O5'];
       chai.expect(objs.map(({ name }) => name)).to.deep.equal(names);
+    }
+  }).timeout(10000);
+
+  /**
+   * the ids of the objects that have a reference are read only from an index, and not the objects: each reference has an
+   * index together with the id (not the user of a student, only one student has it)
+   */
+  it('should read the ids of the references only from an index', async () => {
+    const schoolCtx = { ..._ctx, tenantID: TestConstants.Schools[0].id };
+    for (const service of [StudentsService, ProfessorsService, GroupsService, SchedulesService, UsersService]) {
+      const { serviceName, collection, references } = await service.getConfig(schoolCtx);
+      const fields = references
+        .map(({ fieldName }) => fieldName.replaceAll('[]', ''))
+        .filter((name) => name !== 'user');
+      chai.expect(fields, serviceName).to.not.have.length(0);
+
+      for (const field of fields) {
+        // the same read as DbOpsUtils.getIDs, the first time and then after an id
+        const filter = { [`${field}.id`]: 'id1' };
+        for (const idsFilter of [filter, { $and: [filter, { id: { $gt: 'id2' } }] }]) {
+          const read = collection.find(idsFilter).project({ _id: 0, id: 1 }).sort({ id: 1 }).limit(10);
+          const { queryPlanner } = await read.explain('queryPlanner');
+
+          // FETCH: the objects are read, COLLSCAN: all of them
+          const plan = JSON.stringify(queryPlanner.winningPlan);
+          chai.expect(plan, `${serviceName} ${field}`).to.include('IXSCAN');
+          chai.expect(plan, `${serviceName} ${field}`).to.not.match(/FETCH|COLLSCAN/);
+        }
+      }
     }
   }).timeout(10000);
 });

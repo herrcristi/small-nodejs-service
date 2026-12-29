@@ -180,6 +180,8 @@ Use the constants of the owning service. Do not repeat the literal values in con
 - Cross a service boundary only through a REST wrapper.
 - Keep status and role values in the constants of the owning service.
 - Comment boundaries and non-obvious rules with short block comments; separate flows with a comment before each group of statements.
+- No generators (`yield`): a work on very many objects goes through them with `DbOpsUtils.enumAll` and an iterator (an empty object at the start), in a plain loop, until the answer is empty.
+- Put a condition of a read in its filter, not in another parameter.
 - Keep the UI thin: permissions shown in the UI come from the selected school's roles, and the API is authoritative.
 - Translate visible UI text through `ui/src/translations/`.
 

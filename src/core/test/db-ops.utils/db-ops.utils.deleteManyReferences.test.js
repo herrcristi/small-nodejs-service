@@ -17,6 +17,7 @@ describe('DB-Ops Utils', function () {
   const getCollection = (ids = ['own1']) => {
     const cursor = {
       project: () => cursor,
+      sort: () => cursor,
       limit: () => cursor,
       toArray: async () => ids.map((id) => ({ id })),
     };

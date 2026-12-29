@@ -243,7 +243,7 @@ const Private = {
   },
 
   /**
-   * a chunk of a list (Private.getAllInChunks): from a service of this process, or over REST
+   * a chunk of a list (getAll): from a service of this process, or over REST
    * returns { status, value: [objects], meta? }
    */
   getChunk: async (serviceName, query, _ctx, options) => {
@@ -296,55 +296,6 @@ const Private = {
     const sort = hasID ? sortFields.join(',') : [...sortFields, 'id'].join(',');
 
     return { params, limit: limit > 0 ? limit : Infinity, skip: Number(paging.skip || 0), sort };
-  },
-
-  /**
-   * get all in chunks: every object of the query, ChunkSize at a time (a list route gives at most that many at once)
-   * queryParams: a query string, its limit and its skip are kept
-   * options: { readPreference? } the options of the read (DbOpsUtils.getAll): passed to a local service, sent in the
-   *   service token of a REST call
-   * each chunk: { status, value: [objects], meta? } or { status, error } (nothing more is read after an error)
-   */
-  getAllInChunks: async function* (serviceName, queryParams, _ctx, options) {
-    const { params, limit, sort, ...query } = Private.splitQuery(queryParams);
-    let { skip } = query;
-
-    // 1. how the next chunk is found
-    // sorted only by the id: it starts after the last id of the previous chunk, that is found directly in the index
-    // another sort (or the query has its own condition on the id): it starts at a position (skip), and the database goes
-    // through all the previous objects to find it: slow for a very large list
-    const hasIDCondition = params.some((param) => /^!?id\b/.test(param));
-    const isSortedByID = sort === 'id' && !hasIDCondition;
-
-    let count = 0; // how many were read
-    let lastID = null; // the last id that was read, only when it is sorted by the id
-    while (count < limit) {
-      // 2. read a chunk
-      // example: 'projection=id' of 25000 students
-      //   projection=id&limit=10000&skip=0&sort=id
-      //   projection=id&id>string(s10000)&limit=10000&skip=0&sort=id
-      //   projection=id&id>string(s20000)&limit=10000&skip=0&sort=id   5000 students: the last chunk
-      const chunkSize = Math.min(Constants.ChunkSize, limit - count);
-      const chunkParams = [...params];
-      if (lastID) {
-        // string(): an id that has only digits is not compared as a number
-        chunkParams.push(`id>string(${encodeURIComponent(lastID)})`);
-      }
-      chunkParams.push(`limit=${chunkSize}`, `skip=${skip}`, `sort=${sort}`);
-      const r = await Private.getChunk(serviceName, chunkParams.join('&'), _ctx, options);
-      yield r;
-
-      // 3. a chunk that is not full is the last one
-      if (r.error || r.value.length < chunkSize) {
-        return;
-      }
-
-      // 4. where the next chunk starts
-      // (the last id is not known when the projection does not have the id: then it is found by its position too)
-      count += chunkSize;
-      lastID = isSortedByID ? r.value.at(-1).id : null;
-      skip = lastID ? 0 : skip + chunkSize;
-    }
   },
 
   /**
@@ -588,18 +539,56 @@ const Public = {
   },
 
   /**
-   * get all: every object of the query, read in chunks (getAllInChunks)
+   * get all: every object of the query, ChunkSize at a time (a list route gives at most that many at once)
+   * queryParams: a query string, its limit and its skip are kept
+   * options: { readPreference? } the options of the read (DbOpsUtils.getAll): passed to a local service, sent in the
+   *   service token of a REST call
    * returns { status, value: [objects], meta? } or { status, error } (meta: the one of the first chunk of a REST call)
    */
   getAll: async (serviceName, queryParams, _ctx, options) => {
+    const { params, limit, sort, ...query } = Private.splitQuery(queryParams);
+    let { skip } = query;
+
+    // 1. how the next chunk is found
+    // sorted only by the id: it starts after the last id of the previous chunk, that is found directly in the index
+    // another sort (or the query has its own condition on the id): it starts at a position (skip), and the database goes
+    // through all the previous objects to find it: slow for a very large list
+    const hasIDCondition = params.some((param) => /^!?id\b/.test(param));
+    const isSortedByID = sort === 'id' && !hasIDCondition;
+
     let data = [];
     let meta = undefined;
-    for await (const r of Private.getAllInChunks(serviceName, queryParams, _ctx, options)) {
+    let lastID = null; // the last id that was read, only when it is sorted by the id
+    while (data.length < limit) {
+      // 2. read a chunk
+      // example: 'projection=id' of 25000 students
+      //   projection=id&limit=10000&skip=0&sort=id
+      //   projection=id&id>string(s10000)&limit=10000&skip=0&sort=id
+      //   projection=id&id>string(s20000)&limit=10000&skip=0&sort=id   5000 students: the last chunk
+      const chunkSize = Math.min(Constants.ChunkSize, limit - data.length);
+      const chunkParams = [...params];
+      if (lastID) {
+        // string(): an id that has only digits is not compared as a number
+        chunkParams.push(`id>string(${encodeURIComponent(lastID)})`);
+      }
+
+      chunkParams.push(`limit=${chunkSize}`, `skip=${skip}`, `sort=${sort}`);
+      const r = await Private.getChunk(serviceName, chunkParams.join('&'), _ctx, options);
       if (r.error) {
         return r;
       }
       data = data.concat(r.value);
       meta ??= r.meta;
+
+      // 3. a chunk that is not full is the last one
+      if (r.value.length < chunkSize) {
+        break;
+      }
+
+      // 4. where the next chunk starts
+      // (the last id is not known when the projection does not have the id: then it is found by its position too)
+      lastID = isSortedByID ? r.value.at(-1).id : null;
+      skip = lastID ? 0 : skip + chunkSize;
     }
 
     // the meta of the first chunk of a REST call ({ count, limit, skip, sort }), none from a local service
