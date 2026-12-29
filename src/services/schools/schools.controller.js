@@ -152,7 +152,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Get settings called, param ${JSON.stringify(CommonUtils.protectData(req.params), null, 2)}`
+        `\n${_ctx.serviceName}: Get settings called, param ${JSON.stringify(
+          CommonUtils.protectData(req.params),
+          null,
+          2
+        )}`
       );
       const objID = req.params.id;
 

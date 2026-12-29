@@ -44,7 +44,8 @@ h1 {
   line-height: 1.1;
 }
 
-nav, main {
+nav,
+main {
   /* border: 1px solid #ccc; */
   border-bottom: 1px solid #ccc;
   margin-bottom: 10px;
@@ -91,7 +92,8 @@ button:focus-visible {
 }
 
 /* Make actions column narrow and center icons */
-.v-data-table td[data-test="actions"], .v-data-table th[data-test="actions"] {
+.v-data-table td[data-test='actions'],
+.v-data-table th[data-test='actions'] {
   width: 80px;
   max-width: 80px;
   text-align: center;
@@ -114,15 +116,12 @@ button:focus-visible {
   }
 }
 
-
-
 .breadcrumbs {
   display: flex;
   align-items: center;
 }
-.breadcrumb-link {  
+.breadcrumb-link {
   text-decoration: none;
-
 }
 .breadcrumb-link:hover {
   text-decoration: underline;

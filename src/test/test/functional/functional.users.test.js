@@ -63,17 +63,13 @@ describe('Users Functional', function () {
       console.log(`\nAdmins for school ${school.id} before: ${JSON.stringify(adminsBefore, null, 2)}\n`);
       chai.expect(adminsBefore.length).to.equal(0);
 
-      let studentsBefore = await (
-        await StudentsDatabase.collection({ ..._ctx, tenantID: school.id })
-      )
+      let studentsBefore = await (await StudentsDatabase.collection({ ..._ctx, tenantID: school.id }))
         .find({})
         .toArray();
       console.log(`\nStudents for school ${school.id} before: ${JSON.stringify(studentsBefore, null, 2)}\n`);
       chai.expect(studentsBefore.length).to.equal(0);
 
-      let professorsBefore = await (
-        await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id })
-      )
+      let professorsBefore = await (await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id }))
         .find({})
         .toArray();
       console.log(`\nProfessors for school ${school.id} before: ${JSON.stringify(professorsBefore, null, 2)}\n`);
@@ -119,9 +115,7 @@ describe('Users Functional', function () {
         chai.expect(adminsAfter.length).to.equal(0);
       }
 
-      let studentsAfter = await (
-        await StudentsDatabase.collection({ ..._ctx, tenantID: school.id })
-      )
+      let studentsAfter = await (await StudentsDatabase.collection({ ..._ctx, tenantID: school.id }))
         .find({})
         .toArray();
       console.log(`\nStudents for school ${school.id} after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
@@ -142,9 +136,7 @@ describe('Users Functional', function () {
         chai.expect(studentsAfter.length).to.equal(0);
       }
 
-      let professorsAfter = await (
-        await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id })
-      )
+      let professorsAfter = await (await ProfessorsDatabase.collection({ ..._ctx, tenantID: school.id }))
         .find({})
         .toArray();
       console.log(`\nProfessors for school ${school.id} after: ${JSON.stringify(professorsAfter, null, 2)}\n`);

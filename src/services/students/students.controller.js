@@ -214,7 +214,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Relink traces called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Relink traces called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          null,
+          2
+        )}`
       );
 
       const r = await StudentsService.relinkTraces(req.body, _ctx);

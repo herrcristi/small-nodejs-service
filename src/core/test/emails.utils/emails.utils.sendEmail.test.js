@@ -6,7 +6,6 @@ const sinon = require('sinon');
 const chai = require('chai');
 const supertest = require('supertest');
 
-
 const CommonUtils = require('../../utils/common.utils.js');
 const EmailsUtils = require('../../utils/emails.utils.js');
 
