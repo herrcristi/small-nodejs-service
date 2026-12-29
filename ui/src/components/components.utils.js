@@ -484,7 +484,8 @@ const Utils = {
    */
   getSearchPattern: (text) => {
     let pattern = '';
-    for (const character of `${text}`.normalize('NFC')) {
+    const normalizedText = `${text}`.normalize('NFC');
+    for (const character of normalizedText) {
       const letters = DiacriticsLetters[Utils.getBaseLetter(character)];
       if (letters) {
         pattern += `[${letters}${letters.toUpperCase()}]`;

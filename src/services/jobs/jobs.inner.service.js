@@ -188,7 +188,8 @@ const Public = {
     const innerJob = r.value;
 
     // 2. its parents, the nearest first: the job needs the percentage of groups
-    for (const parent of Private.getParents(configs, innerJob)) {
+    const parents = Private.getParents(configs, innerJob);
+    for (const parent of parents) {
       const rParent = await Private.setParent(configs, parent, _ctx);
       if (rParent.error) {
         return rParent;

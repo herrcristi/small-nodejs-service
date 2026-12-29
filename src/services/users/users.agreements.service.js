@@ -40,7 +40,8 @@ const Private = {
     const blocks = [];
     let current = null; // the paragraph or the list being read
 
-    for (const rawLine of text.split(/\r?\n/)) {
+    const rawLines = text.split(/\r?\n/);
+    for (const rawLine of rawLines) {
       const line = rawLine.trim();
       if (!line) {
         current = null;

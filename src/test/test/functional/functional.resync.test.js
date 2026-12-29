@@ -265,12 +265,14 @@ describe('Resync Functional', function () {
     const restore = loseNotifications(['students', 'jobs']);
     const r = await SchoolsRest.delete(schoolID, portalCtx);
     chai.expect(r.status).to.equal(200);
-    restore();
+
+    // they are still stopped when they are notified again right after it: the saved ones stay for the timer
     chai.expect(await getSaved(portalCtx)).to.deep.equal([`schools jobs ${schoolID}`, `schools students ${schoolID}`]);
     chai.expect(await getStudent(objs.jane)).to.not.equal(null);
+    restore();
     await notifyAllSchools();
 
-    chai.expect(await getSaved(portalCtx)).to.deep.equal([]);
+    await TestsUtils.waitUntil(async () => chai.expect(await getSaved(portalCtx)).to.deep.equal([]));
     chai.expect(await getStudent(objs.jane)).to.equal(null);
 
     // the regular work leaves nothing of the school
@@ -278,6 +280,36 @@ describe('Resync Functional', function () {
     await ResyncService.resyncAllSchools();
     chai.expect(await getSaved()).to.deep.equal([]);
     chai.expect((await ResyncSchoolsService.getAllSchoolsIDs(_ctx)).value).to.not.include(schoolID);
+  }).timeout(20000);
+
+  /**
+   * the changes of the schools do not wait for the timer: the users service is called as soon as they are saved; one
+   * that is saved meanwhile (the Portal School is locked by the first one) is done right after it
+   */
+  it('should notify now the changes of the schools', async () => {
+    const restore = loseNotifications(['users']);
+    const { resync } = RestCommsUtils;
+    const calls = [];
+    const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (name, resyncInfo, ctx) => {
+      calls.push([name, resyncInfo.referenceServiceName, resyncInfo.referenceIDs]);
+      if (calls.length === 1) {
+        await SchoolsRest.put(otherSchoolID, { name: 'Local Highschool 2' }, portalCtx);
+      }
+      return await resync(name, resyncInfo, ctx);
+    });
+
+    // the timer does nothing here
+    chai.expect((await SchoolsRest.put(schoolID, { name: 'GitHub University 2' }, portalCtx)).status).to.equal(200);
+    await TestsUtils.waitUntil(async () => {
+      chai.expect(calls).to.have.length(2);
+      chai.expect(await getSaved(portalCtx)).to.deep.equal([]);
+    });
+    stub.restore();
+    restore();
+    chai.expect(calls).to.deep.equal([
+      ['users-internal', 'schools', [schoolID]],
+      ['users-internal', 'schools', [otherSchoolID]],
+    ]);
   }).timeout(20000);
 
   /**

@@ -532,7 +532,8 @@ describe('Config Services', function () {
 
     // the other services: none
     const withReferences = cases.map(({ config }) => config);
-    for (const config of services.filter((service) => !withReferences.includes(service))) {
+    const withoutReferences = services.filter((service) => !withReferences.includes(service));
+    for (const config of withoutReferences) {
       chai.expect(config.getReferences(), config.ServiceName).to.deep.equal([]);
     }
   }).timeout(10000);

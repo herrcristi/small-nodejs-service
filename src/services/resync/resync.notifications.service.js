@@ -215,7 +215,8 @@ const Public = {
           break; // these were all
         }
 
-        for (const notifications of Private.groupNotificationsByServices(rNotifications.value)) {
+        const notificationsByServices = Private.groupNotificationsByServices(rNotifications.value);
+        for (const notifications of notificationsByServices) {
           const { targetServiceName, notificationsIDs } = notifications;
           if (failedTargetServicesNames.has(targetServiceName)) {
             continue;

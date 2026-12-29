@@ -117,7 +117,8 @@ describe('Resync Targets Service', function () {
 
     // each of them can be sent again what it did not get (the resync service itself finds the deleted schools)
     for (const [serviceName, names] of Object.entries(subscriptions)) {
-      for (const name of names.filter((item) => item !== ResyncConstants.ServiceName)) {
+      const targetServicesNames = names.filter((name) => name !== ResyncConstants.ServiceName);
+      for (const name of targetServicesNames) {
         chai.expect(ResyncTargetsService.isTargetService(serviceName, name), `${serviceName} ${name}`).to.equal(true);
       }
     }

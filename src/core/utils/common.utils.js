@@ -458,7 +458,8 @@ const Public = {
     //   after 'students', the values are the students of these groups: [{ id: 'jane' }, { id: 'john' }, { id: 'mary' }]
     //   after 'id', the values are the ids of these students: ['jane', 'john', 'mary']
     let values = [obj];
-    for (const name of field.split('.')) {
+    const names = field.split('.');
+    for (const name of names) {
       values = values.flatMap((value) => value?.[name] ?? []);
     }
 

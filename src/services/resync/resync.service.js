@@ -22,6 +22,9 @@
  * 1. when it is done, the notifications that were saved before it are deleted: their references are updated
  * 2. the school is notified right after it (notifyOneSchool), for the notifications that were saved meanwhile
  *
+ * a change of a school does not wait for the timer: the target service is called as soon as it is saved (post), because
+ * it can be a change of very many users
+ *
  * a timer does the regular works, notifyAllSchools and resyncAllSchools, every minute; when something fails, the next
  * time is in 5 minutes, and it is done again until it succeeds. A resync that an admin asked for is not done again
  *
@@ -114,29 +117,39 @@ const Private = {
   /**
    * notify the target services again, for the saved notifications of a school; it never throws
    * what has failed stays saved, for the next time
-   * returns { status, value: true, or false when there was nothing to do } or { status, error }
+   * returns { status, value: true } or { status, error }
    */
   notifyOneSchool: async (schoolID) => {
     const _ctx = Private.getCtx(schoolID);
 
     try {
-      // 1. only one process at a time
-      // 409: it has no notifications, or another process works on it now, 404: it was deleted
-      const rLock = await ResyncSchoolsService.lockSchoolForNotifications(schoolID, _ctx);
-      if (rLock.error) {
-        console.log(`\n${ResyncConstants.ServiceName}: ${schoolID} is not notified now: ${rLock.status}`);
-        return [404, 409].includes(rLock.status) ? { status: 200, value: false } : rLock;
+      for (;;) {
+        // 1. only one process at a time
+        // 409: it has no notifications anymore, or another process works on it now, 404: it was deleted
+        const rLock = await ResyncSchoolsService.lockSchoolForNotifications(schoolID, _ctx);
+        if ([404, 409].includes(rLock.status)) {
+          console.log(`\n${ResyncConstants.ServiceName}: ${schoolID} has nothing to notify now: ${rLock.status}`);
+          return { status: 200, value: true };
+        }
+        if (rLock.error) {
+          return rLock;
+        }
+        const lockedSchool = rLock.value;
+
+        // 2. notify
+        const r = await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx);
+        // then unlock the school
+        await ResyncSchoolsService.unlockSchool(lockedSchool, r.error ? { hasNotifications: true } : {}, _ctx);
+
+        const result = r.error ? `failed, done again later: ${r.error.message}` : `${r.value} objects were changed`;
+        console.log(`\n${ResyncConstants.ServiceName}: the notifications of ${schoolID}: ${result}`);
+        if (r.error) {
+          return r;
+        }
+
+        // 3. again, for the ones that were saved meanwhile
+        // example: the school A is renamed, then the school B while the users of A are updated: B found the lock of A
       }
-      const lockedSchool = rLock.value;
-
-      // 2. notify, then unlock the school
-      const r = await ResyncNotificationsService.notifyAllTargetServices(lockedSchool, _ctx);
-
-      await ResyncSchoolsService.unlockSchool(lockedSchool, r.error ? { hasNotifications: true } : {}, _ctx);
-
-      const result = r.error ? `failed, done again later: ${r.error.message}` : `${r.value} objects were changed`;
-      console.log(`\n${ResyncConstants.ServiceName}: the notifications of ${schoolID}: ${result}`);
-      return r.error ? r : { status: 200, value: true };
     } catch (e) {
       // the lock expires after LockTime, then it is done again
       console.log(
@@ -317,7 +330,7 @@ const Public = {
 
   /**
    * post (is internal): a service calls it when another service did not get its notification (ResyncRest.post)
-   * only the ids are saved; the other service is called with them later (notifyAllSchools)
+   * only the ids are saved; the other service is called with them later (notifyAllSchools), or now for the schools
    * objInfo: { serviceName, targetServiceName, objs: [{ id, previousID?, schoolsIDs? }] }
    *   serviceName: the service that has the change, it makes this call; targetServiceName: the service that did not get
    *     it
@@ -353,7 +366,8 @@ const Public = {
         notification.previousID = obj.previousID;
       }
 
-      for (const schoolID of Private.getSchoolsIDs(serviceName, targetServiceName, obj, _ctx)) {
+      const schoolsIDs = Private.getSchoolsIDs(serviceName, targetServiceName, obj, _ctx);
+      for (const schoolID of schoolsIDs) {
         if (!notificationsBySchool.has(schoolID)) {
           notificationsBySchool.set(schoolID, []);
         }
@@ -374,6 +388,14 @@ const Public = {
         continue;
       }
       savedCount += r.value;
+    }
+
+    // 3. a change of a school is notified now; the others the next time of the timer, their target service has just
+    // failed
+    const isSchoolsService = serviceName === SchoolsRest.Constants.ServiceName;
+    if (isSchoolsService && savedCount) {
+      // a school can have very many users, and the schools service is answered now; the timer does a failure again
+      /* no await */ Private.notifyOneSchool(SchoolsRest.getPortalSchoolID());
     }
 
     return failure || { status: 201, value: savedCount };

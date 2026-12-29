@@ -287,7 +287,8 @@ const Private = {
     // 1. the paging, and the other params, that stay as they are
     const params = [];
     const paging = {};
-    for (const param of `${queryParams || ''}`.replace(/^\?/, '').split('&')) {
+    const allParams = `${queryParams || ''}`.replace(/^\?/, '').split('&');
+    for (const param of allParams) {
       const [key, ...value] = param.split('=');
       if (['limit', 'skip', 'sort'].includes(key)) {
         paging[key] = decodeURIComponent(value.join('='));
@@ -627,7 +628,8 @@ const Public = {
     }
 
     const data = [];
-    for (const chunkIDs of CommonUtils.getChunks(ids, Constants.IDsChunkSize)) {
+    const chunks = CommonUtils.getChunks(ids, Constants.IDsChunkSize);
+    for (const chunkIDs of chunks) {
       const body = { ids: chunkIDs, projection: projection || {} };
       const config = { serviceName, method: 'POST', path: '/get-by-ids', body, options, isRead: true };
       const r = await Private.restCall(config, _ctx);

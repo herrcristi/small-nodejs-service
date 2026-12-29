@@ -164,7 +164,8 @@ const Public = {
       const notifyObjs = objs.map((obj) => CommonUtils.getProjectedObj(obj, projection));
 
       // 2. many objects, or large ones, are sent in several notifications
-      for (const partObjs of Private.getParts(notifyObjs)) {
+      const parts = Private.getParts(notifyObjs);
+      for (const partObjs of parts) {
         const notification = { serviceName: config.serviceName, [notificationType]: partObjs };
         const logNotification = JSON.stringify(notification, CommonUtils.stringifyList, 2);
         console.log(`\n${config.serviceName}: Raise notification ${logNotification}`);

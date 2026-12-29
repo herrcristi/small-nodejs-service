@@ -650,6 +650,8 @@ Every minute the resync service looks for the schools with saved notifications (
 
 The resync service reads the job every 1 to 5 s, and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 2 minutes, keeps its notifications and is called again 5 minutes later, until it succeeds; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs, and each try has a new one. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
 
+A change of a school does not wait for the timer: the target service is called as soon as the change is saved, and the schools service is answered before. When another change of a school is saved during this work, it is done right after it. If the target service fails, the timer calls it again like for the others.
+
 **2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
 
 - When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.

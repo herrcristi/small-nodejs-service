@@ -27,7 +27,8 @@ describe('Config Containers', function () {
    */
   const getStages = (text) => {
     const stages = [];
-    for (const line of text.split('\n')) {
+    const lines = text.split('\n');
+    for (const line of lines) {
       if (line.startsWith('FROM ')) {
         stages.push({ from: line, steps: [] });
       } else if (/^[A-Z]+ /.test(line) && stages.length) {
@@ -133,7 +134,8 @@ describe('Config Containers', function () {
       chai.expect(gateway, mode).to.include(`command: ['node', 'gateway', '${mode}']`);
 
       // never root, a file system they can not change
-      for (const text of [...documents.filter((doc) => doc.includes('kind: Deployment')), gateway]) {
+      const deployments = documents.filter((doc) => doc.includes('kind: Deployment'));
+      for (const text of [...deployments, gateway]) {
         chai.expect(text, mode).to.include('runAsNonRoot: true\n        runAsUser: 1000\n');
         chai
           .expect(text, mode)

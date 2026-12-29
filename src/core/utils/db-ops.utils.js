@@ -135,7 +135,8 @@ const Utils = {
       nextIDs = await Utils.getIDs(config, nextFilter, readOptions);
 
       // 2. update their objects, IDsChunkSize at a time
-      for (const ids of CommonUtils.getChunks(nextIDs, Constants.IDsChunkSize)) {
+      const chunks = CommonUtils.getChunks(nextIDs, Constants.IDsChunkSize);
+      for (const ids of chunks) {
         // the filter is checked again by the write: an object that was changed meanwhile is not overwritten
         const idsFilter = { $and: [filter, { id: { $in: ids } }] };
         const r = await config.collection.updateMany(idsFilter, update, { arrayFilters, maxTimeMS });

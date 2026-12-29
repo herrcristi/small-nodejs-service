@@ -456,8 +456,9 @@ const Private = {
     const requestUrl = _ctx.callerUrl || _ctx.reqUrl;
     const urlPath = `${requestUrl}`.split('?')[0].split('#')[0];
 
-    for (const checkid of [paramID, encodeURIComponent(paramID)]) {
-      const expandRoute = `${route}`.replace(':id', () => checkid);
+    const paramIDs = [paramID, encodeURIComponent(paramID)];
+    for (const id of paramIDs) {
+      const expandRoute = `${route}`.replace(':id', () => id);
 
       // either is equal or it starts with expandedRoute/
       if (urlPath === expandRoute || urlPath.startsWith(`${expandRoute}/`)) {

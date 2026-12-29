@@ -175,7 +175,8 @@ const Public = {
     // the references of all the services, for the resync service: they are always the same, so no service is asked
     // { students: [{ fieldName: 'classes[]', service: ClassesRest, projection }, ...], ... }
     const references = {};
-    for (const service of processes.flatMap((serviceProcess) => serviceProcess.services)) {
+    const allServices = processes.flatMap((serviceProcess) => serviceProcess.services);
+    for (const service of allServices) {
       references[service.ServiceName] = service.getReferences();
     }
 
