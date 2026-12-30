@@ -23,7 +23,7 @@
     items-per-page="50"
   >
     <!-- 
-          top of the table, title + add + filter 
+          top of the table, title + add + more + filter 
       -->
     <template v-slot:top>
       <slot name="top">
@@ -48,6 +48,9 @@
               v-if="props.write && props.apiFn?.create"
             ></v-btn>
           </slot>
+
+          <!-- more actions of a page, after add -->
+          <slot name="top.more"></slot>
 
           <v-toolbar-title> </v-toolbar-title>
 

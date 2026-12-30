@@ -14,7 +14,33 @@ const ResyncReferencesService = require('./resync.references.service.js');
  */
 const Public = {
   /**
-   * resync all the references of a school (its admin, or a portal admin): it answers before the work, with its job
+   * resync all the references of all the schools (a portal admin): it answers before the work, with its job
+   */
+  startResyncAllSchools: async (req, res, next) => {
+    let _ctx = req._ctx;
+    _ctx.serviceName = ResyncConstants.ServiceName;
+
+    try {
+      console.log(`\n${_ctx.serviceName}: Resync all the schools called`);
+
+      // resync all the schools
+      const r = await ResyncService.startResyncAllSchools(_ctx);
+      if (r.error) {
+        const message = await RestMessagesUtils.statusError(r.status, r.error, _ctx);
+        return res.status(r.status).json(message);
+      }
+
+      res.status(r.status).json(r.value);
+    } catch (e) {
+      const message = await RestMessagesUtils.exception(e, _ctx);
+      return res.status(500).json(message);
+    } finally {
+      res.end();
+    }
+  },
+
+  /**
+   * resync all the references of a school (a portal admin): it answers before the work, with its job
    */
   resyncOneSchool: async (req, res, next) => {
     let _ctx = req._ctx;

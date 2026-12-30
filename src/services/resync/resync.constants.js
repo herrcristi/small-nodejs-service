@@ -15,9 +15,13 @@ const Public = {
 
   // type (of the target of its events, and of its jobs)
   Type: 'resync',
+  AllSchoolsType: 'resync-schools', // of the job of the resync of all the schools
 
   // the texts of a job at its end, for the services that do the work (JobsUtils.finishJob)
   JobMessages: { success: 'jobs.resync.changed', failed: 'jobs.resync.failed' },
+
+  // the most names of schools in the text of the job of the resync of all the schools, when some of them failed
+  MaxFailedSchoolsNames: 5,
 
   // the most ids of one call of a target service: it reads all these objects, then updates its own objects, each one
   // once (with 10 calls of 1000 ids an object that references 10 of them can be written 10 times)
@@ -30,7 +34,7 @@ const Public = {
   // all the times below are in ms
 
   // the regular works run every minute (notifyAllSchools, resyncAllSchools); when something fails, the next time is in
-  // 5 minutes, and it is done again then
+  // 3 minutes, and it is done again then
   TimerInterval: 60 * 1000,
   TimerRetryInterval: 3 * 60 * 1000,
 

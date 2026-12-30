@@ -159,8 +159,9 @@ const Api = {
   // the settings of a school (its admins): what happens to the removed users
   getSchoolSettings: (id) => instance.get(`/schools/${id}/settings`),
   updateSchoolSettings: (id, data) => instance.put(`/schools/${id}/settings`, data),
-  // resync the references of a school, in background, with a job (its admins, a portal admin)
+  // resync the references of a school, or of all the schools, in background, with a job (portal admin only)
   resyncSchool: (id) => instance.post(`/resync/${id}`),
+  resyncAllSchools: () => instance.post('/resync'),
 
   // Admins API
   getAdmins: (params) => instance.get(`/admins?${params}`),

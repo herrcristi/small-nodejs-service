@@ -67,6 +67,73 @@ describe('Resync Jobs Service', function () {
   }).timeout(10000);
 
   /**
+   * the job of the resync of all the schools: one job in the Portal School, started, found while it did not end
+   */
+  it('should start the job of all the schools', async () => {
+    JobsRest.post.resolves({ status: 201, value: { id: 'job1', innerJobs: [{ id: 'J1' }] } });
+    const res = await ResyncJobsService.startAllSchoolsJob(jobCtx);
+    chai.expect([res.status, res.value.id]).to.deep.equal([201, 'job1']);
+    chai.expect(res.value.allSchoolsJob).to.deep.include({ id: 'J1', _ctx: jobCtx });
+    const innerJobs = [{ titleID: 'jobs.resync.schools' }];
+    const job = { jobType: 'resync-schools', titleID: 'jobs.resync.all', innerJobs };
+    chai.expect(JobsRest.post.args).to.deep.equal([[job, jobCtx]]);
+    chai.expect(JobsRest.put.args).to.deep.equal([['J1', { state: 'started' }, jobCtx]]);
+
+    JobsRest.put.resolves(fail);
+    chai.expect(await ResyncJobsService.startAllSchoolsJob(jobCtx)).to.deep.equal(fail);
+    JobsRest.post.resolves(fail);
+    chai.expect(await ResyncJobsService.startAllSchoolsJob(jobCtx)).to.deep.equal(fail);
+
+    // in progress
+    const stubJobs = sinon.stub(JobsRest, 'getAll').resolves({ status: 200, value: [{ id: 'job1' }] });
+    chai.expect(await ResyncJobsService.isAllSchoolsJobInProgress(jobCtx)).to.deep.equal({ status: 200, value: true });
+    const queryParams = 'jobType=resync-schools&state=notstarted,started,inprogress&projection=id&limit=1';
+    chai.expect(stubJobs.args).to.deep.equal([[queryParams, jobCtx]]);
+    stubJobs.resolves({ status: 200, value: [] });
+    chai.expect(await ResyncJobsService.isAllSchoolsJobInProgress(jobCtx)).to.deep.equal({ status: 200, value: false });
+    stubJobs.resolves(fail);
+    chai.expect(await ResyncJobsService.isAllSchoolsJobInProgress(jobCtx)).to.deep.equal(fail);
+  }).timeout(10000);
+
+  /**
+   * the end of the job of all the schools: how many are done, or the names of the ones that failed (the first ones)
+   */
+  it('should finish the job of all the schools', async () => {
+    const finish = async (doneCount, failedSchoolsNames) => {
+      JobsRest.put.resetHistory();
+      await ResyncJobsService.finishAllSchoolsJob({ id: 'J1', _ctx: jobCtx }, doneCount, failedSchoolsNames);
+      const [id, { state, messageID, params }, ctx] = JobsRest.put.firstCall.args;
+      chai.expect([id, ctx, JobsRest.put.callCount]).to.deep.equal(['J1', jobCtx, 1]);
+      return [state, messageID, params];
+    };
+    chai.expect(await finish(3, [])).to.deep.equal(['success', 'jobs.resync.all.done', { count: 3 }]);
+    const failed = ['failed', 'jobs.resync.all.failed'];
+    const north = { count: 2, schools: 'North, South' };
+    chai.expect(await finish(1, ['North', 'South'])).to.deep.equal([...failed, north]);
+    const many = { count: 6, schools: 'A, B, C, D, E, ...' };
+    chai.expect(await finish(0, ['A', 'B', 'C', 'D', 'E', 'F'])).to.deep.equal([...failed, many]);
+  }).timeout(10000);
+
+  /**
+   * a school of the resync of all the schools: its job stays active during the work; it was cancelled: the work stops
+   */
+  it('should stop the work when the job of all the schools is cancelled', async () => {
+    const allSchoolsJob = { id: 'J9', config: { service: JobsRest }, _ctx: jobCtx };
+    const school = { id: 'school1', name: 'North' };
+    const res = await ResyncJobsService.post(school, ['users'], _ctx, { isInternal: true, allSchoolsJob });
+    const [schoolJob] = res.value.innerJobs;
+    chai.expect(schoolJob.allSchoolsJob).to.equal(allSchoolsJob);
+
+    setReads('inprogress', 'inprogress', 'inprogress');
+    JobsRest.put.onThirdCall().resolves({ status: 410, error: { message: 'Cancelled' } });
+    const r = await ResyncJobsService.waitForEnd(lockedSchool, { ...innerJob, allSchoolsJob }, _ctx);
+    chai.expect(r.status).to.equal(410);
+    const updates = JobsRest.put.args.map(([id, { state }]) => [id, state]);
+    const active = ['J9', 'inprogress'];
+    chai.expect(updates).to.deep.equal([active, active, active, ['J2', 'cancelled']]);
+  }).timeout(10000);
+
+  /**
    * the job of some failed notifications: the admins do not see it, and there is one for each target service; a job
    * that is not posted: the failure is returned
    */

@@ -121,6 +121,35 @@ describe('DB-Ops Utils', function () {
   }).timeout(10000);
 
   /**
+   * updateManyReferences with an extra filter: only these objects
+   */
+  it('should update the references only in the objects that match the extra filter', async () => {
+    // stub: the database (the ids of the students are read first)
+    const cursor = { toArray: sinon.stub().resolves([{ id: 'S2' }]) };
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
+    const collection = {
+      find: sinon.stub().returns(cursor),
+      updateMany: sinon.stub().resolves({ modifiedCount: 1 }),
+    };
+
+    // call: the group G1 has another name, only for the students S2, S3
+    const options = { filter: { id: { $in: ['S2', 'S3'] } } };
+    const res = await DbOpsUtils.updateManyReferences(
+      { ...config, collection },
+      { fieldName: 'groups[]' },
+      { id: 'G1', name: 'Group 1' },
+      _ctx,
+      options
+    );
+
+    // check: the extra filter with the reference, in the read and in the write
+    const filter = { id: { $in: ['S2', 'S3'] }, 'groups.id': 'G1' };
+    chai.expect(collection.find.args[0][0]).to.deep.equal(filter);
+    chai.expect(collection.updateMany.args[0][0]).to.deep.equal({ $and: [filter, { id: { $in: ['S2'] } }] });
+    chai.expect(res).to.deep.include({ status: 200, value: 1, ids: ['S2'] });
+  }).timeout(10000);
+
+  /**
    * getAllByReference: the objects that reference an object
    */
   it('should get all the objects that have a reference of an object', async () => {

@@ -49,7 +49,7 @@ const Public = {
   },
 
   /**
-   * the references: the objects of the other services that it keeps
+   * the references: the objects of the other services that it keeps; the resync service compares them with these objects
    */
   getReferences: () => GroupsService.getReferences(),
 

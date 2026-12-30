@@ -1061,10 +1061,12 @@ const Public = {
    * ref: { fieldName, translations? } (translations: the translated fields of the referenced object, written with it,
    *   see TranslationsUtils.addReferenceTranslations)
    * objInfo: the object (projected), with its modifiedCount
+   * options: { filter? } only the objects of this filter ({ id: { $in: ids } })
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
-  updateManyReferences: async (config, ref, objInfo, _ctx) => {
+  updateManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
+    const extraFilter = options?.filter;
 
     try {
       // examples of fieldName:
@@ -1095,7 +1097,7 @@ const Public = {
       };
       const { value, ids } = await Utils.updateManyInChunks(
         config,
-        filter,
+        { ...extraFilter, ...filter },
         update,
         updateArrayFilters // [{ schedules.location.id: '...', $or: [ schedules.location.modifiedCount... ] }]
       );

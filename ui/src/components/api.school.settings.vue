@@ -39,13 +39,6 @@
                   />
                 </template>
               </v-list-item>
-
-              <!-- resync the references of the school now (it is also done regularly) -->
-              <v-list-item :title="t('school.resync')" :subtitle="t('school.resync.description')" lines="three">
-                <template #append>
-                  <ApiSchoolResync :schoolID="appStore.tenantID" :schoolName="schoolName" :disabled="loading" />
-                </template>
-              </v-list-item>
             </v-list>
           </v-card>
         </v-col>
@@ -198,13 +191,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import Api from '../api/api.js';
-import ApiSchoolResync from './api.school.resync.vue';
 import ActionIcon from './base.action.icon.vue';
 import ConfirmDialog from './base.confirm.dialog.vue';
 import ConfirmPasswordDialog from './base.confirm.password.dialog.vue';
 import ShowDelete from './base.show.delete.vue';
 import ComponentsUtils from './components.utils.js';
-import { useAppStore, useAuthStore } from '../stores/stores.js';
+import { useAppStore } from '../stores/stores.js';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
@@ -214,7 +206,6 @@ const router = useRouter();
  * props
  */
 const appStore = useAppStore();
-const authStore = useAuthStore();
 const loading = ref(false);
 const DefaultSettings = { removedMembers: 'keep', classmates: 'show' }; // the defaults of the server
 const saved = ref({ ...DefaultSettings }); // the settings of the school (the defaults until they are read)
@@ -230,15 +221,6 @@ const showDisable = ref(false); // the disable of the school is hidden until the
 const snackbar = ref(false);
 const snackbarText = ref('');
 const snackbarColor = ref('');
-
-/**
- * the name of the current school (from the schools of the user)
- */
-const schoolName = computed(() => {
-  const schools = authStore.raw?.schools || [];
-  const school = schools.find((item) => item.id === appStore.tenantID);
-  return school?.name || '';
-});
 
 /**
  * the current choice, in one line

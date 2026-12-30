@@ -12,6 +12,8 @@ const router = express.Router();
 /**
  * Resync
  */
+router.route(`${ResyncConstants.ApiPath}`).post(ResyncController.startResyncAllSchools); // called from the UI: the resync of all the schools
+
 router.route(`${ResyncConstants.ApiPath}/:id`).post(ResyncController.resyncOneSchool); // called from the UI: the resync of a school
 
 /**

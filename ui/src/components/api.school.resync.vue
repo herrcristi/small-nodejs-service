@@ -1,20 +1,32 @@
 <template>
   <!--
-      resync the references of a school: the names of its users, classes, groups, ... kept in other objects, that did not
-      get a change (it is also done regularly by the server). The work goes on in background, with a job (the page Jobs)
+      resync the references of a school, or of all the schools (without schoolID): the names of its users, classes,
+      groups, ... kept in other objects, that did not get a change (it is also done regularly by the server). Only a
+      portal admin can do it. The work goes on in background, with a job (the page Jobs)
   -->
   <ActionIcon
+    v-if="props.schoolID"
     icon="mdi-sync"
     :title="t('school.resync')"
-    :disabled="props.disabled || resyncCall.inProgress"
+    :disabled="resyncCall.inProgress"
     :loading="resyncCall.loading"
     @click="confirmResync = true"
   />
+  <v-btn
+    v-else
+    icon="mdi-sync"
+    size="small"
+    variant="text"
+    :title="t('schools.resync')"
+    :disabled="resyncCall.inProgress"
+    :loading="resyncCall.loading"
+    @click="confirmResync = true"
+  ></v-btn>
 
   <ConfirmDialog
     v-model="confirmResync"
-    titleKey="school.resync"
-    messageKey="school.resync.confirm"
+    :titleKey="props.schoolID ? 'school.resync' : 'schools.resync'"
+    :messageKey="props.schoolID ? 'school.resync.confirm' : 'schools.resync.confirm'"
     :args="{ school: props.schoolName }"
     okKey="school.resync.start"
     okColor="primary"
@@ -37,9 +49,8 @@ const { t } = useI18n();
  * props
  */
 const props = defineProps({
-  schoolID: { type: String, required: true },
+  schoolID: { type: String, default: '' }, // '': all the schools
   schoolName: { type: String, default: '' },
-  disabled: { type: Boolean, default: false },
 });
 
 const confirmResync = ref(false);
@@ -59,7 +70,7 @@ function showMessage(text, color) {
 }
 
 /**
- * start the resync: the answer comes before the work (refused while a resync of the school is in progress)
+ * start the resync: the answer comes before the work (refused while the same resync is in progress)
  */
 async function handleResync() {
   await resyncCall.run(startResync);
@@ -67,10 +78,14 @@ async function handleResync() {
 
 async function startResync() {
   try {
-    await Api.resyncSchool(props.schoolID);
+    if (props.schoolID) {
+      await Api.resyncSchool(props.schoolID);
+    } else {
+      await Api.resyncAllSchools();
+    }
     showMessage(t('school.resync.success'), 'success');
   } catch (e) {
-    console.error('Error starting the resync of the school', e);
+    console.error('Error starting the resync', e);
     const errText = ComponentsUtils.getErrorText(e, t);
     showMessage(`${t('school.resync.error')} - ${errText}`, 'error');
   }

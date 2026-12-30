@@ -213,7 +213,7 @@ flowchart TD
 | Change the name of a user   | `PUT` or `PATCH /users/:id`                                    | The user; a school admin for its members; a portal admin (the name only)                              |
 | Change the status of a user | `PUT` or `PATCH /users/:id/status`                             | Portal admin (not for their own account). `pending` -> `active` / `disabled`, never back to `pending` |
 | Read the global events      | `GET /events/global`, `GET /events/global/:id`                 | Portal admin. The events of a school (`GET /events`) are read by its admins                           |
-| Resync the references of a school | `POST /resync/:id` | A school admin of that school, or a portal admin for any school. See [Notifications that could not be delivered](#notifications-that-could-not-be-delivered) |
+| Resync the references of a school, or of all the schools | `POST /resync/:id`, `POST /resync` | Portal admin only, with the Portal School selected. See [Notifications that could not be delivered](#notifications-that-could-not-be-delivered) |
 | Read and cancel the jobs of the Portal School | `GET /jobs`, `GET /jobs/:id`, `PUT` or `PATCH /jobs/:id/state` | Portal admin, with the Portal School selected. The jobs of a school are read and cancelled by its admins, with the same routes |
 
 A portal admin can remove another portal admin and also their own role, and a school can be left without admins: a portal admin can invite a new one at any time. Removing the role keeps the user account.
@@ -648,24 +648,30 @@ Every minute the resync service looks for the schools with saved notifications (
 // the answer: 202, and the job J1 tells how the work goes and how it ended
 ```
 
-The resync service reads the job every 1 to 5 s, and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 2 minutes, keeps its notifications and is called again 5 minutes later, until it succeeds; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs, and each try has a new one. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
+The resync service reads the job every 1 to 5 s, and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 2 minutes, keeps its notifications and is called again 3 minutes later, until it succeeds; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs, and each try has a new one. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
 
 A change of a school does not wait for the timer: the target service is called as soon as the change is saved, and the schools service is answered before. When another change of a school is saved during this work, it is done right after it. If the target service fails, the timer calls it again like for the others.
 
 **2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
 
 - When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.
-- The services that failed (`failedTargetServicesNames` in the record of the school) are called again 5 minutes later, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
+- The services that failed (`failedTargetServicesNames` in the record of the school) are called again 3 minutes later, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
 
-An admin starts it at any time: a school admin in Settings ("Resync references"), a portal admin on the list of the schools. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of who asked (of a portal admin: in the Portal School), and cancelling it stops the resync. When it fails it is not done again: the admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
+Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
+
+The button in the header of the same list resyncs all the schools, also the pending and the disabled ones. They are done one after the other, so it can take long, with one job for all of them. A school that fails, or that another work has locked, is named in the job, and the next ones are still done. Cancelling the job stops the school in progress, and the next ones are not done. Only one such resync is done at a time (`409`). When its process stops, the job is cancelled after 5 minutes without activity, and the portal admin starts it again.
+
+A resync never makes a school or a user active, or changes their status in any other way: it writes only the references, with the status that their objects have now. A pending school or user is made active only by a login.
 
 ```sh
-curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync/$TENANT_ID"
+# TENANT_ID: the Portal School; a school, then all the schools
+curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync/$SCHOOL_ID"
+curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync"
 ```
 
-- **One timer:** each process of the resync service sends the saved notifications, then does the regular resyncs, a minute after it did them the last time, or 5 minutes after when something failed (`TimerInterval`, `TimerRetryInterval`). So the notifications of a school can wait for the regular resync of another one that takes long in the same process.
+- **One timer:** each process of the resync service sends the saved notifications, then does the regular resyncs, a minute after it did them the last time, or 3 minutes after when something failed (`TimerInterval`, `TimerRetryInterval`). So the notifications of a school can wait for the regular resync of another one that takes long in the same process.
 - **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
-- **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of an admin has only the id of the school.
+- **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of a portal admin has only the id of the school.
 
 #### Caveats
 
@@ -1067,7 +1073,7 @@ School status can be edited so disabled schools are unavailable in tenant select
 
 **Deleting a school** (`DELETE /schools/:id`, a portal admin only) removes everything of it: the school, its collections in every service (admins, students, professors, classes, locations, groups, schedules, events, jobs, resync: each service drops its own, notified of the deleted school after the users), the users invited only to it that never logged in (with their login), and the memberships of the other users, who keep their accounts. The event of the delete is in the log of the Portal School.
 
-The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings. The same page starts the [resync of the references](#notifications-that-could-not-be-delivered) of the school.
+The admins of a school read and change its settings (the Settings page): `removedMembers` is `keep` (the removed people stay, marked `removed` or `deleted`) or `delete` (their records are deleted, with their places in groups and schedules); `classmates` is `show` (the default: a student sees the other students of its groups and schedules) or `hide` (only itself). A `PUT` sends all the settings.
 
 ```js
 await Api.getSchoolSettings('school-id');
