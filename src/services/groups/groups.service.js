@@ -84,7 +84,9 @@ const Private = {
   Notification: NotificationsUtils.Constants.Notification,
 
   ResProjection: { ...BaseServiceUtils.Constants.DefaultProjection },
+};
 
+const Public = {
   /**
    * get error response for missing tenant
    */
@@ -96,9 +98,7 @@ const Private = {
       error: { message: msg, error: new Error(msg) },
     };
   },
-};
 
-const Public = {
   /**
    * the references: the objects of the other services that the groups keep, with the fields that are kept
    */
@@ -148,7 +148,7 @@ const Public = {
    */
   getAllForReq: async (req, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // convert query to mongo build filter: { filter, projection, limit, skip, sort }
@@ -201,7 +201,7 @@ const Public = {
    */
   getAll: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -216,7 +216,7 @@ const Public = {
    */
   getAllCount: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -233,7 +233,7 @@ const Public = {
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -281,7 +281,7 @@ const Public = {
    */
   getOne: async (objID, projection, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -293,7 +293,7 @@ const Public = {
    */
   post: async (objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     objInfo.type = GroupsConstants.Type;
@@ -341,7 +341,7 @@ const Public = {
    */
   delete: async (objID, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // { serviceName, collection, references, notifications.projection }
@@ -369,7 +369,7 @@ const Public = {
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate
@@ -415,7 +415,7 @@ const Public = {
    */
   patch: async (objID, patchInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate

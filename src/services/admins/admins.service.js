@@ -88,7 +88,9 @@ const Private = {
 
     return r;
   },
+};
 
+const Public = {
   /**
    * get error response for missing tenant
    */
@@ -100,9 +102,7 @@ const Private = {
       error: { message: msg, error: new Error(msg) },
     };
   },
-};
 
-const Public = {
   /**
    * the references: the objects of the other services that the admins keep, with the fields that are kept
    */
@@ -257,7 +257,7 @@ const Public = {
    */
   getAllForReq: async (req, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // convert query to mongo build filter: { filter, projection, limit, skip, sort }
@@ -298,7 +298,7 @@ const Public = {
    */
   getAll: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -313,7 +313,7 @@ const Public = {
    */
   getAllCount: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -330,7 +330,7 @@ const Public = {
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -343,7 +343,7 @@ const Public = {
    */
   getOne: async (objID, projection, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -357,7 +357,7 @@ const Public = {
    */
   post: async (objInfo, _ctx, notifiedUser) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     objInfo.type = AdminsConstants.Type;
@@ -415,7 +415,7 @@ const Public = {
    */
   delete: async (objID, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // the current admin can not remove itself (another admin, or a portal admin, removes it)
@@ -477,7 +477,7 @@ const Public = {
    */
   relinkTraces: async (objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate
@@ -538,7 +538,7 @@ const Public = {
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate
@@ -584,7 +584,7 @@ const Public = {
    */
   patch: async (objID, patchInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate

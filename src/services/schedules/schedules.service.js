@@ -138,18 +138,6 @@ const Private = {
   ResProjection: { ...BaseServiceUtils.Constants.DefaultProjection, class: 1 },
 
   /**
-   * get error response for missing tenant
-   */
-  errorNoTenant: (_ctx) => {
-    const msg = 'Missing tenant';
-    console.log(`\nError: ${msg}`);
-    return {
-      status: 400,
-      error: { message: msg, error: new Error(msg) },
-    };
-  },
-
-  /**
    * generate and add inner schedules ids
    */
   addInnerSchedulesIDs: (objs, _ctx) => {
@@ -162,6 +150,41 @@ const Private = {
 };
 
 const Public = {
+  /**
+   * get error response for missing tenant
+   */
+  errorNoTenant: (_ctx) => {
+    const msg = 'Missing tenant';
+    console.log(`\nError: ${msg}`);
+    return {
+      status: 400,
+      error: { message: msg, error: new Error(msg) },
+    };
+  },
+
+  /**
+   * a deleted class or location, as the schedules keep it: its referenced fields, with the status deleted, and one more
+   * change than its last version (modifiedCount), so it is newer than every referenced version (they are all updated,
+   * see DbOpsUtils.updateManyReferences) and a late notification of an older change does not bring it back
+   * example: { id: 'class1', name: 'Physics', status: 'active', modifiedCount: 3, extra: 1 }
+   *   -> { id: 'class1', name: 'Physics', status: 'deleted', modifiedCount: 4 }
+   * (without a modifiedCount it has none: it is updated everywhere it is referenced)
+   */
+  getDeletedReference: (obj, ref) => {
+    // its referenced fields: { id: 'class1', name: 'Physics', status: 'active', modifiedCount: 3 }
+    const deletedObj = CommonUtils.getProjectedObj(obj, ref.projection);
+
+    // marked deleted: { ..., status: 'deleted' }
+    deletedObj.status = SchedulesConstants.ReferenceStatus.Deleted;
+
+    // newer than its last version: { ..., modifiedCount: 4 }
+    if (typeof deletedObj.modifiedCount === 'number') {
+      deletedObj.modifiedCount += 1;
+    }
+
+    return deletedObj;
+  },
+
   /**
    * the references: the objects of the other services that the schedules keep, with the fields that are kept
    */
@@ -252,7 +275,7 @@ const Public = {
    */
   getAllForReq: async (req, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // convert query to mongo build filter: { filter, projection, limit, skip, sort }
@@ -305,7 +328,7 @@ const Public = {
    */
   getAll: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -320,7 +343,7 @@ const Public = {
    */
   getAllCount: async (filter, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -337,7 +360,7 @@ const Public = {
    */
   getAllByIDs: async (ids, projection, _ctx, options) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -385,7 +408,7 @@ const Public = {
    */
   getOne: async (objID, projection, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
@@ -397,7 +420,7 @@ const Public = {
    */
   post: async (objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     objInfo.type = SchedulesConstants.Type;
@@ -448,7 +471,7 @@ const Public = {
    */
   delete: async (objID, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // { serviceName, collection, references, notifications.projection }
@@ -476,7 +499,7 @@ const Public = {
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate
@@ -525,7 +548,7 @@ const Public = {
    */
   patch: async (objID, patchInfo, _ctx) => {
     if (!_ctx.tenantID) {
-      return Private.errorNoTenant(_ctx);
+      return Public.errorNoTenant(_ctx);
     }
 
     // validate
