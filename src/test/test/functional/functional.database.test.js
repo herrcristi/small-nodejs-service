@@ -1658,6 +1658,14 @@ describe('Database Functional', function () {
     students[1].groups = [chess];
     chai.expect(await getStudents()).to.deep.equal(students);
 
+    // without targetsIDs nobody gets or loses it: the older ones are updated (jane, mary), not the newer one (emily)
+    const chessNext = { id: 'A', name: 'Chess school', createdTimestamp, modifiedCount: 6 };
+    const resOlder = await DBOpsUtils.putManyReferences(config, ref, [{ objInfo: chessNext }], _ctx);
+    chai.expect([resOlder.status, resOlder.value]).to.deep.equal([200, 2]);
+    students[1].groups = [chessNext];
+    students[3].groups = [chessNext];
+    chai.expect(await getStudents()).to.deep.equal(students);
+
     // nothing to change
     const resNone = await DBOpsUtils.putManyReferences(config, ref, [], _ctx);
     chai.expect([resNone.status, resNone.value]).to.deep.equal([200, 0]);

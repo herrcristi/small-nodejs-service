@@ -44,8 +44,11 @@ const Public = {
   // have thousands of schedules
   ResyncLocationsChunkSize: 100,
 
-  // a resync reads this many groups, professors or students at a time and updates their schedules, then tells its job
-  // that the work goes on; a group has all its students, so fewer groups are read together
+  // a resync reads this many groups, professors or students at a time and updates their schedules in one database call,
+  // then tells its job that the work goes on
+  // - a call can take 30 s: 1000 students at a time are a little faster, but they need more than that when some
+  //   schedules have 20000 students each
+  // - a group has all its students, so fewer groups are read together
   ResyncGroupsChunkSize: 20,
   ResyncProfessorsChunkSize: 100,
   ResyncStudentsChunkSize: 100,

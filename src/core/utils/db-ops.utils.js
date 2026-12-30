@@ -1061,9 +1061,7 @@ const Public = {
    * ref: { fieldName, translations? } (translations: the translated fields of the referenced object, written with it,
    *   see TranslationsUtils.addReferenceTranslations)
    * objInfo: the object (projected), with its modifiedCount
-   * options: { filter?, keepModifiedCount? }
-   *   filter: only the objects of this filter ({ id: { $in: ids } })
-   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
+   * options: { filter? } only the objects of this filter ({ id: { $in: ids } })
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
   updateManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
@@ -1095,11 +1093,8 @@ const Public = {
       // update them, some at a time; a newer referenced object written meanwhile (by another request) is not overwritten
       const update = {
         $set: { ...setObj, lastModifiedTimestamp: new Date().toISOString() },
+        $inc: { modifiedCount: 1 },
       };
-      if (!options?.keepModifiedCount) {
-        update.$inc = { modifiedCount: 1 };
-      }
-
       const { value, ids } = await Utils.updateManyInChunks(
         config,
         { ...extraFilter, ...filter },
@@ -1134,7 +1129,10 @@ const Public = {
    * only the references are changed: the modifiedCount of the objects that have them stays
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName } a list at the top of the object (groups[])
-   * referencedObjs: [{ objInfo, targetsIDs }]
+   * referencedObjs: [{ objInfo, targetsIDs? }]
+   *   objInfo: the referenced object (projected), with its modifiedCount
+   *   targetsIDs: the ids of all the objects that should have a reference to it; without them no object gets or loses
+   *     it, only the older references are updated
    * options: { filter? } only the objects of this filter get or lose a reference
    * returns { status, value: count of the changes } or { status, error: { message, error } }
    */
@@ -1159,26 +1157,26 @@ const Public = {
       const extraFilter = options?.filter || {};
       const operations = [];
 
-      // objInfo: the referenced object (projected), with its modifiedCount
-      // targetsIDs: the ids of all the objects that should have a reference to it
       for (const { objInfo, targetsIDs } of referencedObjs) {
-        // 1. the objects that should not have the reference lose it (john)
-        const withReference = { [`${fieldName}.id`]: objInfo.id, id: { $nin: targetsIDs } };
-        operations.push({
-          updateMany: {
-            filter: { $and: [withReference, extraFilter] },
-            update: { $pull: { [fieldName]: { id: objInfo.id } } },
-          },
-        });
+        if (targetsIDs) {
+          // 1. the objects that should not have the reference lose it (john)
+          const withReference = { [`${fieldName}.id`]: objInfo.id, id: { $nin: targetsIDs } };
+          operations.push({
+            updateMany: {
+              filter: { $and: [withReference, extraFilter] },
+              update: { $pull: { [fieldName]: { id: objInfo.id } } },
+            },
+          });
 
-        // 2. the objects that should have the reference and do not have it get it (mary)
-        const withoutReference = { id: { $in: targetsIDs }, [`${fieldName}.id`]: { $ne: objInfo.id } };
-        operations.push({
-          updateMany: {
-            filter: { $and: [withoutReference, extraFilter] },
-            update: { $push: { [fieldName]: objInfo } },
-          },
-        });
+          // 2. the objects that should have the reference and do not have it get it (mary)
+          const withoutReference = { id: { $in: targetsIDs }, [`${fieldName}.id`]: { $ne: objInfo.id } };
+          operations.push({
+            updateMany: {
+              filter: { $and: [withoutReference, extraFilter] },
+              update: { $push: { [fieldName]: objInfo } },
+            },
+          });
+        }
 
         // 3. the older references are updated (jane); a newer one, that a notification has just written, stays
         // example: { $set: { 'groups.$[groups]': { id: 'A', name: 'Chess', modifiedCount: 5 } } }

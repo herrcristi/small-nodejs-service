@@ -28,25 +28,12 @@ const Private = {
   updateSchedulesOfStudents: async (students, _ctx) => {
     const config = await SchedulesService.getConfig(_ctx);
     const [, , , , studentsRef] = config.references; // students[]
-    let changedCount = 0;
 
-    // one student at a time, like a notification: only the schedules that have an older one are updated
-    for (const student of students) {
-      const referencedStudent = CommonUtils.getProjectedObj(student, studentsRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(
-        config,
-        studentsRef,
-        referencedStudent,
-        _ctx,
-        Private.ResyncOptions
-      );
-      if (rUpdate.error) {
-        return rUpdate;
-      }
-      changedCount += rUpdate.value;
-    }
-
-    return { status: 200, value: changedCount };
+    // all of them in one call: only the schedules that have an older one are updated
+    const referencedStudents = students.map((student) => ({
+      objInfo: CommonUtils.getProjectedObj(student, studentsRef.projection),
+    }));
+    return await DbOpsUtils.putManyReferences(config, studentsRef, referencedStudents, _ctx);
   },
 
   /**

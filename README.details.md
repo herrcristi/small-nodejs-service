@@ -678,7 +678,7 @@ At the end, the groups that were deleted are deleted from the students that stil
 
 The classes are simpler, because a student has the list of its own classes: for each class, the students that have an older one are updated, then the deleted classes are deleted from the students that still have them. The schedules keep a deleted class, marked `deleted`, and the schedules that changed are notified, so the students, professors and groups follow. The locations of the schedules are updated in the same way, without a notification: no other service keeps them.
 
-The professors, groups and students of the schedules are done the other way around, because a school can have 128,000 students and only a few of them directly in a schedule: the schedules service goes through its schedules, and reads only the objects that they have, each one once.
+The professors, groups and students of the schedules are done the other way around, because a school can have 128,000 students and only a few of them directly in a schedule: the schedules service goes through its schedules, and reads only the objects that they have, each one once. 100 of them (20 groups) are updated with one database call.
 
 ```text
 the schedules:  algebra has the students [jane, old1, paul], geometry has [jane]

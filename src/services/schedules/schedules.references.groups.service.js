@@ -28,25 +28,12 @@ const Private = {
   updateSchedulesOfGroups: async (groups, _ctx) => {
     const config = await SchedulesService.getConfig(_ctx);
     const [, , , groupsRef] = config.references; // groups[]
-    let changedCount = 0;
 
-    // one group at a time, like a notification: only the schedules that have an older one are updated
-    for (const group of groups) {
-      const referencedGroup = CommonUtils.getProjectedObj(group, groupsRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(
-        config,
-        groupsRef,
-        referencedGroup,
-        _ctx,
-        Private.ResyncOptions
-      );
-      if (rUpdate.error) {
-        return rUpdate;
-      }
-      changedCount += rUpdate.value;
-    }
-
-    return { status: 200, value: changedCount };
+    // all of them in one call: only the schedules that have an older one are updated
+    const referencedGroups = groups.map((group) => ({
+      objInfo: CommonUtils.getProjectedObj(group, groupsRef.projection),
+    }));
+    return await DbOpsUtils.putManyReferences(config, groupsRef, referencedGroups, _ctx);
   },
 
   /**

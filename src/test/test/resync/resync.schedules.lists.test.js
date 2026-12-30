@@ -65,7 +65,10 @@ describe('Resync Schedules Lists', function () {
     sinon.stub(ProfessorsRest, 'getAll').resolves(none);
     sinon.stub(StudentsRest, 'getAll').resolves(none);
     sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
-    sinon.stub(DbOpsUtils, 'updateManyReferences').resolves(changedOne);
+    sinon.stub(DbOpsUtils, 'putManyReferences').callsFake(async (config, ref, referencedObjs) => ({
+      status: 200,
+      value: referencedObjs.length,
+    }));
     sinon.stub(DbOpsUtils, 'updateManyReferencesID').resolves(changedOne);
     sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves(changedOne);
     sinon.stub(SchedulesRest, 'raiseNotification').resolves({ status: 200, value: true });
@@ -111,17 +114,24 @@ describe('Resync Schedules Lists', function () {
       chai.expect(projection, name).to.include({ id: 1, modifiedCount: 1, _id: 0 });
       chai.expect(options, name).to.deep.equal(readPrimary);
 
-      // the schedules get each one, and lose the deleted one
-      const { updateManyReferences, deleteManyReferences } = DbOpsUtils;
-      const updates = updateManyReferences.args.map(([config, ref, objInfo]) => [ref.fieldName, objInfo.id]);
-      chai.expect(updates, name).to.deep.equal(ids.map((id) => [`${name}[]`, id]));
+      // the schedules that have an older one are updated, in one call for each chunk (no targetsIDs: nobody gets or
+      // loses it); a call without objects writes nothing
+      const { putManyReferences, deleteManyReferences } = DbOpsUtils;
+      const calls = putManyReferences.args.filter(([, , referencedObjs]) => referencedObjs.length);
+      const updates = calls.map(([config, ref, referencedObjs]) => [config.serviceName, ref.fieldName, referencedObjs]);
+      const referencedObjs = objs.map((objInfo) => ({ objInfo }));
+      chai.expect(updates, name).to.deep.equal([
+        ['schedules', `${name}[]`, referencedObjs.slice(0, chunkSize)],
+        ['schedules', `${name}[]`, referencedObjs.slice(chunkSize)],
+      ]);
+
+      // they lose the deleted one
       const [config, ref, deletedObj] = deleteManyReferences.firstCall.args;
       chai.expect([config.serviceName, ref.fieldName], name).to.deep.equal(['schedules', `${name}[]`]);
       chai.expect(deletedObj, name).to.deep.equal({ id: 'deleted' });
       chai.expect(deleteManyReferences.callCount, name).to.equal(1);
 
-      // the schedules keep their modifiedCount
-      chai.expect(updateManyReferences.firstCall.args[4], name).to.deep.equal(keepModifiedCount);
+      // the schedules keep their modifiedCount (putManyReferences never changes it)
       chai.expect(deleteManyReferences.firstCall.args[4], name).to.deep.equal(keepModifiedCount);
 
       // no other service keeps the lists of the schedules
@@ -154,11 +164,11 @@ describe('Resync Schedules Lists', function () {
       const fields = 'id,name,type,status,user,createdTimestamp,modifiedCount,previousID';
       chai.expect(query, name).to.equal(`previousID=string(old1)&projection=${fields}`);
       chai.expect(options, name).to.deep.equal(readPrimary);
-      const { updateManyReferences, updateManyReferencesID, deleteManyReferences } = DbOpsUtils;
+      const { putManyReferences, updateManyReferencesID, deleteManyReferences } = DbOpsUtils;
       chai.expect(updateManyReferencesID.firstCall.args.slice(2, 4), name).to.deep.equal(['old1', 'jane']);
       chai.expect(updateManyReferencesID.firstCall.args[5], name).to.deep.equal(keepModifiedCount);
-      chai.expect(updateManyReferences.lastCall.args[2], name).to.deep.equal(jane);
-      sinon.assert.callOrder(updateManyReferencesID, updateManyReferences, deleteManyReferences);
+      chai.expect(putManyReferences.lastCall.args[2], name).to.deep.equal([{ objInfo: jane }]);
+      sinon.assert.callOrder(updateManyReferencesID, putManyReferences, deleteManyReferences);
 
       // all of them are found: no search by the previous id
       sinon.resetHistory();
@@ -195,7 +205,7 @@ describe('Resync Schedules Lists', function () {
    */
   it('should fail when a step fails', async () => {
     for (const { name, rest, hasNewIDs } of lists) {
-      const { updateManyReferences, updateManyReferencesID, deleteManyReferences } = DbOpsUtils;
+      const { putManyReferences, updateManyReferencesID, deleteManyReferences } = DbOpsUtils;
       const getState = async (putJob) =>
         (await resync({ referenceServiceName: name, referenceIDs: ['jane', 'old1'] }, putJob)).state;
       const jane = { id: 'jane', modifiedCount: 5 };
@@ -205,13 +215,13 @@ describe('Resync Schedules Lists', function () {
       chai.expect(await getState(), name).to.equal('failed');
       rest.getAllByIDs.rejects(new Error('Failed'));
       chai.expect(await getState(), name).to.equal('failed');
-      chai.expect([updateManyReferences.callCount, deleteManyReferences.callCount], name).to.deep.equal([0, 0]);
+      chai.expect([putManyReferences.callCount, deleteManyReferences.callCount], name).to.deep.equal([0, 0]);
 
       // the schedules are not updated
       rest.getAllByIDs.resolves({ status: 200, value: [jane] });
-      updateManyReferences.resolves(error);
+      putManyReferences.resolves(error);
       chai.expect(await getState(), name).to.equal('failed');
-      updateManyReferences.resolves(changedOne);
+      putManyReferences.resolves(changedOne);
 
       // the ones with another id are not read, or their schedules do not get it: the previous id is not removed
       if (hasNewIDs) {

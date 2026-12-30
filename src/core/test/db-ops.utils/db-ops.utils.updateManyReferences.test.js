@@ -92,20 +92,18 @@ describe('DB-Ops Utils', function () {
     const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find: () => cursor, updateMany } };
     const ref = { fieldName: 'students[]' };
 
-    const options = { keepModifiedCount: true };
-    for (const [updateOptions, $inc] of [
-      [undefined, { modifiedCount: 1 }],
-      [options, undefined],
-    ]) {
+    const cases = [
+      { options: undefined, $inc: { modifiedCount: 1 } },
+      { options: { keepModifiedCount: true }, $inc: undefined },
+    ];
+    for (const { options, $inc } of cases) {
       // call
       updateMany.resetHistory();
-      const objInfo = { id: 'user1', modifiedCount: 2 };
-      await DbOpsUtils.updateManyReferences(config, ref, objInfo, _ctx, updateOptions);
-      await DbOpsUtils.updateManyReferencesID(config, ref, 'old1', 'user1', _ctx, updateOptions);
-      await DbOpsUtils.deleteManyReferences(config, ref, { id: 'user1' }, _ctx, updateOptions);
+      await DbOpsUtils.updateManyReferencesID(config, ref, 'old1', 'user1', _ctx, options);
+      await DbOpsUtils.deleteManyReferences(config, ref, { id: 'user1' }, _ctx, options);
 
       // check
-      chai.expect(updateMany.args.map(([, update]) => update.$inc)).to.deep.equal([$inc, $inc, $inc]);
+      chai.expect(updateMany.args.map(([, update]) => update.$inc)).to.deep.equal([$inc, $inc]);
     }
   }).timeout(10000);
 
