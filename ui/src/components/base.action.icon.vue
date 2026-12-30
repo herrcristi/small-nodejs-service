@@ -5,6 +5,7 @@
     small
     size="small"
     :icon="props.icon"
+    :color="props.color"
     :disabled="props.disabled"
     :title="props.title"
     @click="onClick"
@@ -24,6 +25,7 @@
 const props = defineProps({
   icon: { type: String, required: true },
   title: { type: String, default: '' },
+  color: { type: String, default: undefined }, // the color of the text without it
   disabled: { type: Boolean, default: false }, // a call is in progress
   loading: { type: Boolean, default: false }, // the call takes long: a spinner instead of the icon
 });

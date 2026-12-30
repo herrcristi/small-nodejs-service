@@ -168,6 +168,17 @@ const Public = {
   },
 
   /**
+   * get one: an inner job, without its own inner jobs
+   * projection: its fields, all by default
+   * returns { status, value } or { status, error }
+   */
+  getOne: async (objID, projection, _ctx) => {
+    const { innerJobs } = await JobsDatabase.getConfigs(_ctx);
+    const r = await DbOpsUtils.getOne(innerJobs, objID, { ...projection, _id: 0 }, _ctx);
+    return r.error ? r : { ...r, value: JobsUtils.getProjectedJob(r.value) };
+  },
+
+  /**
    * put: change an inner job, its parents follow it (the two steps at the top of the file)
    * objInfo: { state?, percentage?, titleID?, messageID?, params? } (validated by jobs.service.js)
    * returns { status, value: { id, jobID, state, percentage } the inner job as it is now } or { status, error }: 404

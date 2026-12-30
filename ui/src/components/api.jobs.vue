@@ -18,7 +18,7 @@
       @detailsItem="openDetails($event)"
     >
       <!-- 
-        refresh: the list changes only when it is asked
+        refresh: a new job is shown only when it is asked (the jobs in progress are updated regularly)
       -->
       <template v-slot:top.add>
         <v-btn
@@ -40,7 +40,8 @@
         <div>
           <ActionIcon
             v-if="write && !ComponentsUtils.isJobEnded(item.state)"
-            icon="mdi-cancel"
+            icon="mdi-stop-circle-outline"
+            color="error"
             :title="t('job.cancel')"
             :disabled="cancelCalls.isInProgress(item.id)"
             :loading="cancelCalls.isLoading(item.id)"
@@ -84,7 +85,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import Api from '../api/api.js';
 import ApiTableServer from './api.base.table.server.vue';
 import ApiJobMoreInfo from './api.job.moreinfo.vue';
@@ -131,6 +132,39 @@ async function refresh() {
 }
 
 /**
+ * the jobs in progress are read again every 5 s, until they end; the other rows do not change
+ */
+const UpdateInterval = 5 * 1000; // ms
+let updateTimeoutID = null;
+let isPageLeft = false;
+
+async function updateJobsInProgress() {
+  // 1. the jobs of the list that did not end; nothing is read while the page is hidden (another tab of the browser)
+  const jobs = tableServer.value?.items || [];
+  const jobsInProgress = jobs.filter(({ state }) => !ComponentsUtils.isJobEnded(state));
+  if (jobsInProgress.length && !document.hidden) {
+    const jobsIDs = jobsInProgress.map(({ id }) => id);
+    await tableServer.value.refreshItems(jobsIDs);
+  }
+
+  // 2. the next time, after the end of this one
+  startUpdateTimer();
+}
+
+function startUpdateTimer() {
+  if (!isPageLeft) {
+    updateTimeoutID = setTimeout(updateJobsInProgress, UpdateInterval);
+  }
+}
+
+onMounted(startUpdateTimer);
+
+onBeforeUnmount(() => {
+  isPageLeft = true;
+  clearTimeout(updateTimeoutID);
+});
+
+/**
  * cancel a job
  */
 const cancelDialog = ref(false);
@@ -153,8 +187,8 @@ function openCancel(item) {
 }
 
 /**
- * confirmed: the icon of the row shows the call; the snackbar tells the result (a job that ended meanwhile is refused), and
- * the list is read again to show its state
+ * confirmed: the icon of the row shows the call; the snackbar tells the result (also that the job has ended after the list
+ * was read), and the list is read again to show its state
  */
 async function handleCancel() {
   const itemID = cancelItem.value.id;
@@ -164,7 +198,8 @@ async function handleCancel() {
 async function cancel(itemID) {
   const payload = { state: 'cancelled' };
   const snackbarO = { ref: snackbar, text: snackbarText, color: snackbarColor };
-  await ComponentsUtils.Edit.update(apiFn, itemID, payload, snackbarO, t, { successKey: 'job.cancel.success' });
+  const texts = { successKey: 'job.cancel.success', conflictKey: 'job.cancel.ended' };
+  await ComponentsUtils.Edit.update(apiFn, itemID, payload, snackbarO, t, texts);
   await tableServer.value.refresh();
 }
 

@@ -69,6 +69,33 @@ describe('Jobs Functional', function () {
   after(async function () {});
 
   /**
+   * the Jobs page reads again only its jobs in progress, by their ids: the other jobs are not in the answer
+   */
+  it('should read only some jobs by their ids', async () => {
+    const ids = [];
+    for (const titleID of ['first', 'second', 'third']) {
+      const rJob = await JobsRest.post({ ...resync, titleID }, _ctx);
+      ids.push(rJob.value.id);
+    }
+    const [firstID, , thirdID] = ids;
+    const { value: third } = await JobsRest.getOne(thirdID, null, _ctx);
+    await JobsRest.put(third.innerJobs[0].id, { percentage: 50 }, _ctx);
+
+    // call
+    const res = await supertest(TestConstants.WebServer)
+      .get(`${JobsConstants.ApiPath}?id=${firstID},${thirdID}&limit=2&projection=id,state,percentage`)
+      .set('x-tenant-id', _ctx.tenantID)
+      .set('Origin', TestConstants.WebServer);
+
+    // check
+    chai.expect(res.status).to.equal(200);
+    chai.expect(res.body.data).to.have.deep.members([
+      { id: firstID, state: 'notstarted', percentage: 0 },
+      { id: thirdID, state: 'inprogress', percentage: 20 },
+    ]);
+  }).timeout(10000);
+
+  /**
    * a job from its start to its success: each inner job adds its part, nothing goes back
    */
   it('should follow a job to its success', async () => {

@@ -116,7 +116,7 @@ Schema.Cancel = Joi.object().keys({ state: Joi.string().valid(State.Cancelled).r
 
 const Validators = {
   Get: {
-    filter: ['id', 'jobType', 'title', 'message', 'state', 'createdTimestamp'],
+    filter: ['id', 'jobType', 'titleID', 'title', 'message', 'state', 'createdTimestamp'],
     sort: { createdTimestamp: -1 },
   },
 
@@ -371,6 +371,8 @@ const Public = {
 
   /**
    * get one: a job with its inner jobs; a job without activity is cancelled first
+   * also an inner job, by its id: a service that waits for the end of one of them does not read the others, a job can
+   *   have hundreds
    * projection: the fields of the job, all by default; the inner jobs are read only when they are asked, so a page that
    *   follows a job reads one object ({ id: 1, state: 1, percentage: 1 })
    * returns { status, value } or { status, error }
@@ -385,6 +387,9 @@ const Public = {
     // the job
     let options = null;
     let r = await DbOpsUtils.getOne(jobs, objID, { _id: 0 }, _ctx, options);
+    if (r.status === 404) {
+      return await JobsInnerService.getOne(objID, projection, _ctx);
+    }
     if (r.error) {
       return r;
     }

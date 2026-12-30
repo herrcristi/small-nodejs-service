@@ -15,13 +15,13 @@ const Public = {
 
   // type (of the target of its events, and of its jobs)
   Type: 'resync',
-  AllSchoolsType: 'resync-schools', // of the job of the resync of all the schools
 
   // the texts of a job at its end, for the services that do the work (JobsUtils.finishJob)
   JobMessages: { success: 'jobs.resync.changed', failed: 'jobs.resync.failed' },
 
-  // the most names of schools in the text of the job of the resync of all the schools, when some of them failed
-  MaxFailedSchoolsNames: 5,
+  // the job of the resync of all the schools: its title, and why a school in it was not resynced, by the status
+  AllSchoolsTitleID: 'jobs.resync.all',
+  SchoolMessages: { 404: 'jobs.resync.school.deleted', 409: 'jobs.resync.school.locked' },
 
   // the most ids of one call of a target service: it reads all these objects, then updates its own objects, each one
   // once (with 10 calls of 1000 ids an object that references 10 of them can be written 10 times)
@@ -42,10 +42,11 @@ const Public = {
   ResyncDelay: 7 * 24 * 60 * 60 * 1000,
 
   // a target service answers before its work: the resync service reads the job of the work after PollInterval, then
-  // less and less often, every MaxPollInterval at most
+  // less and less often, every MaxPollInterval at most (most works end in less than a second, and a school has one for
+  // each of its 6 services)
   // when nothing changed in the job for InactivityTimeout the resync service does not wait anymore: one step of the
   // work can have a few calls, each one of 30 s at most
-  PollInterval: 1000,
+  PollInterval: 200,
   MaxPollInterval: 5 * 1000,
   InactivityTimeout: 2 * 60 * 1000,
 

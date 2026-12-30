@@ -54,7 +54,7 @@ const Public = {
   },
 
   /**
-   * get one: a job with its inner jobs
+   * get one: a job with its inner jobs, or only an inner job, by its id
    */
   getOne: async (objID, projection, _ctx) => {
     return await RestCommsUtils.getOne(JobsConstants.ServiceName, objID, projection, _ctx);

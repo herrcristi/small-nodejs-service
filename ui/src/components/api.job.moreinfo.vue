@@ -1,7 +1,7 @@
 <template>
   <!--
-        more info of a job: who created it, its last update, then its inner jobs, each one followed by its own inner jobs (the same
-        compact list as the more info of the other pages)
+        more info of a job: who created it, its last update, then its inner jobs; an inner job that has its own inner jobs (a school,
+        in the resync of all the schools) shows them when it is expanded
   -->
   <v-card v-if="read">
     <!-- 
@@ -35,12 +35,26 @@
             :read="read"
             :loading="loading && !innerJobs.length"
             :nodatatext="nodatatext"
+            :expand="hasDetails"
           >
             <!-- 
-              title: an inner job of another inner job is shown under it, to the right
+              the inner jobs of an inner job
             -->
-            <template #item.title="{ item }">
-              <JobTitle :item="item" :class="{ 'ml-6': item.level > 1 }" />
+            <template v-slot:expanded-row="{ item, columns }">
+              <tr>
+                <td :colspan="columns.length" class="py-2">
+                  <v-sheet class="ml-6" rounded="lg" border>
+                    <ApiTableData
+                      title="job.parts"
+                      :items="item.innerJobs"
+                      :fields="innerJobsFields.fields"
+                      :sortFields="innerJobsFields.sortFields"
+                      :read="read"
+                      :nodatatext="t('job.parts.none')"
+                    />
+                  </v-sheet>
+                </td>
+              </tr>
             </template>
           </ApiTableData>
         </v-col>
@@ -53,7 +67,6 @@
 import { ref, computed, watch } from 'vue';
 import ApiDetails from './api.base.details.vue';
 import ApiTableData from './api.base.table.data.vue';
-import JobTitle from './base.job.title.vue';
 import KeyValue from './base.keyvalue.vue';
 import ComponentsUtils from './components.utils.js';
 import Api from '../api/api.js';
@@ -86,7 +99,7 @@ const jobInfo = computed(() => [
 ]);
 
 /**
- * the inner jobs, in their order (not sortable by the other fields: an inner job stays under its parent)
+ * the inner jobs, in their order
  */
 const innerJobsFields = {
   fields: ['title', 'state', 'percentage'], // the title with the message under it
@@ -94,16 +107,14 @@ const innerJobsFields = {
   filterFields: ['_lang.title', '_lang.state', '_lang.message'],
 };
 const innerJobs = ref([]);
+const hasDetails = computed(() => innerJobs.value.some((innerJob) => innerJob.innerJobs.length > 0));
 
 /**
- * the inner jobs as rows, each one followed by its own inner jobs
- * e.g. [students, { ...groups, innerJobs: [names, members] }] -> students (level 1), groups (1), names (2), members (2)
+ * the inner jobs as rows, with their order, and the same for their own inner jobs
+ * e.g. [north, south] -> [{ ...north, order: 0, innerJobs: [users, students] }, { ...south, order: 1, innerJobs: [users] }]
  */
-function getRows(jobs, level) {
-  return jobs.flatMap((job) => {
-    const nextRows = getRows(job.innerJobs || [], level + 1);
-    return [{ ...job, level }, ...nextRows];
-  });
+function getRows(jobs = []) {
+  return jobs.map((innerJob, order) => ({ ...innerJob, order, innerJobs: getRows(innerJob.innerJobs) }));
 }
 
 /**
@@ -112,8 +123,7 @@ function getRows(jobs, level) {
 function onItemDetails(data) {
   // null: another item is loading
   job.value = data;
-  const rows = getRows(data?.innerJobs || [], 1);
-  innerJobs.value = rows.map((row, order) => ({ ...row, order }));
+  innerJobs.value = getRows(data?.innerJobs);
 }
 
 /**
