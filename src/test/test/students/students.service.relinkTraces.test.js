@@ -51,7 +51,7 @@ describe('Students Service relink traces', function () {
 
     // check: the id of the record and of its referenced user, with the event
     chai.expect(stubPut.firstCall.args[1]).to.equal('old1');
-    chai.expect(stubPut.firstCall.args[2]).to.deep.equal({ id: 'user1', 'user.id': 'user1' });
+    chai.expect(stubPut.firstCall.args[2]).to.deep.equal({ id: 'user1', 'user.id': 'user1', previousID: 'old1' });
     chai.expect(EventsRest.raiseEventForObject.firstCall.args[1]).to.equal('relink');
     chai.expect(EventsRest.raiseEventForObject.firstCall.args[3]).to.deep.equal({ previousID: 'old1' });
 

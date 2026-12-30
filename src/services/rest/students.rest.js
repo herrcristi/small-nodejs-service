@@ -19,8 +19,8 @@ const Public = {
    * get all
    * queryParams
    */
-  getAll: async (queryParams, _ctx) => {
-    return await RestCommsUtils.getAll(StudentsConstants.ServiceName, queryParams, _ctx);
+  getAll: async (queryParams, _ctx, options) => {
+    return await RestCommsUtils.getAll(StudentsConstants.ServiceName, queryParams, _ctx, options);
   },
 
   /**

@@ -82,6 +82,34 @@ describe('DB-Ops Utils', function () {
   }).timeout(10000);
 
   /**
+   * the objects that have the reference get a higher modifiedCount, or keep it (a resync)
+   */
+  it('should keep the modifiedCount of the objects that have the reference', async () => {
+    // stub: one object references the student
+    const cursor = { toArray: async () => [{ id: 'own1' }] };
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
+    const updateMany = sinon.stub().resolves({ modifiedCount: 1 });
+    const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find: () => cursor, updateMany } };
+    const ref = { fieldName: 'students[]' };
+
+    const options = { keepModifiedCount: true };
+    for (const [updateOptions, $inc] of [
+      [undefined, { modifiedCount: 1 }],
+      [options, undefined],
+    ]) {
+      // call
+      updateMany.resetHistory();
+      const objInfo = { id: 'user1', modifiedCount: 2 };
+      await DbOpsUtils.updateManyReferences(config, ref, objInfo, _ctx, updateOptions);
+      await DbOpsUtils.updateManyReferencesID(config, ref, 'old1', 'user1', _ctx, updateOptions);
+      await DbOpsUtils.deleteManyReferences(config, ref, { id: 'user1' }, _ctx, updateOptions);
+
+      // check
+      chai.expect(updateMany.args.map(([, update]) => update.$inc)).to.deep.equal([$inc, $inc, $inc]);
+    }
+  }).timeout(10000);
+
+  /**
    * updateManyReferences exception
    */
   it('should updateManyReferences exception', async () => {

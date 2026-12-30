@@ -54,6 +54,7 @@ const Validators = {
       'groups.name',
       'schedules.id',
       'schedules.name',
+      'previousID',
     ], // some have index
     sort: { 'user.name': 1 },
   },
@@ -586,7 +587,8 @@ const Public = {
     for (const trace of rTraces.value) {
       console.log(`\n${StudentsConstants.ServiceName}: link the trace ${trace.id} to the user ${objInfo.userID}`);
       const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
-      const linked = { id: objInfo.userID, 'user.id': objInfo.userID };
+      // previousID: a schedule that still has it (its notification was lost) gets the new id by a resync
+      const linked = { id: objInfo.userID, 'user.id': objInfo.userID, previousID: trace.id };
       const r = await DbOpsUtils.put(config, trace.id, linked, projection, _ctx);
       if (r.error) {
         console.log(`\n${StudentsConstants.ServiceName}: failed to link the trace ${trace.id}: ${r.error.message}`);

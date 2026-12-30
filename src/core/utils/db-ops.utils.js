@@ -1061,7 +1061,9 @@ const Public = {
    * ref: { fieldName, translations? } (translations: the translated fields of the referenced object, written with it,
    *   see TranslationsUtils.addReferenceTranslations)
    * objInfo: the object (projected), with its modifiedCount
-   * options: { filter? } only the objects of this filter ({ id: { $in: ids } })
+   * options: { filter?, keepModifiedCount? }
+   *   filter: only the objects of this filter ({ id: { $in: ids } })
+   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
   updateManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
@@ -1093,8 +1095,11 @@ const Public = {
       // update them, some at a time; a newer referenced object written meanwhile (by another request) is not overwritten
       const update = {
         $set: { ...setObj, lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { modifiedCount: 1 },
       };
+      if (!options?.keepModifiedCount) {
+        update.$inc = { modifiedCount: 1 };
+      }
+
       const { value, ids } = await Utils.updateManyInChunks(
         config,
         { ...extraFilter, ...filter },
@@ -1213,9 +1218,11 @@ const Public = {
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
    * previousID: the id of the referenced object, objID: the new id
+   * options: { keepModifiedCount? }
+   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
-  updateManyReferencesID: async (config, ref, previousID, objID, _ctx) => {
+  updateManyReferencesID: async (config, ref, previousID, objID, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
 
     try {
@@ -1230,8 +1237,11 @@ const Public = {
       // overwritten)
       const update = {
         $set: { [`${updateField}.id`]: objID, lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { modifiedCount: 1 },
       };
+      if (!options?.keepModifiedCount) {
+        update.$inc = { modifiedCount: 1 };
+      }
+
       const { value, ids } = await Utils.updateManyInChunks(
         config,
         { [filterField]: previousID },
@@ -1262,7 +1272,9 @@ const Public = {
    * references delete many
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
-   * options: { filter? } only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
+   * options: { filter?, keepModifiedCount? }
+   *   filter: only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
+   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
    * return: { status, value } or { status, error: { message, error } }
    */
   deleteManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
@@ -1298,8 +1310,10 @@ const Public = {
       const update = {
         ...removal,
         $set: { lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { modifiedCount: 1 },
       };
+      if (!options?.keepModifiedCount) {
+        update.$inc = { modifiedCount: 1 };
+      }
 
       // update them, some at a time
       const { value } = await Utils.updateManyInChunks(
