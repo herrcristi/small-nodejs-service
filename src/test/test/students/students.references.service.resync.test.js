@@ -3,12 +3,13 @@ const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
+const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const StudentsReferencesService = require('../../../services/students/students.references.service.js');
 
 const TestsUtils = require('../../tests.utils.js');
 
 /**
- * the resync of the students: how its work ends; what it updates is tested with the database
+ * the resync of the groups of the students: how its work ends; what it updates is tested with the database
  * (functional.resync.test.js, functional.database.test.js)
  */
 describe('Students References Service', function () {
@@ -18,7 +19,10 @@ describe('Students References Service', function () {
 
   before(async function () {});
 
-  beforeEach(async function () {});
+  beforeEach(async function () {
+    // the school has no schedules (resync.schedules.test.js)
+    sinon.stub(SchedulesRest, 'enumAll').resolves({ status: 200, value: [] });
+  });
 
   afterEach(async function () {
     sinon.restore();
@@ -38,9 +42,8 @@ describe('Students References Service', function () {
     stubGroups.onCall(0).resolves({ status: 200, value: allGroups.slice(0, 100) });
     stubGroups.onCall(1).resolves({ status: 200, value: allGroups.slice(100) });
     stubGroups.onCall(2).resolves({ status: 200, value: [] });
-    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll');
+    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
     stubStudents.onCall(0).resolves({ status: 200, value: [{ id: 'jane', groups: [{ id: 'A' }, { id: 'B' }] }] });
-    stubStudents.onCall(1).resolves({ status: 200, value: [] });
     const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves({ status: 200, value: [] });
     const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences');
     stubPut.onCall(0).resolves({ status: 200, value: 10 });

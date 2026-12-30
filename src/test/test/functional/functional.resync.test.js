@@ -19,6 +19,8 @@ const ClassesRest = require('../../../services/rest/classes.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
+const ProfessorsRest = require('../../../services/rest/professors.rest.js');
+const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
 const StudentsRest = require('../../../services/rest/students.rest.js');
 const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
@@ -26,7 +28,8 @@ const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
  * the notifications that were lost, with the database: they are saved, and the services that did not get them are
- * called again; only the students update their groups, the resync of the other services is a placeholder
+ * called again; the students update their groups, and the students, professors and groups update their schedules; the
+ * resync of the other references is a placeholder
  */
 describe('Resync Functional', function () {
   const schoolID = '00000000-0000-4000-8000-0000000000a1';
@@ -57,6 +60,73 @@ describe('Resync Functional', function () {
 
   const getStudent = async (id) => {
     return await (await StudentsDatabase.collection(_ctx)).findOne({ id });
+  };
+
+  /**
+   * two students, two professors and two groups: { students: [jane, john], professors: [...], groups: [...] } their ids
+   */
+  const addTargets = async () => {
+    const postUser = async (name, role) => {
+      const roles = [{ id: schoolID, roles: [role] }];
+      const rUser = await UsersRest.post({ email: `${name}@testdomain.test`, name, schools: roles }, _ctx);
+      chai.expect(rUser.status, name).to.equal(201);
+      return rUser.value.id;
+    };
+    const postGroup = async (name) => (await GroupsRest.post({ name, students: [] }, _ctx)).value.id;
+
+    return {
+      students: [objs.jane, await postUser('john', 'student')],
+      professors: [await postUser('emily', 'professor'), await postUser('oliver', 'professor')],
+      groups: [await postGroup('First'), await postGroup('Second')],
+    };
+  };
+
+  /**
+   * the lists of a schedule: the first and / or the second of the students, of the professors and of the groups
+   * example: getLists(targets, [1]) -> { students: [{ id: john }], professors: [{ id: oliver }], groups: [...] }
+   */
+  const getLists = (targets, positions) => {
+    const getList = (ids) => positions.map((position) => ({ id: ids[position] }));
+    return {
+      students: getList(targets.students),
+      professors: getList(targets.professors),
+      groups: getList(targets.groups),
+    };
+  };
+
+  /**
+   * a new schedule of the class math, with these lists; returns its id
+   */
+  const postSchedule = async (name, lists) => {
+    const rSchedule = await SchedulesRest.post({ name, class: objs.math, schedules: [], ...lists }, _ctx);
+    chai.expect(rSchedule.status, name).to.equal(201);
+    return rSchedule.value.id;
+  };
+
+  /**
+   * the schedules that the targets keep: { students: [the ones of jane, the ones of john], professors, groups }
+   */
+  const getSchedules = async (targets) => {
+    const services = { students: StudentsRest, professors: ProfessorsRest, groups: GroupsRest };
+    const res = {};
+    for (const [name, rest] of Object.entries(services)) {
+      const [first, second] = targets[name];
+      const rFirst = await rest.getOne(first, null, _ctx);
+      const rSecond = await rest.getOne(second, null, _ctx);
+      res[name] = [rFirst.value.schedules, rSecond.value.schedules];
+    }
+    return res;
+  };
+
+  /**
+   * every service keeps the same schedules: the names of the first target and of the second one
+   */
+  const expectSchedules = async (targets, first, second) => {
+    const getNames = (schedules = []) => schedules.map(({ name }) => name).sort(); // none: it never had one
+    const schedules = await getSchedules(targets);
+    for (const name of ['students', 'professors', 'groups']) {
+      chai.expect(schedules[name].map(getNames), name).to.deep.equal([first, second]);
+    }
   };
 
   /**
@@ -396,6 +466,109 @@ describe('Resync Functional', function () {
 
     chai.expect([job.state, isRead]).to.deep.equal(['success', true]);
     chai.expect((await getStudent(objs.jane)).groups).to.deep.equal([]);
+  }).timeout(20000);
+
+  /**
+   * the schedules were changed while the students, professors and groups services were stopped, and the notifications
+   * could not be saved: the resync of the school updates their schedules, also of the ones that joined or left them
+   */
+  it('should update the schedules of the students, professors and groups', async () => {
+    const targets = await addTargets();
+    const algebra = await postSchedule('Algebra', getLists(targets, [0]));
+    const geometry = await postSchedule('Geometry', getLists(targets, [0]));
+    const logic = await postSchedule('Logic', getLists(targets, [0, 1]));
+
+    // algebra has the second ones instead of the first ones, geometry has another name, logic is deleted, statistics is
+    // new
+    const restore = loseNotifications(['students', 'professors', 'groups'], true);
+    await SchedulesRest.put(algebra, getLists(targets, [1]), _ctx);
+    await SchedulesRest.put(geometry, { name: 'Trigonometry' }, _ctx);
+    await SchedulesRest.delete(logic, _ctx);
+    await postSchedule('Statistics', getLists(targets, [0, 1]));
+    restore();
+    await expectSchedules(targets, ['Algebra', 'Geometry', 'Logic'], ['Logic']);
+
+    // resync
+    const { job } = await resyncSchool();
+    chai.expect(job.state).to.equal('success');
+    await expectSchedules(targets, ['Statistics', 'Trigonometry'], ['Algebra', 'Statistics']);
+
+    // the references are the ones of a notification: the class of the schedule, its version
+    const rAlgebra = await SchedulesRest.getOne(algebra, null, _ctx);
+    const before = await getSchedules(targets);
+    for (const name of ['students', 'professors', 'groups']) {
+      const reference = before[name][1].find(({ id }) => id === algebra);
+      chai.expect(reference.class, name).to.deep.equal(rAlgebra.value.class);
+      chai.expect(reference.modifiedCount, name).to.equal(rAlgebra.value.modifiedCount);
+    }
+
+    // the next one changes nothing
+    chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+    chai.expect(await getSchedules(targets)).to.deep.equal(before);
+  }).timeout(20000);
+
+  /**
+   * only the notifications of some schedules were lost, and they were saved: the students, professors and groups of
+   * these schedules are updated later
+   */
+  it('should update later the schedules whose notifications were lost', async () => {
+    const targets = await addTargets();
+    const algebra = await postSchedule('Algebra', getLists(targets, [0]));
+    const logic = await postSchedule('Logic', getLists(targets, [0, 1]));
+
+    // algebra has another name, and the second ones instead of the first ones; logic is deleted; statistics is new
+    const names = ['students', 'professors', 'groups'];
+    const restore = loseNotifications(names);
+    await SchedulesRest.put(algebra, { name: 'Linear algebra', ...getLists(targets, [1]) }, _ctx);
+    await SchedulesRest.delete(logic, _ctx);
+    const statistics = await postSchedule('Statistics', getLists(targets, [0]));
+    restore();
+    const savedIDs = [algebra, logic, statistics];
+    const saved = names.flatMap((name) => savedIDs.map((id) => `schedules ${name} ${id}`)).sort();
+    chai.expect(await getSaved()).to.deep.equal(saved);
+
+    // notified again
+    chai.expect((await notifyAllSchools()).value).to.equal(1);
+    chai.expect(await getSaved()).to.deep.equal([]);
+    await expectSchedules(targets, ['Statistics'], ['Linear algebra']);
+  }).timeout(20000);
+
+  /**
+   * a student, a professor and a group leave a schedule after the resync has read it: the notification deletes it from
+   * them, and the resync does not add it back
+   */
+  it('should not add back a schedule that was just left', async () => {
+    // each service has its own schedule: another change of the same one would repair it
+    const targets = await addTargets();
+    const { students, professors, groups } = getLists(targets, [0]);
+    const none = getLists(targets, []);
+    const schedulesIDs = {
+      students: await postSchedule('Algebra', { ...none, students }),
+      professors: await postSchedule('Geometry', { ...none, professors }),
+      groups: await postSchedule('Logic', { ...none, groups }),
+    };
+
+    // they leave it right after their service has read the schedules
+    // example: the students service asks for the ids of the students (students.id), then algebra has no students
+    const { enumAll } = RestCommsUtils;
+    const left = [];
+    const stub = sinon.stub(RestCommsUtils, 'enumAll').callsFake(async (serviceName, query, ...args) => {
+      const r = await enumAll(serviceName, query, ...args);
+      const name = ['students', 'professors', 'groups'].find((field) => query.endsWith(`,${field}.id`));
+      if (serviceName === SchedulesRest.Constants.ServiceName && !left.includes(name)) {
+        left.push(name);
+        const schedule = r.value.find(({ id }) => id === schedulesIDs[name]);
+        chai.expect(schedule[name], name).to.deep.equal([{ id: targets[name][0] }]);
+        await SchedulesRest.put(schedule.id, { [name]: [] }, _ctx);
+      }
+      return r;
+    });
+    const { job } = await resyncSchool();
+    stub.restore();
+
+    chai.expect(job.state).to.equal('success');
+    chai.expect(left.sort()).to.deep.equal(['groups', 'professors', 'students']);
+    await expectSchedules(targets, [], []);
   }).timeout(20000);
 
   /**

@@ -21,5 +21,6 @@ require('./resync.notifications.service.test.js');
 require('./resync.all.service.test.js');
 require('./resync.service.test.js');
 
-// the services that keep references: their resync (placeholders)
+// the services that keep references: their resync
 require('./resync.subscribers.test.js');
+require('./resync.schedules.test.js');

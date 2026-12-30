@@ -6,10 +6,12 @@ const TestsUtils = require('../../tests.utils.js');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
+const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 
 /**
- * the resync of the services that keep references: it answers and ends its job; a placeholder that updates nothing,
- * except in the students service (students.references.service.resync.test.js)
+ * the resync of the services that keep references: it answers and ends its job
+ * what is updated: resync.schedules.test.js, students.references.service.resync.test.js; the other ones are
+ * placeholders, that update nothing
  */
 describe('Resync Subscribers', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
@@ -30,8 +32,7 @@ describe('Resync Subscribers', function () {
    * some changed objects, or all the references: the job ends with 0 changed objects
    */
   it('should end the job without a change', async () => {
-    const placeholders = names.filter((name) => name !== 'students');
-    for (const name of placeholders) {
+    for (const name of ['users', 'users-auth', 'admins', 'schedules']) {
       for (const referencesInfo of [{ referenceServiceName: 'classes', referenceIDs: ['math'] }, {}]) {
         const res = await TestsUtils.resync(getService(name), referencesInfo, _ctx);
         chai.expect(res, name).to.deep.equal({ state: 'success', count: 0, updatesCount: 0 });
@@ -44,9 +45,10 @@ describe('Resync Subscribers', function () {
    */
   it('should answer with the job', async () => {
     for (const name of names) {
-      // stub: a school without groups and students
+      // stub: an empty school
       const stubPut = sinon.stub(JobsRest, 'put').resolves({ status: 200, value: {} });
       sinon.stub(GroupsRest, 'enumAll').resolves({ status: 200, value: [] });
+      sinon.stub(SchedulesRest, 'enumAll').resolves({ status: 200, value: [] });
       sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
       const res = await getService(name).resync({ job: { id: 'J1', tenantID: 'portal' } }, _ctx);
       chai.expect(res, name).to.deep.equal({ status: 202, value: { id: 'J1' } });

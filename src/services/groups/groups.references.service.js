@@ -2,7 +2,8 @@
  * Groups references service: what the groups do when the objects of the other services change
  * a group keeps its students and its schedules
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
+ * - resync: some notifications were lost, the resync service asks to update the references (only the schedules for
+ *   now)
  * the references, with the fields that are kept, are in GroupsService.getReferences
  * what the groups do for each of these services is in its own file: groups.references.<service>.service.js
  */
@@ -20,6 +21,60 @@ const GroupsService = require('./groups.service.js');
 const GroupsReferencesStudentsService = require('./groups.references.students.service.js');
 const GroupsReferencesSchedulesService = require('./groups.references.schedules.service.js');
 const GroupsReferencesSchoolsService = require('./groups.references.schools.service.js');
+
+const Private = {
+  /**
+   * resync all the references of all the groups (the regular resync): only their schedules for now
+   * job: the job of the work (JobsUtils.startJob)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  resyncAll: async (job, _ctx) => {
+    const rSchedules = await GroupsReferencesSchedulesService.resyncAllSchedules(job, _ctx);
+    if (rSchedules.error) {
+      return rSchedules;
+    }
+
+    return { status: 200, value: rSchedules.value };
+  },
+
+  /**
+   * update the groups that reference some changed objects of another service
+   * job: the job of the work (JobsUtils.startJob)
+   * referencesInfo: { referenceServiceName, referenceIDs } the service that has the changed objects, and their ids;
+   *   {}: all the references of the groups (the regular resync)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  onResync: async (job, referencesInfo, _ctx) => {
+    const { referenceServiceName, referenceIDs } = referencesInfo;
+    switch (referenceServiceName) {
+      case undefined:
+        return await Private.resyncAll(job, _ctx);
+
+      case SchedulesRest.Constants.ServiceName:
+        return await GroupsReferencesSchedulesService.onSchedulesResync(job, referenceIDs, _ctx);
+
+      default:
+        console.log(`\n${GroupsConstants.ServiceName}: the resync of ${referenceServiceName} is not implemented yet`);
+        return { status: 200, value: 0 };
+    }
+  },
+
+  /**
+   * do the work of a resync, then finish its job; it never throws: nobody waits for it
+   * job, referencesInfo: see onResync
+   */
+  doResync: async (job, referencesInfo, _ctx) => {
+    let r = null;
+    try {
+      r = await Private.onResync(job, referencesInfo, _ctx);
+    } catch (e) {
+      console.log(`\n${GroupsConstants.ServiceName}: the resync has thrown: ${CommonUtils.getLogError(e)}`);
+      r = { status: 500, error: { message: e.message, error: e } };
+    }
+
+    await JobsUtils.finishJob(job, r);
+  },
+};
 
 const Public = {
   /**
@@ -61,8 +116,8 @@ const Public = {
    *   referenceServiceName, referenceIDs: only the groups that reference these objects (their notification was lost);
    *     previousIDs: the ones of them that got another id
    *     without them: all the groups (the regular resync)
-   * returns { status: 202, value: { id } } the job, or { status, error }
-   * a placeholder: no group is updated yet, the job ends with 0 changed objects
+   * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
+   * only the schedules of the groups are updated for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -74,7 +129,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
     }
-    const jobInfo = v.value.job;
+    const { job: jobInfo, ...referencesInfo } = v.value;
 
     // 1. start the job; it has already ended when the resync service does not wait for this call anymore
     const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
@@ -83,9 +138,9 @@ const Public = {
       return rJob;
     }
 
-    // 2. there is no work yet: finish the job
-    console.log(`\n${GroupsConstants.ServiceName}: the resync is not implemented yet, no group is updated`);
-    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+    // 2. do the work, then finish the job
+    // the work can be longer than the call of the resync service (30 s), which is answered now
+    /* no await */ Private.doResync(rJob.value, referencesInfo, { ..._ctx });
 
     // 3. the resync service reads the end of the job
     return { status: 202, value: { id: jobInfo.id } };
