@@ -24,6 +24,15 @@ const Public = {
   },
 
   /**
+   * enum all: go through all the classes, some of them each time (RestCommsUtils.enumAll)
+   * iterator: an empty object the first time, then the same one each time
+   * options: { chunkSize?, readPreference? }
+   */
+  enumAll: async (queryParams, iterator, _ctx, options) => {
+    return await RestCommsUtils.enumAll(ClassesConstants.ServiceName, queryParams, iterator, _ctx, options);
+  },
+
+  /**
    * get all by ids
    * options: { readPreference? } the options of the read, built by the caller
    */
@@ -108,10 +117,21 @@ const Public = {
    * returns { status, value } or { status, error, failed } (NotificationsUtils.raiseNotification)
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
-    const config = { serviceName: ClassesConstants.ServiceName, subscribers: Private.Subscribers };
+    const { ServiceName } = ClassesConstants;
+    let subscribers = Private.Subscribers;
+
+    // 1. very many students, professors and schedules can have a class: the resync service calls them after this
+    // request, which does not wait for them (a new class is notified: nobody has it yet)
+    // example: a class with 2000 students was renamed
+    if (notificationType !== NotificationsUtils.Constants.Notification.Added) {
+      subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+    }
+
+    // 2. the others are notified
+    const config = { serviceName: ServiceName, subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
-    // the subscribers that did not get the notification: the resync service calls them again later
+    // 3. the subscribers that did not get the notification: the resync service calls them again later
     if (r.error) {
       await ResyncRest.post(r.failed, _ctx);
     }

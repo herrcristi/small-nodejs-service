@@ -27,9 +27,9 @@ const UsersAuthRest = require('../../../services/rest/users-auth.rest.js');
 const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
- * the notifications that were lost, with the database: they are saved, and the services that did not get them are
- * called again; the students update their groups, and the students, professors and groups update their schedules; the
- * resync of the other references is a placeholder
+ * the changes that are not notified, or whose notification was lost, with the database: they are saved, and the
+ * services that did not get them are called again; the students, professors, groups and schedules update their classes,
+ * groups and schedules; the resync of the other references is a placeholder
  */
 describe('Resync Functional', function () {
   const schoolID = '00000000-0000-4000-8000-0000000000a1';
@@ -126,6 +126,41 @@ describe('Resync Functional', function () {
     const schedules = await getSchedules(targets);
     for (const name of ['students', 'professors', 'groups']) {
       chai.expect(schedules[name].map(getNames), name).to.deep.equal([first, second]);
+    }
+  };
+
+  /**
+   * who has the class math: jane, the professor emily, and two schedules of them and of a group
+   * returns { emily, targets, algebra } their ids; targets: see addTargets (the first ones have the schedules)
+   */
+  const addMathSchedules = async () => {
+    const targets = await addTargets();
+    const [emily] = targets.professors;
+    await ProfessorsRest.put(emily, { classes: [{ id: objs.math }] }, _ctx);
+    const algebra = await postSchedule('Algebra', getLists(targets, [0]));
+    await postSchedule('Geometry', getLists(targets, [0]));
+    return { emily, targets, algebra };
+  };
+
+  /**
+   * everyone that has the class math keeps it so: math is { name?, status? }
+   * list: what jane and emily have in their classes, [math] or [] when it was deleted
+   */
+  const expectMath = async ({ emily, targets, algebra }, math, list = [math]) => {
+    const { classes: classesOfJane } = await getStudent(objs.jane);
+    const { value: professor } = await ProfessorsRest.getOne(emily, null, _ctx);
+    for (const classes of [classesOfJane, professor.classes]) {
+      chai.expect(classes).to.have.length(list.length);
+      list.forEach((item, index) => chai.expect(classes[index]).to.include(item));
+    }
+
+    // the schedules, and where they are kept
+    chai.expect((await SchedulesRest.getOne(algebra, null, _ctx)).value.class).to.include(math);
+    const schedules = await getSchedules(targets);
+    for (const name of ['students', 'professors', 'groups']) {
+      const [schedulesOfFirst] = schedules[name];
+      chai.expect(schedulesOfFirst, name).to.have.length(2);
+      schedulesOfFirst.forEach((schedule) => chai.expect(schedule.class, name).to.include(math));
     }
   };
 
@@ -326,21 +361,22 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
-   * a class was renamed while the services that reference it were stopped: only its id is saved, one for each of them;
+   * a schedule was renamed while the services that reference it were stopped: only its id is saved, one for each of them;
    * they are called later with it, and nothing is left
    */
-  it('should notify later the change of a class', async () => {
-    const restore = loseNotifications(['students', 'professors', 'schedules']);
-    await ClassesRest.put(objs.math, { name: 'Mathematics', credits: 6 }, _ctx);
+  it('should notify later the change of a schedule', async () => {
+    const algebra = await postSchedule('Algebra', { students: [], professors: [], groups: [] });
+    const restore = loseNotifications(['students', 'professors', 'groups']);
+    await SchedulesRest.put(algebra, { name: 'Linear algebra' }, _ctx);
     restore();
 
     // saved: only ids
     chai
       .expect(await getSaved())
       .to.deep.equal([
-        `classes professors ${objs.math}`,
-        `classes schedules ${objs.math}`,
-        `classes students ${objs.math}`,
+        `schedules groups ${algebra}`,
+        `schedules professors ${algebra}`,
+        `schedules students ${algebra}`,
       ]);
     const collection = await ResyncDatabase.collection(_ctx);
     const [saved] = await collection.find({}).toArray();
@@ -362,8 +398,8 @@ describe('Resync Functional', function () {
     // notified again, and nothing is left; the admins do not see these jobs
     const watch = watchCalls();
     chai.expect((await notifyAllSchools()).value).to.equal(1);
-    const names = ['professors', 'students', 'schedules'];
-    const referencesInfo = { referenceServiceName: 'classes', referenceIDs: [objs.math] };
+    const names = ['professors', 'students', 'groups'];
+    const referencesInfo = { referenceServiceName: 'schedules', referenceIDs: [algebra] };
     chai.expect(watch.calls).to.deep.equal(names.map((name) => ({ name, ...referencesInfo })));
     chai.expect(await getSaved()).to.deep.equal([]);
     chai.expect((await JobsRest.getAll('', _ctx)).value).to.deep.equal([]);
@@ -572,6 +608,71 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
+   * very many objects can have a class: its change is not notified, the resync service calls the services that have it
+   * right after the request; the changed schedules are notified, or given to the resync service too when they are many
+   */
+  it('should update the changes of a class right after the request', async () => {
+    const math = await addMathSchedules();
+    const { notification } = RestCommsUtils;
+    const notified = [];
+    sinon.stub(RestCommsUtils, 'notification').callsFake(async (name, info, ...args) => {
+      notified.push(`${info.serviceName} ${name.replace('-internal', '')}`);
+      return await notification(name, info, ...args);
+    });
+
+    // renamed: the timer does nothing here
+    chai.expect((await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx)).status).to.equal(200);
+    await TestsUtils.waitUntil(async () => await expectMath(math, { name: 'Mathematics' }));
+    chai.expect(notified).to.have.members(['schedules students', 'schedules professors', 'schedules groups']);
+
+    // renamed, and its 2 schedules are many
+    sinon.stub(ResyncConstants, 'MaxNotifiedObjs').value(1);
+    notified.length = 0;
+    chai.expect((await ClassesRest.put(objs.math, { name: 'Calculus' }, _ctx)).status).to.equal(200);
+    await TestsUtils.waitUntil(async () => await expectMath(math, { name: 'Calculus' }));
+
+    // deleted: jane and emily lose it, the schedules keep it marked deleted
+    chai.expect((await ClassesRest.delete(objs.math, _ctx)).status).to.equal(200);
+    const deletedMath = { name: 'Calculus', status: 'deleted' };
+    await TestsUtils.waitUntil(async () => await expectMath(math, deletedMath, []));
+    chai.expect(notified).to.deep.equal([]);
+    await TestsUtils.waitUntil(async () => chai.expect(await getSaved()).to.deep.equal([]));
+  }).timeout(20000);
+
+  /**
+   * the changes of the classes could not be given to the resync service, and the other services were stopped: the
+   * resync of the school updates them
+   */
+  it('should update the classes of the students, professors and schedules', async () => {
+    const math = await addMathSchedules();
+    const names = ['students', 'professors', 'schedules'];
+
+    // renamed
+    const restore = loseNotifications(names, true);
+    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    restore();
+    chai.expect(await getSaved()).to.deep.equal([]);
+    await expectMath(math, { name: 'Math' });
+    chai.expect((await resyncSchool()).job.state).to.equal('success');
+    await TestsUtils.waitUntil(async () => await expectMath(math, { name: 'Mathematics' }));
+
+    // deleted
+    const restoreAgain = loseNotifications(names, true);
+    await ClassesRest.delete(objs.math, _ctx);
+    restoreAgain();
+    await expectMath(math, { name: 'Mathematics' });
+    chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+    const deletedMath = { name: 'Mathematics', status: 'deleted' };
+    await TestsUtils.waitUntil(async () => await expectMath(math, deletedMath, []));
+
+    // the next one changes nothing
+    const getAll = async () => [await getStudent(objs.jane), await getSchedules(math.targets)];
+    const before = await getAll();
+    chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+    chai.expect(await getAll()).to.deep.equal(before);
+  }).timeout(20000);
+
+  /**
    * a school that was deleted while the other services were stopped: they are notified again later, and drop their
    * collections; the saved ones are in the Portal School (the ones of the school are dropped with it)
    */
@@ -630,15 +731,16 @@ describe('Resync Functional', function () {
    * a service that still fails keeps its notifications, and each try has a new job; the other ones are done
    */
   it('should keep the notifications of a service that still fails', async () => {
+    const chess = (await GroupsRest.post({ name: 'Chess', students: [{ id: objs.jane }] }, _ctx)).value.id;
     const restore = loseNotifications(['students', 'schedules']);
-    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    await GroupsRest.put(chess, { name: 'Chess club' }, _ctx);
     restore();
 
     // the students still fail, three times: their notification stays
     const watch = watchCalls('students');
     for (const tryCount of [1, 2, 3]) {
       chai.expect((await notifyAllSchools()).status, tryCount).to.equal(503);
-      chai.expect(await getSaved(), tryCount).to.deep.equal([`classes students ${objs.math}`]);
+      chai.expect(await getSaved(), tryCount).to.deep.equal([`groups students ${chess}`]);
     }
     watch.restore();
     const names = watch.calls.map(({ name }) => name);
@@ -658,8 +760,9 @@ describe('Resync Functional', function () {
    * a process that stopped in the middle of the notifications: after its lock expired they are done by another one
    */
   it('should notify after a process that stopped in the middle', async () => {
+    const chess = (await GroupsRest.post({ name: 'Chess', students: [{ id: objs.jane }] }, _ctx)).value.id;
     const restore = loseNotifications(['students']);
-    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    await GroupsRest.put(chess, { name: 'Chess club' }, _ctx);
     restore();
     chai.expect((await ResyncSchoolsService.lockSchoolForNotifications(schoolID, _ctx)).status).to.equal(200);
     chai.expect((await ResyncService.notifyAllSchools()).value).to.equal(0);
@@ -675,16 +778,17 @@ describe('Resync Functional', function () {
    * meanwhile are notified right after it
    */
   it('should do the saved notifications with a resync', async () => {
+    const chess = (await GroupsRest.post({ name: 'Chess', students: [{ id: objs.jane }] }, _ctx)).value.id;
     const restore = loseNotifications(['students']);
-    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    await GroupsRest.put(chess, { name: 'Chess club' }, _ctx);
 
-    // the class changes again after the resync of the students
+    // the group changes again after the resync of the students
     const { resync } = RestCommsUtils;
     const calls = [];
     const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (name, resyncInfo, ctx) => {
       calls.push([name.replace('-internal', ''), resyncInfo.referenceIDs]);
       if (name === 'groups-internal') {
-        await ClassesRest.put(objs.math, { name: 'Math 2' }, _ctx);
+        await GroupsRest.put(chess, { name: 'Chess team' }, _ctx);
       }
       return await resync(name, resyncInfo, ctx);
     });
@@ -696,7 +800,7 @@ describe('Resync Functional', function () {
 
     // the first change was deleted, the second one was sent
     const names = ['users', 'admins', 'professors', 'students', 'groups', 'schedules'];
-    chai.expect(calls).to.deep.equal([...names.map((name) => [name, undefined]), ['students', [objs.math]]]);
+    chai.expect(calls).to.deep.equal([...names.map((name) => [name, undefined]), ['students', [chess]]]);
   }).timeout(20000);
 
   /**

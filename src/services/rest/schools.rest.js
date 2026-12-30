@@ -158,9 +158,10 @@ const Public = {
     const config = { serviceName: SchoolsConstants.ServiceName, subscribers: Private.Subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
-    // the subscribers that did not get the notification: the resync service calls them again later
+    // the subscribers that did not get the notification: the resync service calls them again now, because a school can
+    // have very many users
     if (r.error) {
-      await ResyncRest.post(r.failed, _ctx);
+      await ResyncRest.post(r.failed, _ctx, { startResync: true });
     }
 
     return r;

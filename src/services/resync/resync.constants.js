@@ -23,6 +23,11 @@ const Public = {
   AllSchoolsTitleID: 'jobs.resync.all',
   SchoolMessages: { 404: 'jobs.resync.school.deleted', 409: 'jobs.resync.school.locked' },
 
+  // a service that changed more objects than this at once does not notify them: a subscriber updates them one by one,
+  // about 20 ms for each. The resync service calls the subscribers, that update them together
+  // example: a class with 2000 schedules was renamed; the 2000 changed schedules need 40 s when they are notified
+  MaxNotifiedObjs: 100,
+
   // the most ids of one call of a target service: it reads all these objects, then updates its own objects, each one
   // once (with 10 calls of 1000 ids an object that references 10 of them can be written 10 times)
   ChunkSize: 5000,

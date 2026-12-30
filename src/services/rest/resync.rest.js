@@ -1,8 +1,8 @@
 /**
  * Resync service
  *
- * a service calls it from its own wrapper (raiseNotification), when a subscriber did not get its notification (post);
- * see resync.service.js
+ * a service calls it from its own wrapper (raiseNotification), when a subscriber did not get its notification (post),
+ * or for a change that is not notified because very many objects can reference it (startResync); see resync.service.js
  */
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
@@ -56,9 +56,10 @@ const Public = {
    * it never throws: the change of the service is done, and it is not refused because its notification can not be saved
    * (it is logged, and the regular resync of the school updates the references)
    * failed: [{ subscriber, notification }] (NotificationsUtils.raiseNotification)
+   * options: { startResync? } true: the subscribers are called again now, not the next time of the timer
    * returns { status, value } or { status, error } (the first failure, the next ones are still saved)
    */
-  post: async (failed, _ctx) => {
+  post: async (failed, _ctx, options = null) => {
     let failure = null; // the first failure (the next subscribers are still done)
     for (const { subscriber, notification } of failed) {
       if (!Private.isTargetService(subscriber)) {
@@ -67,6 +68,10 @@ const Public = {
 
       // only the ids are saved
       const resyncInfo = Private.getResyncInfo(subscriber, notification);
+      if (options?.startResync) {
+        resyncInfo.startResync = true;
+      }
+
       let r = null;
       try {
         r = await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, resyncInfo, _ctx);
@@ -83,6 +88,49 @@ const Public = {
     }
 
     return failure || { status: 201, value: true };
+  },
+
+  /**
+   * start resync (is internal): for a change that is not notified, because very many objects can reference it
+   * the resync service saves the change of each subscriber and answers; after the answer it calls the subscribers
+   * serviceName: the service that has the change
+   * subscribers: [{ serviceName, callback, projection }] the services that reference it
+   * objs: the changed objects
+   * returns [the subscribers that the resync service does not call], they have to be notified; it never throws
+   * example: the class math was renamed
+   *   startResync('classes', [students, professors, schedules], [{ id: 'math' }]) -> []
+   */
+  startResync: async (serviceName, subscribers, objs, _ctx) => {
+    const notStarted = [];
+    for (const subscriber of subscribers) {
+      if (!Private.isTargetService(subscriber.serviceName)) {
+        notStarted.push(subscriber);
+        continue;
+      }
+
+      // only the ids are saved
+      const resyncInfo = {
+        serviceName,
+        targetServiceName: subscriber.serviceName,
+        startResync: true,
+        objs: objs.map(({ id }) => ({ id })),
+      };
+      let r = null;
+      try {
+        r = await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, resyncInfo, _ctx);
+      } catch (e) {
+        // the resync service is in the same process and it has thrown: a failure like the others
+        r = { status: 500, error: { message: e.message, error: e } };
+      }
+      if (r.error) {
+        console.log(
+          `\n${serviceName}: the resync of ${subscriber.serviceName} was not started, it is notified: ${r.error.message}`
+        );
+        notStarted.push(subscriber);
+      }
+    }
+
+    return notStarted;
   },
 
   /**

@@ -35,6 +35,14 @@ const Public = {
     BiWeekly: 'biWeekly',
     Monthly: 'monthly',
   },
+
+  // a resync updates the schedules of this many classes, then notifies the ones that changed: with 100 schedules for
+  // each class these are 10,000 schedules at most
+  ResyncClassesChunkSize: 100,
+
+  // the changed schedules are read and notified this many at a time: a schedule has its students, so it has 12 KB with
+  // 30 of them, and all the schedules of 100 classes would need too much memory
+  NotifyChunkSize: 500,
 };
 
 module.exports = { ...Public };

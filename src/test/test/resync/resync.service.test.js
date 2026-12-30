@@ -121,19 +121,21 @@ describe('Resync Service', function () {
   }).timeout(10000);
 
   /**
-   * a change of a school is notified as soon as it is saved, and the schools service is answered before; again when
+   * startResync: a change is done as soon as it is saved, and the service that has it is answered before; again when
    * another one was saved meanwhile; the other changes, and what could not be saved, wait for the timer
    */
-  it('should notify the changes of the schools now', async () => {
+  it('should notify now the changes with startResync', async () => {
     const stubSave = sinon.stub(ResyncNotificationsService, 'post').resolves({ status: 201, value: 1 });
     const { lockSchoolForNotifications } = ResyncSchoolsService;
     const { notifyAllTargetServices } = ResyncNotificationsService;
     const classes = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
-    const schools = { serviceName: 'schools', targetServiceName: 'users', objs: [{ id: 'A' }] };
+    const schools = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
 
-    chai.expect((await ResyncService.post(classes, _ctx)).status).to.equal(201);
-    await waitNextTurn();
-    chai.expect(lockSchoolForNotifications.callCount).to.equal(0);
+    for (const objInfo of [classes, { ...classes, startResync: false }, { ...schools, startResync: undefined }]) {
+      chai.expect((await ResyncService.post(objInfo, _ctx)).status).to.equal(201);
+      await waitNextTurn();
+      chai.expect(lockSchoolForNotifications.callCount).to.equal(0);
+    }
 
     // the users of the school A are updated, the answer does not wait for them
     let endNotify = null;
@@ -149,11 +151,17 @@ describe('Resync Service', function () {
     chai.expect(notifyAllTargetServices.callCount).to.equal(2);
     chai.expect(lockSchoolForNotifications.callCount).to.equal(3);
 
+    // a class: in the school of the request
+    chai.expect((await ResyncService.post({ ...classes, startResync: true }, _ctx)).status).to.equal(201);
+    await waitNextTurn();
+    chai.expect(lockSchoolForNotifications.lastCall.args[0]).to.equal('school1');
+    chai.expect(lockSchoolForNotifications.callCount).to.equal(4);
+
     // it was not saved
     stubSave.resolves(fail);
     chai.expect(await ResyncService.post(schools, _ctx)).to.deep.equal(fail);
     await waitNextTurn();
-    chai.expect(lockSchoolForNotifications.callCount).to.equal(3);
+    chai.expect(lockSchoolForNotifications.callCount).to.equal(4);
   }).timeout(10000);
 
   /**

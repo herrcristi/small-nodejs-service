@@ -118,10 +118,21 @@ const Public = {
    * returns { status, value } or { status, error, failed } (NotificationsUtils.raiseNotification)
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
-    const config = { serviceName: SchedulesConstants.ServiceName, subscribers: Private.Subscribers };
+    const { ServiceName } = SchedulesConstants;
+    let subscribers = Private.Subscribers;
+
+    // 1. many schedules changed together are not notified, because the subscribers would update them one by one: the
+    // resync service calls the subscribers after this request, which does not wait for them
+    // example: a class with 200 schedules was renamed
+    if (objs.length > ResyncRest.Constants.MaxNotifiedObjs) {
+      subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+    }
+
+    // 2. the others are notified
+    const config = { serviceName: ServiceName, subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
-    // the subscribers that did not get the notification: the resync service calls them again later
+    // 3. the subscribers that did not get the notification: the resync service calls them again later
     if (r.error) {
       await ResyncRest.post(r.failed, _ctx);
     }

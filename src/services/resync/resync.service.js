@@ -22,8 +22,10 @@
  * 1. when it is done, the notifications that were saved before it are deleted: their references are updated
  * 2. the school is notified right after it (notifyOneSchool), for the notifications that were saved meanwhile
  *
- * a change of a school does not wait for the timer: the target service is called as soon as it is saved (post), because
- * it can be a change of very many users
+ * a change that very many objects can reference does not wait for the timer: a changed school (its users), a changed
+ * class, or many schedules changed together (startResync). The service that has the change gives it to the resync
+ * service, which calls the target service as soon as the change is saved (post), and the request that made the change
+ * does not wait
  *
  * a timer does the regular works, notifyAllSchools and resyncAllSchools, every minute; when something fails, the next
  * time is in 3 minutes, and it is done again until it succeeds. A resync that an admin asked for is not done again
@@ -32,8 +34,9 @@
  * (a pending one is made active only by a login)
  *
  * not done yet:
- * - step 4 of the example: only the groups of the students, and the schedules of the students, professors and groups
- *   are updated; for the other references the resync function is a placeholder, that ends its job without updating them
+ * - only the groups of the students, the classes of the students, professors and schedules, and the schedules of the
+ *   students, professors and groups are updated; for the other references the resync function is a placeholder, that
+ *   ends its job without updating them
  */
 const Joi = require('joi');
 
@@ -61,6 +64,7 @@ const Validators = {
   Post: Joi.object().keys({
     serviceName: SchemaID.required(),
     targetServiceName: SchemaID.required(),
+    startResync: Joi.boolean(),
     objs: Joi.array()
       .items(
         Joi.object().keys({
@@ -446,9 +450,10 @@ const Public = {
   },
 
   /**
-   * post (is internal): a service calls it when another service did not get its notification (ResyncRest.post)
-   * only the ids are saved; the other service is called with them later (notifyAllSchools), or now for the schools
-   * objInfo: { serviceName, targetServiceName, objs: [{ id, previousID?, schoolsIDs? }] }
+   * post (is internal): a service calls it when another service did not get its notification (ResyncRest.post), or for
+   * a change that is not notified because very many objects can reference it (ResyncRest.startResync)
+   * only the ids are saved; the other service is called with them later (notifyAllSchools), or now with startResync
+   * objInfo: { serviceName, targetServiceName, startResync?, objs: [{ id, previousID?, schoolsIDs? }] }
    *   serviceName: the service that has the change, it makes this call; targetServiceName: the service that did not get
    *     it
    *   objs: the changed objects; previousID: of an object that got another id, schoolsIDs: of a user, the schools where
@@ -462,7 +467,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, objInfo, _ctx);
     }
-    const { serviceName, targetServiceName, objs } = v.value;
+    const { serviceName, targetServiceName, startResync, objs } = v.value;
 
     if (!ResyncTargetsService.isTargetService(serviceName, targetServiceName)) {
       const msg = `${targetServiceName} is not called for the changes of ${serviceName}`;
@@ -505,14 +510,13 @@ const Public = {
         continue;
       }
       savedCount += r.value;
-    }
 
-    // 3. a change of a school is notified now; the others the next time of the timer, their target service has just
-    // failed
-    const isSchoolsService = serviceName === SchoolsRest.Constants.ServiceName;
-    if (isSchoolsService && savedCount) {
-      // a school can have very many users, and the schools service is answered now; the timer does a failure again
-      /* no await */ Private.notifyOneSchool(SchoolsRest.getPortalSchoolID());
+      // 3. a change that very many objects can reference is done now; the others the next time of the timer, their
+      // target service has just failed
+      if (startResync) {
+        // the service that has the change is answered now; the timer does a failure again
+        /* no await */ Private.notifyOneSchool(schoolID);
+      }
     }
 
     return failure || { status: 201, value: savedCount };
