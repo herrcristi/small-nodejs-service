@@ -2,8 +2,8 @@
  * Schedules references service: what the schedules do when the objects of the other services change
  * a schedule keeps its class, its locations, its professors, its groups and its students
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (only the class for
- *   now)
+ * - resync: some notifications were lost, the resync service asks to update the references (only the class and the
+ *   locations for now)
  * the references, with the fields that are kept, are in SchedulesService.getReferences
  * what the schedules do for each of these services is in its own file: schedules.references.<service>.service.js
  */
@@ -30,7 +30,7 @@ const SchedulesReferencesSchoolsService = require('./schedules.references.school
 
 const Private = {
   /**
-   * resync all the references of all the schedules (the regular resync): only their class for now
+   * resync all the references of all the schedules (the regular resync): only their class and their locations for now
    * each reference comes from another service: when one of them fails (it is stopped), the others are still updated,
    * and the first failure is returned at the end
    * job: the job of the work (JobsUtils.startJob)
@@ -38,13 +38,18 @@ const Private = {
    */
   resyncAll: async (job, _ctx) => {
     const rClasses = await SchedulesReferencesClassesService.resyncAllClasses(job, _ctx);
+    if (rClasses.status === JobsUtils.Constants.EndedStatus) {
+      return rClasses; // the job was cancelled
+    }
 
-    const failure = [rClasses].find((r) => r.error);
+    const rLocations = await SchedulesReferencesLocationsService.resyncAllLocations(job, _ctx);
+
+    const failure = [rClasses, rLocations].find((r) => r.error);
     if (failure) {
       return failure;
     }
 
-    return { status: 200, value: rClasses.value };
+    return { status: 200, value: rClasses.value + rLocations.value };
   },
 
   /**
@@ -62,6 +67,9 @@ const Private = {
 
       case ClassesRest.Constants.ServiceName:
         return await SchedulesReferencesClassesService.onClassesResync(job, referenceIDs, _ctx);
+
+      case LocationsRest.Constants.ServiceName:
+        return await SchedulesReferencesLocationsService.onLocationsResync(job, referenceIDs, _ctx);
 
       default:
         console.log(
@@ -139,7 +147,7 @@ const Public = {
    *     lost); without them: all the schedules (the regular resync)
    *   previousIDs: the ones of these objects that got another id
    * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
-   * only the class of the schedules is updated for now
+   * only the class and the locations of the schedules are updated for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {

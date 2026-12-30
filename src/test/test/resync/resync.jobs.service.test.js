@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const JobsRest = require('../../../services/rest/jobs.rest.js');
+const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 const ResyncConstants = require('../../../services/resync/resync.constants.js');
 const ResyncJobsService = require('../../../services/resync/resync.jobs.service.js');
 const ResyncSchoolsService = require('../../../services/resync/resync.schools.service.js');
@@ -227,6 +228,10 @@ describe('Resync Jobs Service', function () {
    * changes of the job keep it alive, however long the work is
    */
   it('should give up a work without activity', async () => {
+    // before the jobs service cancels the job: a cancelled resync is not done again (a minute: the reads of the job)
+    chai.expect(ResyncConstants.InactivityTimeout).to.equal(5 * 60 * 1000);
+    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(ResyncConstants.InactivityTimeout + 60 * 1000);
+
     sinon.stub(ResyncConstants, 'InactivityTimeout').value(60);
     JobsRest.getOne.resolves({ status: 200, value: { state: 'inprogress', modifiedCount: 5 } });
     chai.expect((await waitForEnd()).status).to.equal(504);

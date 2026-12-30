@@ -34,9 +34,9 @@
  * (a pending one is made active only by a login)
  *
  * not done yet:
- * - only the groups of the students, the classes of the students, professors and schedules, and the schedules of the
- *   students, professors and groups are updated; for the other references the resync function is a placeholder, that
- *   ends its job without updating them
+ * - only the schools of the users, the groups of the students, the classes of the students, professors and schedules,
+ *   the locations of the schedules, and the schedules of the students, professors and groups are updated; for the
+ *   other references the resync function is a placeholder, that ends its job without updating them
  */
 const Joi = require('joi');
 

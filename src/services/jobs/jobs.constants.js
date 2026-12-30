@@ -44,7 +44,9 @@ const Public = {
   // a job without any activity for this long is cancelled when it is read, in ms: its caller has stopped (each update of
   // one of its inner jobs is an activity, also one that changes nothing; an update that comes later, before anybody read
   // the job, goes on with it)
-  InactivityTimeout: 5 * 60 * 1000,
+  // it is longer than ResyncConstants.InactivityTimeout: the resync service finds first that a service has stopped, and
+  // does its work again later
+  InactivityTimeout: 6 * 60 * 1000,
 
   // how long a job and its inner jobs stay in the database after their creation, in seconds (as the sessions: the
   // database removes them, a TTL index)

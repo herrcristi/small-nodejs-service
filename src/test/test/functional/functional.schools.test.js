@@ -295,19 +295,15 @@ describe('Schools Functional', function () {
 
     chai.expect(res.status).to.equal(200);
 
-    // check users after put
-    usersBefore = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
-    console.log(`\nUsers after: ${JSON.stringify(usersBefore, null, 2)}\n`);
-    chai.expect(usersBefore.length).to.equal(TestConstants.Users.length);
-    for (const user of usersBefore) {
-      for (const school of user.schools) {
-        if (school.id === testSchool.id) {
-          chai.expect(school.name).to.equal(testSchool.name);
-          chai.expect(school.type).to.equal(testSchool.type);
-          chai.expect(school.status).to.equal(testSchool.status);
-        }
+    // check: the users are updated by the resync, a moment after the answer
+    await TestsUtils.waitUntil(async () => {
+      const users = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
+      chai.expect(users.length).to.equal(TestConstants.Users.length);
+      for (const user of users) {
+        const school = user.schools.find((item) => item.id === testSchoolID);
+        chai.expect(school).to.include({ name: testSchool.name, status: testSchool.status });
       }
-    }
+    });
 
     // events before
     let eventsCountBefore = await (await EventsDatabase.collection(_ctx)).countDocuments();
@@ -393,19 +389,15 @@ describe('Schools Functional', function () {
     console.log(`\nEvents count after: ${eventsCountAfter}\n`);
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
-    // users after
-    let usersAfter = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
-    console.log(`\nUsers after: ${JSON.stringify(usersAfter, null, 2)}\n`);
-    chai.expect(usersAfter.length).to.equal(TestConstants.Users.length);
-    for (const user of usersAfter) {
-      for (const school of user.schools) {
-        if (school.id === testSchool.id) {
-          chai.expect(school.name).to.equal(testSchool.name);
-          chai.expect(school.type).to.equal(testSchool.type);
-          chai.expect(school.status).to.equal(testSchool.status);
-        }
+    // the users are updated by the resync, a moment after the answer
+    await TestsUtils.waitUntil(async () => {
+      const users = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
+      chai.expect(users.length).to.equal(TestConstants.Users.length);
+      for (const user of users) {
+        const school = user.schools.find((item) => item.id === testSchoolID);
+        chai.expect(school).to.include({ name: testSchool.name, status: testSchool.status });
       }
-    }
+    });
 
     // do a get
     res = await supertest(TestConstants.WebServer)
@@ -465,19 +457,15 @@ describe('Schools Functional', function () {
     console.log(`\nEvents count after: ${eventsCountAfter}\n`);
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
-    // users after
-    let usersAfter = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
-    console.log(`\nUsers after: ${JSON.stringify(usersAfter, null, 2)}\n`);
-    chai.expect(usersAfter.length).to.equal(TestConstants.Users.length);
-    for (const user of usersAfter) {
-      for (const school of user.schools) {
-        if (school.id === testSchool.id) {
-          chai.expect(school.name).to.equal(testSchool.name);
-          chai.expect(school.type).to.equal(testSchool.type);
-          chai.expect(school.status).to.equal(testSchool.status);
-        }
+    // the users are updated by the resync, a moment after the answer
+    await TestsUtils.waitUntil(async () => {
+      const users = await (await UsersDatabase.collection(_ctx)).find({ 'schools.id': testSchoolID }).toArray();
+      chai.expect(users.length).to.equal(TestConstants.Users.length);
+      for (const user of users) {
+        const school = user.schools.find((item) => item.id === testSchoolID);
+        chai.expect(school).to.include({ name: testSchool.name, status: testSchool.status });
       }
-    }
+    });
 
     // do a get
     res = await supertest(TestConstants.WebServer)
