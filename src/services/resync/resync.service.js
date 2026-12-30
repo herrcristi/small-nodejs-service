@@ -32,8 +32,8 @@
  * (a pending one is made active only by a login)
  *
  * not done yet:
- * - step 4 of the example: the resync function of each target service is a placeholder, it ends its job without
- *   updating anything
+ * - step 4 of the example: only the groups of the students, and the schedules of the students, professors and groups
+ *   are updated; for the other references the resync function is a placeholder, that ends its job without updating them
  */
 const Joi = require('joi');
 
