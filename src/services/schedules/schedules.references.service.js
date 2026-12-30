@@ -2,7 +2,8 @@
  * Schedules references service: what the schedules do when the objects of the other services change
  * a schedule keeps its class, its locations, its professors, its groups and its students
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
+ * - resync: some notifications were lost, the resync service asks to update the references (only the class for
+ *   now)
  * the references, with the fields that are kept, are in SchedulesService.getReferences
  * what the schedules do for each of these services is in its own file: schedules.references.<service>.service.js
  */
@@ -26,6 +27,66 @@ const SchedulesReferencesProfessorsService = require('./schedules.references.pro
 const SchedulesReferencesGroupsService = require('./schedules.references.groups.service.js');
 const SchedulesReferencesStudentsService = require('./schedules.references.students.service.js');
 const SchedulesReferencesSchoolsService = require('./schedules.references.schools.service.js');
+
+const Private = {
+  /**
+   * resync all the references of all the schedules (the regular resync): only their class for now
+   * each reference comes from another service: when one of them fails (it is stopped), the others are still updated,
+   * and the first failure is returned at the end
+   * job: the job of the work (JobsUtils.startJob)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  resyncAll: async (job, _ctx) => {
+    const rClasses = await SchedulesReferencesClassesService.resyncAllClasses(job, _ctx);
+
+    const failure = [rClasses].find((r) => r.error);
+    if (failure) {
+      return failure;
+    }
+
+    return { status: 200, value: rClasses.value };
+  },
+
+  /**
+   * update the schedules that reference some changed objects of another service
+   * job: the job of the work (JobsUtils.startJob)
+   * referencesInfo: { referenceServiceName, referenceIDs } the service that has the changed objects, and their ids;
+   *   {}: all the references of the schedules (the regular resync)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  onResync: async (job, referencesInfo, _ctx) => {
+    const { referenceServiceName, referenceIDs } = referencesInfo;
+    switch (referenceServiceName) {
+      case undefined:
+        return await Private.resyncAll(job, _ctx);
+
+      case ClassesRest.Constants.ServiceName:
+        return await SchedulesReferencesClassesService.onClassesResync(job, referenceIDs, _ctx);
+
+      default:
+        console.log(
+          `\n${SchedulesConstants.ServiceName}: the resync of ${referenceServiceName} is not implemented yet`
+        );
+        return { status: 200, value: 0 };
+    }
+  },
+
+  /**
+   * do the work of a resync, then finish its job; it never throws: nobody waits for it
+   * job, referencesInfo: see onResync
+   */
+  doResync: async (job, referencesInfo, _ctx) => {
+    let r = null;
+    try {
+      r = await Private.onResync(job, referencesInfo, _ctx);
+    } catch (e) {
+      console.log(`\n${SchedulesConstants.ServiceName}: the resync has thrown: ${CommonUtils.getLogError(e)}`);
+      r = { status: 500, error: { message: e.message, error: e } };
+    }
+
+    await JobsUtils.finishJob(job, r);
+  },
+};
 
 const Public = {
   /**
@@ -77,8 +138,8 @@ const Public = {
    *   referenceServiceName, referenceIDs: only the schedules that reference these objects (their notification was
    *     lost); without them: all the schedules (the regular resync)
    *   previousIDs: the ones of these objects that got another id
-   * returns { status: 202, value: { id } } the job, or { status, error }
-   * a placeholder: no schedule is updated yet, the job ends with 0 changed objects
+   * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
+   * only the class of the schedules is updated for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -90,7 +151,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
     }
-    const jobInfo = v.value.job;
+    const { job: jobInfo, ...referencesInfo } = v.value;
 
     // 1. start the job; it has already ended when the resync service does not wait for this call anymore
     const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
@@ -99,9 +160,9 @@ const Public = {
       return rJob;
     }
 
-    // 2. there is no work yet: finish the job
-    console.log(`\n${SchedulesConstants.ServiceName}: the resync is not implemented yet, no schedule is updated`);
-    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+    // 2. do the work, then finish the job
+    // the work can be longer than the call of the resync service (30 s), which is answered now
+    /* no await */ Private.doResync(rJob.value, referencesInfo, { ..._ctx });
 
     // 3. the resync service reads the end of the job
     return { status: 202, value: { id: jobInfo.id } };

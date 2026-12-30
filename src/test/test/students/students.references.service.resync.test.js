@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const StudentsReferencesService = require('../../../services/students/students.references.service.js');
@@ -17,10 +18,20 @@ describe('Students References Service', function () {
   const chess = { id: 'A', name: 'Chess', modifiedCount: 5, students: [{ id: 'jane' }, { id: 'john' }] };
   const error = { status: 500, error: { message: 'Failed', error: new Error('Failed') } };
 
+  /**
+   * the students that have other groups than the ones of the school (the searches of the other references find nothing)
+   */
+  const stubStudentsWithGroups = () => {
+    const stub = sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
+    const isGroupsSearch = sinon.match(({ filter }) => !!filter.groups);
+    return stub.withArgs(sinon.match.any, isGroupsSearch).resolves({ status: 200, value: [] });
+  };
+
   before(async function () {});
 
   beforeEach(async function () {
-    // the school has no schedules (resync.schedules.test.js)
+    // the school has no classes and no schedules (resync.classes.test.js, resync.schedules.test.js)
+    sinon.stub(ClassesRest, 'enumAll').resolves({ status: 200, value: [] });
     sinon.stub(SchedulesRest, 'enumAll').resolves({ status: 200, value: [] });
   });
 
@@ -42,7 +53,7 @@ describe('Students References Service', function () {
     stubGroups.onCall(0).resolves({ status: 200, value: allGroups.slice(0, 100) });
     stubGroups.onCall(1).resolves({ status: 200, value: allGroups.slice(100) });
     stubGroups.onCall(2).resolves({ status: 200, value: [] });
-    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
+    const stubStudents = stubStudentsWithGroups();
     stubStudents.onCall(0).resolves({ status: 200, value: [{ id: 'jane', groups: [{ id: 'A' }, { id: 'B' }] }] });
     const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves({ status: 200, value: [] });
     const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences');
@@ -84,7 +95,7 @@ describe('Students References Service', function () {
   it('should stop when the job is cancelled', async () => {
     // stub: there are always other groups
     const stubGroups = sinon.stub(GroupsRest, 'enumAll').resolves({ status: 200, value: [chess] });
-    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
+    const stubStudents = stubStudentsWithGroups();
     const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves({ status: 200, value: [chess] });
     sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 1 });
     sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 0 });
@@ -110,7 +121,7 @@ describe('Students References Service', function () {
    */
   it('should fail when a step fails', async () => {
     const stubGroups = sinon.stub(GroupsRest, 'enumAll');
-    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves(error);
+    const stubStudents = stubStudentsWithGroups().resolves(error);
     const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves(error);
     const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves(error);
     const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves(error);

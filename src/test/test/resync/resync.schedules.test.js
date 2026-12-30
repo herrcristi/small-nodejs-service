@@ -2,6 +2,7 @@ const sinon = require('sinon');
 const chai = require('chai');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const GroupsReferencesService = require('../../../services/groups/groups.references.service.js');
@@ -33,7 +34,8 @@ describe('Resync Schedules', function () {
   before(async function () {});
 
   beforeEach(async function () {
-    // the school has no groups (students.references.service.resync.test.js)
+    // the school has no classes and no groups (resync.classes.test.js, students.references.service.resync.test.js)
+    sinon.stub(ClassesRest, 'enumAll').resolves(none);
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
   });
 
@@ -54,14 +56,13 @@ describe('Resync Schedules', function () {
       const stubSchedules = sinon.stub(SchedulesRest, 'enumAll').resolves(none);
       stubSchedules.onCall(0).resolves({ status: 200, value: allSchedules.slice(0, chunkSize) });
       stubSchedules.onCall(1).resolves({ status: 200, value: allSchedules.slice(chunkSize) });
-      const haveOther = { groups: { $elemMatch: { id: { $nin: [] } } } }; // the students: no groups in the school
       const stubTargets = sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
-      const firstSearch = stubTargets.withArgs(
+      const stubSearch = stubTargets.withArgs(
         sinon.match.any,
         sinon.match(({ filter }) => filter.schedules)
       );
-      firstSearch.onCall(0).resolves({ status: 200, value: [{ id: 'one', schedules: [{ id: 'A' }, { id: 'B' }] }] });
-      firstSearch.onCall(1).resolves(none);
+      stubSearch.onCall(0).resolves({ status: 200, value: [{ id: 'one', schedules: [{ id: 'A' }, { id: 'B' }] }] });
+      stubSearch.onCall(1).resolves(none);
       const stubByIDs = sinon.stub(SchedulesRest, 'getAllByIDs').resolves(none);
       const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 0 });
       stubPut.onCall(0).resolves({ status: 200, value: 10 });
@@ -91,10 +92,8 @@ describe('Resync Schedules', function () {
 
       // the objects that have other schedules; only the unknown schedule is read, and it does not exist anymore
       const otherSchedules = { schedules: { $elemMatch: { id: { $nin: allSchedules.map(({ id }) => id) } } } };
-      const filters = stubTargets.args.map(([, { filter }]) => filter);
-      const expected =
-        name === 'students' ? [haveOther, otherSchedules, otherSchedules] : [otherSchedules, otherSchedules];
-      chai.expect(filters, name).to.deep.equal(expected);
+      const filters = stubSearch.args.map(([, { filter }]) => filter);
+      chai.expect(filters, name).to.deep.equal([otherSchedules, otherSchedules]);
       chai.expect(stubByIDs.args.map(([ids]) => ids)).to.deep.equal([['B']]);
       chai.expect(stubDelete.args.map(([, , objInfo]) => objInfo)).to.deep.equal([{ id: 'B' }]);
 

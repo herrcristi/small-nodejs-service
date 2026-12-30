@@ -584,13 +584,20 @@ The wrapper of the owner raises the notification. The subscribers that did not g
 ```js
 // src/services/rest/classes.rest.js
 raiseNotification: async (notificationType, objs, _ctx) => {
-  const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
+  // a changed class can have very many students: the resync service calls the subscribers after this request
+  if (notificationType !== Notification.Added) {
+    subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx); // the ones it did not take
+  }
+
+  const r = await NotificationsUtils.raiseNotification({ serviceName, subscribers }, notificationType, objs, _ctx);
   if (r.error) {
     await ResyncRest.post(r.failed, _ctx); // [{ subscriber: 'schedules', notification }]
   }
   return r;
 },
 ```
+
+Only the classes, and more than 100 schedules changed together, are [given to the resync service first](#changes-that-very-many-objects-reference); the other wrappers only notify.
 
 **3. What happens on receipt?** The subscriber's `notification` handler calls the handler of that source (`onClassesNotification`, `onUsersNotification`, ...), which says what it does (they are next to `<service>.references.service.js`, one file for each source: `schedules.references.classes.service.js`): for example the schedules update a modified class where they reference it and keep a deleted one, marked `deleted` (its name stays, so the schedule still shows what it was); the students take a group that lists them and leave a group that does not list them anymore. A referenced object is updated only when it is older than the change: the same record (the same `createdTimestamp`) with a smaller or missing `modifiedCount`, or a record created again with the same id (another `createdTimestamp`, for example an account created again by an invitation); one `updateMany` for each changed record and reference (`DbOpsUtils.updateManyReferences`, and the matching add and delete helpers). The service then notifies the records whose referenced objects changed, so the objects that reference them follow: a user changes its students, a student changes its groups, a group changes its schedules. A change that comes back to a service through a cycle finds its referenced objects up to date, so nothing is updated and the chain stops.
 
@@ -621,7 +628,7 @@ flowchart LR
 
 Examples from this project:
 
-- A class rename updates the class where it is referenced: in schedules, students, and professors.
+- A class rename updates the class where it is referenced: in schedules, students, and professors, a moment after the answer (see [below](#changes-that-very-many-objects-reference)).
 - A change of a student (for example its classes, or its status when it leaves the school) updates it where it is referenced: in groups and schedules.
 - A rename of a user updates its students, professors and admins, then the groups and the schedules that keep those students.
 - A deleted class or location stays in the schedules that use it, marked `deleted`, with its name (a schedule keeps its class). A deleted group, professor or student is removed from the lists that have it.
@@ -631,7 +638,7 @@ Examples from this project:
 
 A subscriber can be stopped, or its database can fail, for longer than the retries. The change itself is done and is not rolled back, so the notification is lost for that subscriber. The **resync service** (`src/services/resync/`) keeps it and calls the subscriber again later.
 
-> **Current state.** The resync service is complete, but only a part of the references are updated: the groups of the students, and the schedules of the students, professors and groups. For the other references of these services, and in the other services that it calls (users, users-auth, admins, schedules), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
+> **Current state.** The resync service is complete, but only a part of the references are updated: the groups of the students, the classes of the students, professors and schedules, and the schedules of the students, professors and groups. For the other references of these services, and in the other services that it calls (users, users-auth, admins), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
 
 **1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
@@ -669,6 +676,10 @@ mary does not have A             -> it is added
 
 At the end, the groups that were deleted are deleted from the students that still have them. The `modifiedCount` of the students does not change, and a student that was changed after the groups were read keeps its groups, because a notification may have just set them.
 
+The classes are simpler, because a student has the list of its own classes: for each class, the students that have an older one are updated, then the deleted classes are deleted from the students that still have them. The schedules keep a deleted class, marked `deleted`, and the schedules that changed are notified, so the students, professors and groups follow.
+
+The references of a service come from several services, and one of them can be stopped: the references from the other ones are still updated, then the job is failed and the service is called again.
+
 Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
 
 The button in the header of the same list resyncs all the schools, also the pending and the disabled ones. They are done one after the other, so it can take long, with one job for all of them. The job has an inner job for each school, and this one has the same details as the job of only one school: an inner job for each service. A school that fails, or that another work has locked, is failed in the job, with the reason, and the next ones are still done. A job has at most 100 inner jobs (`JobsConstants.MaxInnerJobs`), so more than 100 schools have several jobs ("Part 2 of 3"), each one created when the previous one is done. Cancelling the job stops the school in progress, and the next ones are not done. Only one such resync is done at a time (`409`). When its process stops, the job is cancelled after 5 minutes without activity, and the portal admin starts it again.
@@ -685,10 +696,24 @@ curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_
 - **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
 - **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of a portal admin has only the id of the school.
 
+#### Changes that very many objects reference
+
+A class can have all the students of a school. If its rename was notified like the other changes, the request would wait until each of them is updated: about 14 s with 128,000 students. So the wrapper gives the change to the resync service (`ResyncRest.startResync`), which saves only its id, answers, and then calls the services that reference it, with the same steps as for a lost notification but without waiting for the timer:
+
+```text
+PUT /classes/math  -> the class is saved, the resync service has its id -> 200 (about 0.1 s)
+                      then: the students, professors and schedules read math again and update it (14 s for 128,000 students)
+```
+
+- It is done for each changed or deleted class, and for more than 100 schedules changed together (`ResyncConstants.MaxNotifiedObjs`), for example the 200 schedules of a renamed class. A new class is notified like before: nothing references it yet. A single group or schedule is notified too, because few objects reference it: about 0.1 s for a group of 30 students, 0.2 s for one of 1,000.
+- So the references of a class are updated a moment after the answer: one or two seconds for a class with 20 or with 1,300 students. A list that is read meanwhile still shows the old name.
+- A subscriber that the resync service did not take (it is stopped) is notified in the request, like before, so the change is not lost.
+- One process works on a school at a time: a change that is made during the regular resync of the same school waits for its end.
+
 #### Caveats
 
 - **Write amplification:** one change fans out to every collection that references it, and one change can touch several levels of referenced objects (user, student, group, schedule). Keep the projections small. The notification projection of the owner limits what is sent.
-- **Consistency:** notifications are delivered synchronously, right after the write (a direct call in one process, a REST call to the process of the subscriber otherwise). A failing subscriber does not stop the request and is not rolled back: its handler logs the failed object and still does the next ones, and returns the failure. The delivery is then tried again with a backoff (4 attempts in all, the handlers are idempotent), except when the subscriber answers `503` (overloaded: another attempt adds load). A delivery that still fails is logged with its type, its objects and the service that did not get it, and leaves a stale referenced object until the next change. `raiseNotification` also returns it (`{ status, error, failed: [{ subscriber, notification }] }`); the wrapper gives it to the resync service (see [above](#notifications-that-could-not-be-delivered)), and the answer of the request does not change. A notification has at most 1000 objects and 4 MB (the body of a call has 5 MB at most): more objects are sent in several notifications. The memberships of a user are the exception that is checked: after an invite or a change of roles the schools are read again, so a school disabled meanwhile is applied at once. The queue-based asynchronous delivery (`broadcast` and `consume` in `base-service.notifications.utils.js`) is a placeholder and is not implemented yet.
+- **Consistency:** notifications are delivered synchronously, right after the write (a direct call in one process, a REST call to the process of the subscriber otherwise), except the [changes that very many objects reference](#changes-that-very-many-objects-reference). A failing subscriber does not stop the request and is not rolled back: its handler logs the failed object and still does the next ones, and returns the failure. The delivery is then tried again with a backoff (4 attempts in all, the handlers are idempotent), except when the subscriber answers `503` (overloaded: another attempt adds load). A delivery that still fails is logged with its type, its objects and the service that did not get it, and leaves a stale referenced object until the next change. `raiseNotification` also returns it (`{ status, error, failed: [{ subscriber, notification }] }`); the wrapper gives it to the resync service (see [above](#notifications-that-could-not-be-delivered)), and the answer of the request does not change. A notification has at most 1000 objects and 4 MB (the body of a call has 5 MB at most): more objects are sent in several notifications. The memberships of a user are the exception that is checked: after an invite or a change of roles the schools are read again, so a school disabled meanwhile is applied at once. The queue-based asynchronous delivery (`broadcast` and `consume` in `base-service.notifications.utils.js`) is a placeholder and is not implemented yet.
 - **Embed only what lists need:** fields that are shown in `GET` and rarely change (names, statuses, addresses). Fields that change often should be joined (mode 1) or fetched with the detail request.
 
 ### Choosing a mode
@@ -1391,7 +1416,7 @@ curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_I
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`, the modes `src/services/config.services.<mode>.js`, the config of each service `src/services/<service>/<service>.config.js`                                                                          |
 | The processes and the gateway (several processes)             | `src/gateway/` (`node gateway <mode>`), `tools/local/processes.sh` (on this machine), `tools/dockers/` and the `*.Dockerfile` of each service, cluster (`tools/dockers/clusters/`) and the gateway (in containers), `tools/kubernetes/` (in Kubernetes) |
 | The cache | `src/services/cache/` (the sessions and the users, in the process that reads them), `src/core/utils/cache.utils.js` (the limits), `src/core/utils/db-change-stream.utils.js` (the changes of the database) |
-| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (only the groups of the students, and the schedules of the students, professors and groups for now, the others are placeholders) |
+| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (only the groups of the students, the classes of the students, professors and schedules, and the schedules of the students, professors and groups for now, the others are placeholders) |
 | The hashes of the passwords | `src/services/users-auth/users-local-auth.service.js`, `src/core/utils/queue.utils.js` (only some at the same time, the next ones wait) |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                                                                                                                                                                                       |
 | Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                                                                                                                                                                                 |

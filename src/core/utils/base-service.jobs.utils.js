@@ -26,6 +26,9 @@ const Constants = {
   // the answers of the jobs service for a job that has ended: 409 it has failed or succeeded, 410 it was cancelled
   EndedStatuses: [409, 410],
 
+  // the status that a work gets when its job has ended (updateJob): it stops
+  EndedStatus: 410,
+
   // the most percents of a job whose work still runs: 100 is only for the end
   MaxPercentage: 99,
 };
@@ -95,7 +98,7 @@ const Public = {
 
     // it was cancelled, or nobody waits for it anymore
     if (Constants.EndedStatuses.includes(r.status)) {
-      return { status: 410, error: r.error };
+      return { status: Constants.EndedStatus, error: r.error };
     }
 
     // also when the jobs service did not answer: it is not a reason to stop the work

@@ -25,13 +25,17 @@ const GroupsReferencesSchoolsService = require('./groups.references.schools.serv
 const Private = {
   /**
    * resync all the references of all the groups (the regular resync): only their schedules for now
+   * each reference comes from another service: when one of them fails (it is stopped), the others are still updated,
+   * and the first failure is returned at the end
    * job: the job of the work (JobsUtils.startJob)
    * returns { status, value: count of the changes } or { status, error }
    */
   resyncAll: async (job, _ctx) => {
     const rSchedules = await GroupsReferencesSchedulesService.resyncAllSchedules(job, _ctx);
-    if (rSchedules.error) {
-      return rSchedules;
+
+    const failure = [rSchedules].find((r) => r.error);
+    if (failure) {
+      return failure;
     }
 
     return { status: 200, value: rSchedules.value };

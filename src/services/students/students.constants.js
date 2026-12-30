@@ -21,6 +21,10 @@ const Public = {
 
   // the same for the students of this many schedules: a schedule can have as many students as a group
   ResyncSchedulesChunkSize: 100,
+
+  // a resync updates the students of this many classes, then tells that it goes on: a class can have many students,
+  // 10 classes of 10,000 students need about 8 s when all of them are different
+  ResyncClassesChunkSize: 10,
 };
 
 module.exports = { ...Public };

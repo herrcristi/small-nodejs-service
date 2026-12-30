@@ -230,6 +230,10 @@ describe('Classes Functional', function () {
 
     chai.expect(res.status).to.equal(200);
 
+    // the schedule that uses it is updated by the resync service, a moment after the answer
+    const getSchedule = async () => await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
+    await TestsUtils.waitUntil(async () => chai.expect((await getSchedule()).class.name).to.equal('new name'));
+
     // the class as it is before the delete (its last version)
     const lastClass = await (
       await ClassesDatabase.collection(_ctx)
@@ -250,11 +254,11 @@ describe('Classes Functional', function () {
     chai.expect(res.status).to.equal(200);
     chai.expect(res.body.id).to.equal(testClassID);
 
-    // check: the schedule that uses it keeps it, marked deleted
-    const schedule = await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
+    // check: the schedule that uses it keeps it, marked deleted (a moment after the answer too)
+    await TestsUtils.waitUntil(async () => chai.expect((await getSchedule()).class.status).to.equal('deleted'));
+    const schedule = await getSchedule();
     chai.expect(schedule.class.id).to.equal(testClassID);
     chai.expect(schedule.class.name).to.equal('new name');
-    chai.expect(schedule.class.status).to.equal('deleted');
 
     // case: a late notification of its last change, and the same delete delivered again: it stays deleted
     const rLate = await SchedulesReferencesService.notification(
@@ -267,7 +271,7 @@ describe('Classes Functional', function () {
       _ctx
     );
     chai.expect(rAgain).to.deep.equal({ status: 200, value: [] });
-    const scheduleAfter = await (await SchedulesDatabase.collection(_ctx)).findOne({ id: 'schedule1' });
+    const scheduleAfter = await getSchedule();
     chai.expect(scheduleAfter.class).to.deep.equal(schedule.class);
 
     // events after

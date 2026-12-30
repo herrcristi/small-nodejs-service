@@ -4,14 +4,15 @@ const chai = require('chai');
 const TestsUtils = require('../../tests.utils.js');
 
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 
 /**
  * the resync of the services that keep references: it answers and ends its job
- * what is updated: resync.schedules.test.js, students.references.service.resync.test.js; the other ones are
- * placeholders, that update nothing
+ * what is updated: resync.classes.test.js, resync.schedules.test.js, students.references.service.resync.test.js; the
+ * other ones are placeholders, that update nothing
  */
 describe('Resync Subscribers', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
@@ -32,7 +33,7 @@ describe('Resync Subscribers', function () {
    * some changed objects, or all the references: the job ends with 0 changed objects
    */
   it('should end the job without a change', async () => {
-    for (const name of ['users', 'users-auth', 'admins', 'schedules']) {
+    for (const name of ['users', 'users-auth', 'admins']) {
       for (const referencesInfo of [{ referenceServiceName: 'classes', referenceIDs: ['math'] }, {}]) {
         const res = await TestsUtils.resync(getService(name), referencesInfo, _ctx);
         chai.expect(res, name).to.deep.equal({ state: 'success', count: 0, updatesCount: 0 });
@@ -47,6 +48,7 @@ describe('Resync Subscribers', function () {
     for (const name of names) {
       // stub: an empty school
       const stubPut = sinon.stub(JobsRest, 'put').resolves({ status: 200, value: {} });
+      sinon.stub(ClassesRest, 'enumAll').resolves({ status: 200, value: [] });
       sinon.stub(GroupsRest, 'enumAll').resolves({ status: 200, value: [] });
       sinon.stub(SchedulesRest, 'enumAll').resolves({ status: 200, value: [] });
       sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
