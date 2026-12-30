@@ -271,7 +271,7 @@ describe('Jobs Functional', function () {
   }).timeout(10000);
 
   /**
-   * a job without activity for 5 minutes is cancelled, with everything in it that did not end; its caller then gets 410
+   * a job without activity for 6 minutes is cancelled, with everything in it that did not end; its caller then gets 410
    */
   it('should cancel a job without activity', async () => {
     const rJob = await JobsRest.post(resync, _ctx);
@@ -281,12 +281,12 @@ describe('Jobs Functional', function () {
     await JobsRest.put(students.id, { state: 'success' }, _ctx);
     await JobsRest.put(names.id, { percentage: 20 }, _ctx);
 
-    // 4 minutes: it goes on
-    await setLastActivity(jobID, 4);
+    // 5 minutes: it goes on
+    await setLastActivity(jobID, 5);
     chai.expect((await getProgress(jobID)).resync).to.deep.equal(['inprogress', 46]);
 
-    // 6 minutes
-    await setLastActivity(jobID, 6);
+    // 7 minutes
+    await setLastActivity(jobID, 7);
     chai.expect(await getProgress(jobID)).to.deep.equal({
       resync: ['cancelled', 46],
       students: ['success', 100],
@@ -299,7 +299,7 @@ describe('Jobs Functional', function () {
 
     // the list cancels them too, also with a filter on the state
     const rOther = await JobsRest.post(resync, _ctx);
-    await setLastActivity(rOther.value.id, 6);
+    await setLastActivity(rOther.value.id, 7);
     const rRunning = await JobsRest.getAll('state=notstarted', _ctx);
     chai.expect(rRunning.value).to.deep.equal([]);
     const rCancelled = await JobsRest.getAll('state=cancelled&projection=state', _ctx);
@@ -330,7 +330,7 @@ describe('Jobs Functional', function () {
       _ctx
     );
     await collection.updateMany({ jobID: rOther.value.id }, { $set: { state: 'success', percentage: 100 } });
-    await setLastActivity(rOther.value.id, 6);
+    await setLastActivity(rOther.value.id, 7);
     chai.expect((await getProgress(rOther.value.id)).resync).to.deep.equal(['success', 100]);
   }).timeout(10000);
 

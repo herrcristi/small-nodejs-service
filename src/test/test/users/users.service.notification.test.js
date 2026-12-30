@@ -111,14 +111,19 @@ describe('Users Service', function () {
     const notification = { serviceName: 'schools', removed: [{ id: 'school2', name: 'South High School' }] };
     const res = await UsersReferencesService.notification(notification, _ctx);
 
-    // check: the pending users of only this school (read on the primary) are removed, then the memberships
+    // check: the pending users of only this school (read on the primary) lose it and are removed, then the memberships
     chai.expect(res).to.deep.equal({ status: 200, value: [] });
     const [, filter, , options] = stubGet.firstCall.args;
     chai.expect(filter.filter).to.deep.equal({ status: 'pending', 'schools.id': 'school2', schools: { $size: 1 } });
     chai.expect(options.readPreference).to.equal(DbOpsUtils.Constants.ReadPrimary);
     chai.expect(stubDelete.args.map(([, id]) => id)).to.deep.equal(['jane', 'john']);
     chai.expect(UsersRest.raiseNotification.callCount).to.equal(2); // removed: their logins are removed too
-    chai.expect(stubDelete.calledBefore(stubRemove)).to.equal(true);
+    const [pendingRemove, membersRemove] = stubRemove.args;
+    chai.expect(stubRemove.callCount).to.equal(2);
+    chai.expect([pendingRemove[2].id, membersRemove[2].id]).to.deep.equal(['school2', 'school2']);
+    chai.expect(pendingRemove[4]).to.deep.equal({ filter: { id: { $in: ['jane', 'john'] } } });
+    chai.expect(stubRemove.firstCall.calledBefore(stubDelete.firstCall)).to.equal(true);
+    chai.expect(stubDelete.lastCall.calledBefore(stubRemove.secondCall)).to.equal(true);
 
     // case: a user can not be removed: the next one is still removed, the memberships too, the failure at the end
     stubDelete.resetHistory();
@@ -127,13 +132,20 @@ describe('Users Service', function () {
     stubRemove.resetHistory();
     chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
     chai.expect(stubDelete.callCount).to.equal(2);
-    chai.expect(stubRemove.callCount).to.equal(1);
+    chai.expect(stubRemove.callCount).to.equal(2);
+
+    // case: the pending users still have the school: they are not removed, the memberships are tried again
+    stubDelete.resetHistory();
+    stubRemove.resetHistory();
+    stubRemove.onFirstCall().resolves(fail);
+    chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
+    chai.expect([stubDelete.callCount, stubRemove.callCount]).to.deep.equal([0, 2]);
 
     // case: the pending users can not be read: the memberships are still removed, the failure at the end
     stubGet.resolves(fail);
     stubRemove.resetHistory();
     chai.expect(await UsersReferencesService.notification(notification, _ctx)).to.deep.equal(fail);
-    chai.expect(stubRemove.callCount).to.equal(1);
+    chai.expect(stubRemove.callCount).to.equal(1); // only the memberships
   }).timeout(10000);
 
   /**

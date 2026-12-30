@@ -7,6 +7,7 @@ const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
 const ResyncRest = require('./resync.rest.js');
 const SchoolsConstants = require('../schools/schools.constants.js');
+const UsersConstants = require('../users/users.constants.js');
 
 const Private = {
   /**
@@ -155,11 +156,26 @@ const Public = {
    * returns { status, value } or { status, error, failed } (NotificationsUtils.raiseNotification)
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
-    const config = { serviceName: SchoolsConstants.ServiceName, subscribers: Private.Subscribers };
+    const { ServiceName } = SchoolsConstants;
+    let subscribers = Private.Subscribers;
+
+    // 1. a school can have very many users: the resync service calls the users service after this request, which does
+    // not wait for it (a deleted school is notified: its users lose it before the others drop their collections)
+    // example: a school with 20000 users was renamed
+    if (notificationType === NotificationsUtils.Constants.Notification.Modified) {
+      const isUsersService = (subscriber) => subscriber.serviceName === UsersConstants.ServiceName;
+      const usersSubscribers = subscribers.filter((subscriber) => isUsersService(subscriber));
+      const otherSubscribers = subscribers.filter((subscriber) => !isUsersService(subscriber));
+      const notStarted = await ResyncRest.startResync(ServiceName, usersSubscribers, objs, _ctx);
+      subscribers = [...otherSubscribers, ...notStarted];
+    }
+
+    // 2. the others are notified
+    const config = { serviceName: ServiceName, subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
-    // the subscribers that did not get the notification: the resync service calls them again now, because a school can
-    // have very many users
+    // 3. the subscribers that did not get the notification: the resync service calls them again now, because a school
+    // can have very many users
     if (r.error) {
       await ResyncRest.post(r.failed, _ctx, { startResync: true });
     }

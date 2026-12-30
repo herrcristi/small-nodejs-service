@@ -49,11 +49,13 @@ const Public = {
   // a target service answers before its work: the resync service reads the job of the work after PollInterval, then
   // less and less often, every MaxPollInterval at most (most works end in less than a second, and a school has one for
   // each of its 6 services)
-  // when nothing changed in the job for InactivityTimeout the resync service does not wait anymore: one step of the
-  // work can have a few calls, each one of 30 s at most
+  // when nothing changed in the job for InactivityTimeout the resync service does not wait anymore, and the work is done
+  // again later: one step of the work can be long (a renamed school with 1 million users: more than 2 minutes)
+  // it is shorter than the one of the jobs service (JobsConstants.InactivityTimeout), that cancels the job: a cancelled
+  // resync is not done again
   PollInterval: 200,
   MaxPollInterval: 5 * 1000,
-  InactivityTimeout: 2 * 60 * 1000,
+  InactivityTimeout: 5 * 60 * 1000,
 
   // only one process works on a school at a time: it locks the school for this long, and longer at each step; when the
   // process stops in the middle, the lock expires after this time

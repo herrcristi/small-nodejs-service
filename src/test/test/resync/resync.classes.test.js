@@ -4,6 +4,7 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
+const LocationsRest = require('../../../services/rest/locations.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const ProfessorsReferencesService = require('../../../services/professors/professors.references.service.js');
 const SchedulesConstants = require('../../../services/schedules/schedules.constants.js');
@@ -51,8 +52,10 @@ describe('Resync Classes', function () {
   before(async function () {});
 
   beforeEach(async function () {
-    // the school has no groups and no schedules (students.references.service.resync.test.js, resync.schedules.test.js)
+    // the school has no groups, no locations and no schedules (students.references.service.resync.test.js,
+    // resync.locations.test.js, resync.schedules.test.js)
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
+    sinon.stub(LocationsRest, 'enumAll').resolves(none);
     sinon.stub(SchedulesRest, 'enumAll').resolves(none);
     sinon.stub(SchedulesRest, 'raiseNotification').resolves({ status: 200, value: true });
   });
@@ -247,7 +250,8 @@ describe('Resync Classes', function () {
       const putJob = (updateNumber) => (updateNumber === 2 ? cancelled : success);
       const res = await TestsUtils.resync(service, {}, _ctx, putJob);
       chai.expect([res.state, res.updatesCount, stubClasses.callCount], name).to.deep.equal(['failed', 2, 2]);
-      chai.expect([GroupsRest.enumAll.called, SchedulesRest.enumAll.called], name).to.deep.equal([false, false]);
+      const nextCalls = [GroupsRest, LocationsRest, SchedulesRest].map((rest) => rest.enumAll.called);
+      chai.expect(nextCalls, name).to.deep.equal([false, false, false]);
       chai.expect(stubTargets.called, name).to.equal(false);
 
       // some classes, cancelled at the first step
@@ -301,8 +305,8 @@ describe('Resync Classes', function () {
   }).timeout(10000);
 
   /**
-   * all the references: each one comes from another service; when the classes service is stopped the groups and the
-   * schedules are still updated, and the job is failed
+   * all the references: each one comes from another service; when the classes service is stopped the groups, the
+   * locations and the schedules are still updated, and the job is failed
    */
   it('should update the next references when one of them fails', async () => {
     sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
@@ -325,5 +329,11 @@ describe('Resync Classes', function () {
       const expected = rests.map((rest) => [name, `${rest.Constants.ServiceName}[]`]);
       chai.expect(updated, name).to.deep.equal(expected);
     }
+
+    // the locations of the schedules
+    const stubUpdate = sinon.stub(DbOpsUtils, 'updateManyReferences').resolves({ status: 200, value: 1 });
+    LocationsRest.enumAll.onFirstCall().resolves({ status: 200, value: [{ id: 'room' }] });
+    chai.expect((await TestsUtils.resync(SchedulesReferencesService, {}, _ctx)).state).to.equal('failed');
+    chai.expect(stubUpdate.args.map(([, ref]) => ref.fieldName)).to.deep.equal(['schedules[].location']);
   }).timeout(10000);
 });

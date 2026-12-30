@@ -2,11 +2,11 @@
  * Users references service: what the users do when the objects of the other services change
  * the users keep their schools (the memberships)
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
+ * - resync: some notifications were lost, the resync service asks to update the references
  * the references, with the fields that are kept, are in UsersService.getReferences
+ * what the users do for each of these services is in its own file: users.references.<service>.service.js
  */
-const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
-const CommonUtils = require('../../core/utils/common.utils');
+const CommonUtils = require('../../core/utils/common.utils.js');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
@@ -14,62 +14,45 @@ const SchoolsRest = require('../rest/schools.rest.js');
 const JobsRest = require('../rest/jobs.rest.js');
 const ResyncRest = require('../rest/resync.rest.js');
 const UsersConstants = require('./users.constants.js');
-const UsersService = require('./users.service.js');
+const UsersReferencesSchoolsService = require('./users.references.schools.service.js');
 
 const Private = {
-  Notification: NotificationsUtils.Constants.Notification,
+  /**
+   * update the users that reference some changed objects of another service
+   * job: the job of the work (JobsUtils.startJob)
+   * referencesInfo: { referenceServiceName, referenceIDs } the service that has the changed objects, and their ids;
+   *   {}: all the references of the users (the regular resync)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  onResync: async (job, referencesInfo, _ctx) => {
+    const { referenceServiceName, referenceIDs } = referencesInfo;
+    switch (referenceServiceName) {
+      case undefined:
+        return await UsersReferencesSchoolsService.resyncAllSchools(job, _ctx); // the users reference only the schools
+
+      case SchoolsRest.Constants.ServiceName:
+        return await UsersReferencesSchoolsService.onSchoolsResync(job, referenceIDs, _ctx);
+
+      default:
+        console.log(`\n${UsersConstants.ServiceName}: resync of ${referenceServiceName} ignored (no reference to it)`);
+        return { status: 200, value: 0 };
+    }
+  },
 
   /**
-   * schools notification: the schools referenced by the users (schools[])
-   * - modified: the referenced objects are updated (only the older ones, modifiedCount)
-   * - removed (the school was deleted): the users invited only to it that never logged in (pending) are removed, as
-   *   when their invitation is not used in time; the memberships of the school are removed from the other users
-   * (a membership is added by an invite or a role, not by a notification)
-   * nothing is notified (the memberships are not referenced by other services)
-   * a failure is logged and the next schools are still done; the first failure is returned at the end
-   * returns { status, value } or { status, error }
+   * do the work of a resync, then finish its job; it never throws: nobody waits for it
+   * job, referencesInfo: see onResync
    */
-  onSchoolsNotification: async (notification, _ctx) => {
-    const config = await UsersService.getConfig(_ctx);
-    const [schoolsRef] = config.references; // the referenced schools (schools[]): the only references of the users
-    const changedUsersIDs = new Set();
-    let failure = null; // the first failure (the next schools are still done)
-
-    // the modified schools, where they are referenced
-    for (const school of notification[Private.Notification.Modified] || []) {
-      const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, schoolsRef, referencedSchool, _ctx);
-      if (rUpdate.error) {
-        console.log(
-          `\n${UsersConstants.ServiceName}: failed to update the referenced school ${school.id}: ${rUpdate.error.message}`
-        );
-        failure ??= rUpdate;
-        continue;
-      }
-      rUpdate.ids.forEach((id) => changedUsersIDs.add(id));
+  doResync: async (job, referencesInfo, _ctx) => {
+    let r = null;
+    try {
+      r = await Private.onResync(job, referencesInfo, _ctx);
+    } catch (e) {
+      console.log(`\n${UsersConstants.ServiceName}: the resync has thrown: ${CommonUtils.getLogError(e)}`);
+      r = { status: 500, error: { message: e.message, error: e } };
     }
 
-    // the deleted schools
-    for (const school of notification[Private.Notification.Removed] || []) {
-      // the users invited only to this school, that never logged in: removed with their login and their links
-      const rPending = await UsersService.deletePendingOfSchool(config, school.id, _ctx);
-      if (rPending.error) {
-        failure ??= rPending;
-      }
-
-      console.log(`\n${UsersConstants.ServiceName}: remove the deleted school ${school.id} from the users`);
-
-      const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, schoolsRef, referencedSchool, _ctx);
-      if (rRemove.error) {
-        console.log(
-          `\n${UsersConstants.ServiceName}: failed to remove the school ${school.id}: ${rRemove.error.message}`
-        );
-        failure ??= rRemove;
-      }
-    }
-
-    return failure || { status: 200, value: [...changedUsersIDs] };
+    await JobsUtils.finishJob(job, r);
   },
 };
 
@@ -89,7 +72,8 @@ const Public = {
 
     switch (notification.serviceName) {
       case SchoolsRest.Constants.ServiceName:
-        return await Private.onSchoolsNotification(notification, _ctx);
+        return await UsersReferencesSchoolsService.onSchoolsNotification(notification, _ctx);
+
       default:
         console.log(
           `\n${UsersConstants.ServiceName}: notification of ${notification.serviceName} ignored (no reference to it)`
@@ -103,9 +87,8 @@ const Public = {
    * resyncInfo: { job, referenceServiceName?, referenceIDs? } (NotificationsUtils.getResyncSchema)
    *   job: { id, tenantID } the job of the work, created by the resync service, and the school it is in
    *   referenceServiceName, referenceIDs: only the users of these schools (a changed school, or a lost notification);
-   *     without them: all the users (the regular resync)
-   * returns { status: 202, value: { id } } the job, or { status, error }
-   * a placeholder: no user is updated yet, the job ends with 0 changed objects
+   *     without them: all the users of the school (the regular resync)
+   * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
    */
   resync: async (resyncInfo, _ctx) => {
     // validate
@@ -113,7 +96,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
     }
-    const jobInfo = v.value.job;
+    const { job: jobInfo, ...referencesInfo } = v.value;
 
     // 1. start the job; it has already ended when the resync service does not wait for this call anymore
     const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
@@ -122,9 +105,9 @@ const Public = {
       return rJob;
     }
 
-    // 2. there is no work yet: finish the job
-    console.log(`\n${UsersConstants.ServiceName}: the resync is not implemented yet, no user is updated`);
-    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+    // 2. do the work, then finish the job
+    // the work can be longer than the call of the resync service (30 s), which is answered now
+    /* no await */ Private.doResync(rJob.value, referencesInfo, { ..._ctx });
 
     // 3. the resync service reads the end of the job
     return { status: 202, value: { id: jobInfo.id } };

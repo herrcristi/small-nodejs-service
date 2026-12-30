@@ -40,6 +40,10 @@ const Public = {
   // each class these are 10,000 schedules at most
   ResyncClassesChunkSize: 100,
 
+  // a resync updates the schedules of this many locations, then tells its job that the work goes on: a location can
+  // have thousands of schedules
+  ResyncLocationsChunkSize: 100,
+
   // the changed schedules are read and notified this many at a time: a schedule has its students, so it has 12 KB with
   // 30 of them, and all the schedules of 100 classes would need too much memory
   NotifyChunkSize: 500,

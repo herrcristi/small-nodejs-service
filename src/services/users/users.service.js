@@ -817,7 +817,8 @@ const Public = {
    * is not used in time (deleteExpiredPending), the user, its login and its links are removed; a user of another school
    * too, or one that logged in, keeps its account (it loses only the membership)
    * example: school B deleted; jane pending only in B -> removed; john pending in A and B -> kept (he loses B)
-   * a failure is logged and the next users are still removed; the first failure is returned at the end
+   * a failure is logged and the next users are still removed; the first failure is returned at the end (a user that is
+   * not removed stays pending without a school, until its invitation expires: deleteExpiredPending)
    * returns { status, value: [ removed ids ] } or { status, error }
    */
   deletePendingOfSchool: async (config, schoolID, _ctx) => {
@@ -832,6 +833,22 @@ const Public = {
         `\n${UsersConstants.ServiceName}: failed to read the pending users of ${schoolID}: ${rUsers.error.message}`
       );
       return rUsers;
+    }
+
+    if (!rUsers.value.length) {
+      return { status: 200, value: [] };
+    }
+
+    // they lose the school first, so its services are not notified of their delete: the ones that have dropped their
+    // collection of the school would create it again
+    const [schoolsRef] = config.references; // schools[]
+    const pendingFilter = { filter: { id: { $in: rUsers.value.map((user) => user.id) } } };
+    const rLeave = await DbOpsUtils.deleteManyReferences(config, schoolsRef, { id: schoolID }, _ctx, pendingFilter);
+    if (rLeave.error) {
+      console.log(
+        `\n${UsersConstants.ServiceName}: failed to remove ${schoolID} from its pending users: ${rLeave.error.message}`
+      );
+      return rLeave;
     }
 
     const removedIDs = [];

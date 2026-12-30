@@ -6,6 +6,7 @@ const EmailsUtils = require('../../../core/utils/emails.utils.js');
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
 
 const TestConstants = require('../../test-constants.js');
+const TestsUtils = require('../../tests.utils.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
 const UsersAuthSetupService = require('../../../services/users-auth/users-auth.setup.service.js');
 const SchoolsSetupService = require('../../../services/schools/schools.setup.service.js');
@@ -1039,14 +1040,18 @@ describe('Users Auth Functional', function () {
     chai.expect(rDisable.status).to.equal(200);
 
     // check: the school refuses its members, its admin too: 403 with its code (the UI shows the school selection, the
-    // session goes on)
-    const rRefused = await api('get', ClassesConstants.ApiPath, admin);
-    chai.expect(rRefused.status).to.equal(403);
-    chai.expect(rRefused.body.code).to.equal('school-unavailable');
+    // session goes on), as soon as the resync updated its users
+    await TestsUtils.waitUntil(async () => {
+      const rRefused = await api('get', ClassesConstants.ApiPath, admin);
+      chai.expect(rRefused.status).to.equal(403);
+      chai.expect(rRefused.body.code).to.equal('school-unavailable');
+    });
 
     // call: the portal admin makes it active again (the admin asks for it)
     const rActive = await api('put', path, { cookie: portalCookie, tenant: portalID(), body: { status: 'active' } });
     chai.expect(rActive.status).to.equal(200);
-    chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(200);
+    await TestsUtils.waitUntil(async () => {
+      chai.expect((await api('get', ClassesConstants.ApiPath, admin)).status).to.equal(200);
+    });
   }).timeout(30000);
 });

@@ -37,11 +37,11 @@ describe('Jobs Service getAll', function () {
     // call
     const res = await JobsService.getAllForReq({ query: { jobType: 'resync' } }, _ctx);
 
-    // check: the filter of the inactive jobs: not ended, their last activity is older than 5 minutes
+    // check: the filter of the inactive jobs: not ended, their last activity is older than 6 minutes
     const { filter } = stubGetAll.firstCall.args[1];
     chai.expect(filter.state).to.deep.equal({ $in: ['notstarted', 'started', 'inprogress'] });
     const inactiveFor = Date.now() - new Date(filter.lastModifiedTimestamp.$lt).getTime();
-    chai.expect(inactiveFor).to.be.within(5 * 60 * 1000 - 60000, 5 * 60 * 1000 + 60000);
+    chai.expect(inactiveFor).to.be.within(6 * 60 * 1000 - 30000, 6 * 60 * 1000 + 30000);
 
     // check: the list, without the internal jobs (a work between two services), also in its count
     chai.expect(stubGetAll.secondCall.args[1].sort).to.deep.equal({ createdTimestamp: -1 });

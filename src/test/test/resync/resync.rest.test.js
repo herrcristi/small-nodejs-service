@@ -85,8 +85,8 @@ describe('Resync Rest', function () {
       const r = { ...fail, failed };
       const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves(r);
       const stubPost = sinon.stub(ResyncRest, 'post').resolves({ status: 201, value: true });
-
-      sinon.stub(ResyncRest, 'startResync').callsFake(async (serviceName, subscribers) => subscribers); // the classes
+      // the schools and the classes
+      sinon.stub(ResyncRest, 'startResync').callsFake(async (serviceName, subscribers) => subscribers);
 
       chai.expect(await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx), name).to.equal(r);
       chai.expect(stubRaise.firstCall.args[0].serviceName).to.equal(name);
@@ -193,6 +193,40 @@ describe('Resync Rest', function () {
       const options = { readPreference: 'primary' };
       await rest.getAllByIDs(['id1'], { id: 1 }, _ctx, options);
       chai.expect(stubByIDs.lastCall.args).to.deep.equal([`${name}-internal`, ['id1'], { id: 1 }, _ctx, options]);
+    }
+  }).timeout(10000);
+
+  /**
+   * a changed school: the users service is not notified, the resync service is asked to call it at once; the others are
+   * notified as always
+   */
+  it('should resync the users of a changed school', async () => {
+    const SchoolsRest = require('../../../services/rest/schools.rest.js');
+    const stubPost = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 1 });
+    const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves({ status: 200, value: true });
+    const getNotified = () => stubRaise.lastCall.args[0].subscribers.map((subscriber) => subscriber.serviceName);
+
+    // call
+    const school = { id: 'A', name: 'South', status: 'active' };
+    await SchoolsRest.raiseNotification('modified', [school], _ctx);
+    const objInfo = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
+    chai.expect(stubPost.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
+    chai.expect(getNotified()).to.include('jobs').and.not.include('users');
+
+    // a new school, a deleted one: all of them are notified
+    stubPost.resetHistory();
+    for (const notificationType of ['added', 'removed']) {
+      await SchoolsRest.raiseNotification(notificationType, [school], _ctx);
+      chai.expect(getNotified(), notificationType).to.include.members(['users', 'jobs']);
+    }
+    chai.expect(stubPost.callCount).to.equal(0);
+
+    // the resync service fails, or throws: the users service is notified, as the others
+    for (const answer of [async () => fail, async () => Promise.reject(new Error('Stopped'))]) {
+      stubPost.callsFake(answer);
+      const r = await SchoolsRest.raiseNotification('modified', [school], _ctx);
+      chai.expect(r).to.deep.equal({ status: 200, value: true });
+      chai.expect(getNotified()).to.include.members(['users', 'jobs']);
     }
   }).timeout(10000);
 });

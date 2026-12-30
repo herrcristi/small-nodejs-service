@@ -5,6 +5,7 @@ const supertest = require('supertest');
 const TestConstants = require('../../test-constants.js');
 const TestsUtils = require('../../tests.utils.js');
 
+const DBMgr = require('../../../core/utils/database-manager.utils.js');
 const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js');
 const ResyncConstants = require('../../../services/resync/resync.constants.js');
 const ResyncDatabase = require('../../../services/resync/resync.database.js');
@@ -13,12 +14,14 @@ const ResyncSchoolsService = require('../../../services/resync/resync.schools.se
 const ResyncService = require('../../../services/resync/resync.service.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
 const AdminsDatabase = require('../../../services/admins/admins.database.js');
+const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
 const StudentsDatabase = require('../../../services/students/students.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
 const ClassesRest = require('../../../services/rest/classes.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
 const JobsRest = require('../../../services/rest/jobs.rest.js');
+const LocationsRest = require('../../../services/rest/locations.rest.js');
 const ProfessorsRest = require('../../../services/rest/professors.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
@@ -28,8 +31,8 @@ const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
  * the changes that are not notified, or whose notification was lost, with the database: they are saved, and the
- * services that did not get them are called again; the students, professors, groups and schedules update their classes,
- * groups and schedules; the resync of the other references is a placeholder
+ * services that did not get them are called again; the users update their schools, the students, professors, groups and
+ * schedules update their classes, groups, schedules and locations; the resync of the other references is a placeholder
  */
 describe('Resync Functional', function () {
   const schoolID = '00000000-0000-4000-8000-0000000000a1';
@@ -60,6 +63,14 @@ describe('Resync Functional', function () {
 
   const getStudent = async (id) => {
     return await (await StudentsDatabase.collection(_ctx)).findOne({ id });
+  };
+
+  const getUser = async (id) => {
+    return await (await UsersDatabase.collection(_ctx)).findOne({ id });
+  };
+
+  const getOneSchedule = async (id) => {
+    return await (await SchedulesDatabase.collection(_ctx)).findOne({ id });
   };
 
   /**
@@ -209,6 +220,15 @@ describe('Resync Functional', function () {
     const collection = await ResyncDatabase.collection(ctx);
     const saved = await collection.find({}).toArray();
     return saved.map((item) => `${item.referenceServiceName} ${item.targetServiceName} ${item.referenceID}`).sort();
+  };
+
+  /**
+   * the names of the collections of a school: ['classes_<id>', ...]
+   */
+  const getCollections = async (id) => {
+    const db = await DBMgr.connect(process.env.SMALL_API_DATABASE_URL, process.env.SMALL_API_DATABASE_DB, _ctx);
+    const collections = await db.listCollections({}, { nameOnly: true }).toArray();
+    return collections.map(({ name }) => name).filter((name) => name.endsWith(`_${id}`));
   };
 
   /**
@@ -673,16 +693,150 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
+   * the locations were changed while the schedules service was stopped: a renamed one is updated in each time of the
+   * schedules that has it, a deleted one stays there, marked deleted; first by the saved notifications, then, when they
+   * could not be saved, by the resync of the school
+   */
+  it('should update the locations of the schedules', async () => {
+    const postLocation = async (name) =>
+      (await LocationsRest.post({ name, address: 'Main street', status: 'active' }, _ctx)).value.id;
+    const time = { timestamp: new Date().toISOString(), frequency: 'weekly' };
+    const nobody = { students: [], professors: [], groups: [] };
+
+    for (const isSaveLost of [false, true]) {
+      // a schedule on three days, in two rooms, and another one
+      const roomA = await postLocation(`Room A ${isSaveLost}`);
+      const roomB = await postLocation(`Room B ${isSaveLost}`);
+      const getInfo = (rooms) => ({ ...nobody, schedules: rooms.map((location) => ({ ...time, location })) });
+      const algebra = await postSchedule(`Algebra ${isSaveLost}`, getInfo([roomA, roomB, roomA]));
+      const geometry = await postSchedule(`Geometry ${isSaveLost}`, getInfo([roomB]));
+      const getLocations = async (id) => {
+        const { schedules } = (await SchedulesRest.getOne(id, null, _ctx)).value;
+        return schedules.map(({ location }) => `${location.name}, ${location.address}, ${location.status}`);
+      };
+      const resync = async () => {
+        if (isSaveLost) {
+          chai.expect(await getSaved()).to.deep.equal([]);
+          chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+        } else {
+          chai.expect((await notifyAllSchools()).status).to.equal(200);
+          chai.expect(await getSaved()).to.deep.equal([]);
+        }
+      };
+
+      // the room A is renamed, the room B is deleted
+      const restore = loseNotifications(['schedules'], isSaveLost);
+      await LocationsRest.put(roomA, { name: `Hall ${isSaveLost}` }, _ctx);
+      await LocationsRest.delete(roomB, _ctx);
+      restore();
+      const room = `Room B ${isSaveLost}, Main street`;
+      chai.expect(await getLocations(geometry)).to.deep.equal([`${room}, active`]);
+
+      await resync();
+      const hall = `Hall ${isSaveLost}, Main street, active`;
+      chai.expect(await getLocations(algebra)).to.deep.equal([hall, `${room}, deleted`, hall]);
+      chai.expect(await getLocations(geometry)).to.deep.equal([`${room}, deleted`]);
+
+      // the next one changes nothing
+      const before = [await getOneSchedule(algebra), await getOneSchedule(geometry)];
+      chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+      chai.expect([await getOneSchedule(algebra), await getOneSchedule(geometry)]).to.deep.equal(before);
+    }
+  }).timeout(20000);
+
+  /**
+   * a changed school can have very many users: the answer does not wait for them, the resync service calls the users
+   * service right after it; the last change wins, also when several come one after the other
+   */
+  it('should update the users of a changed school', async () => {
+    const roles = [{ id: schoolID, roles: ['admin'] }];
+    const rJohn = await UsersRest.post({ email: 'john@testdomain.test', name: 'john', schools: roles }, _ctx);
+    const ids = [objs.jane, rJohn.value.id];
+    const getSchools = async () => (await Promise.all(ids.map((id) => getUser(id)))).map((user) => user.schools[0]);
+
+    const names = Array.from({ length: 8 }, (_, index) => `College ${index + 1}`);
+    await Promise.all(names.map((name) => SchoolsRest.put(schoolID, { name }, portalCtx)));
+    const { name, modifiedCount } = (await SchoolsRest.getOne(schoolID, null, portalCtx)).value;
+    await TestsUtils.waitUntil(async () => {
+      const schools = await getSchools();
+      schools.forEach((school) => chai.expect(school).to.include({ name, modifiedCount }));
+      chai.expect(await getSaved(portalCtx)).to.deep.equal([]);
+    });
+
+    // the roles stay, and no job of it is shown in the Jobs page
+    chai.expect((await getSchools()).map((school) => school.roles)).to.deep.equal([['student'], ['admin']]);
+    chai.expect(await getJobs()).to.deep.equal([]);
+  }).timeout(20000);
+
+  /**
+   * the change of a school was lost, and could not be saved: the resync of the school updates its users; the users of
+   * the other schools are not changed
+   */
+  it('should update the school of the users', async () => {
+    const roles = [{ id: otherSchoolID, roles: ['student'] }];
+    const rJohn = await UsersRest.post({ email: 'john@testdomain.test', name: 'john', schools: roles }, _ctx);
+    const restore = loseNotifications(['users'], true);
+    await SchoolsRest.put(schoolID, { name: 'GitHub College' }, portalCtx);
+    await SchoolsRest.put(otherSchoolID, { name: 'Local College' }, portalCtx);
+    restore();
+    chai.expect((await getUser(objs.jane)).schools[0].name).to.equal('GitHub University');
+
+    chai.expect((await resyncSchool()).job.state).to.equal('success');
+    const { schools } = await getUser(objs.jane);
+    chai.expect(schools).to.have.length(1);
+    chai.expect(schools[0]).to.deep.include({ name: 'GitHub College', roles: ['student'] });
+    chai.expect((await getUser(rJohn.value.id)).schools[0].name).to.equal('Local Highschool');
+  }).timeout(20000);
+
+  /**
+   * a deleted school has no resync anymore, and its notification could not be saved: the resync of the Portal School
+   * removes it from its users, and the users that were invited only to it
+   */
+  it('should remove a deleted school from the users', async () => {
+    const postUser = async (name, schoolsIDs) => {
+      const schools = schoolsIDs.map((id) => ({ id, roles: ['student'] }));
+      return (await UsersRest.post({ email: `${name}@testdomain.test`, name, schools }, _ctx)).value.id;
+    };
+    const pending = await postUser('pending', [schoolID]);
+    const both = await postUser('both', [schoolID, otherSchoolID]);
+
+    // the Portal School is created when the services start
+    const portalSchool = { id: portalID, name: 'Portal School', status: 'active' };
+    await (await SchoolsDatabase.collection(_ctx)).insertOne(portalSchool);
+
+    const restore = loseNotifications(['users'], true);
+    await SchoolsRest.delete(schoolID, portalCtx);
+    restore();
+    chai.expect((await getUser(objs.jane)).schools).to.have.length(1);
+
+    chai.expect((await resyncSchool(portalID)).job.state).to.equal('success');
+    chai.expect(await getUser(pending)).to.equal(null);
+    chai.expect((await getUser(objs.jane)).schools).to.deep.equal([]);
+    chai.expect((await getUser(both)).schools.map(({ id }) => id)).to.deep.equal([otherSchoolID]);
+
+    // the removed users are notified after the services dropped the collections of the school: these do not come back
+    await notifyAllSchools();
+    await ResyncService.resyncAllSchools();
+    chai.expect(await getCollections(schoolID)).to.deep.equal([]);
+  }).timeout(20000);
+
+  /**
    * a school that was deleted while the other services were stopped: they are notified again later, and drop their
-   * collections; the saved ones are in the Portal School (the ones of the school are dropped with it)
+   * collections; the users lose it, and the ones invited only to it are removed; the saved ones are in the Portal
+   * School (the ones of the school are dropped with it)
    */
   it('should notify later the delete of a school', async () => {
-    const restore = loseNotifications(['students', 'jobs']);
+    const roles = [{ id: schoolID, roles: ['student'] }];
+    const rPending = await UsersRest.post({ email: 'john@testdomain.test', name: 'john', schools: roles }, _ctx);
+    const restore = loseNotifications(['users', 'students', 'jobs']);
     const r = await SchoolsRest.delete(schoolID, portalCtx);
     chai.expect(r.status).to.equal(200);
 
-    // they are still stopped when they are notified again right after it: the saved ones stay for the timer
-    chai.expect(await getSaved(portalCtx)).to.deep.equal([`schools jobs ${schoolID}`, `schools students ${schoolID}`]);
+    // the users service is called right after it; the other two are still stopped: theirs stay for the timer
+    const others = [`schools jobs ${schoolID}`, `schools students ${schoolID}`];
+    await TestsUtils.waitUntil(async () => chai.expect(await getSaved(portalCtx)).to.deep.equal(others));
+    chai.expect((await getUser(objs.jane)).schools).to.deep.equal([]);
+    chai.expect(await getUser(rPending.value.id)).to.equal(null);
     chai.expect(await getStudent(objs.jane)).to.not.equal(null);
     restore();
     await notifyAllSchools();
@@ -702,7 +856,6 @@ describe('Resync Functional', function () {
    * that is saved meanwhile (the Portal School is locked by the first one) is done right after it
    */
   it('should notify now the changes of the schools', async () => {
-    const restore = loseNotifications(['users']);
     const { resync } = RestCommsUtils;
     const calls = [];
     const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (name, resyncInfo, ctx) => {
@@ -720,7 +873,6 @@ describe('Resync Functional', function () {
       chai.expect(await getSaved(portalCtx)).to.deep.equal([]);
     });
     stub.restore();
-    restore();
     chai.expect(calls).to.deep.equal([
       ['users-internal', 'schools', [schoolID]],
       ['users-internal', 'schools', [otherSchoolID]],
