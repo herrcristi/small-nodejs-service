@@ -2,7 +2,7 @@
  * Common utils
  */
 const crypto = require('crypto');
-const { promisify } = require('util');
+const { isDeepStrictEqual, promisify } = require('util');
 const _ = require('lodash');
 
 const ValidationUtils = require('./validation.utils.js');
@@ -348,6 +348,44 @@ const Public = {
 
     fields.forEach((field) => Private.removeProjectedField(obj, field.split('.')));
     return obj;
+  },
+
+  /**
+   * if two values are the same (objects, lists, ...), whatever the order of the fields of an object
+   * options: { ignoredFields? } the fields that may be different, at any depth
+   * example: only modifiedCount is different
+   *   obj:      { id: 'A', modifiedCount: 4, students: [{ id: 'jane', modifiedCount: 1 }] }
+   *   otherObj: { id: 'A', modifiedCount: 5, students: [{ id: 'jane', modifiedCount: 2 }] }
+   *   returns false, and with { ignoredFields: ['modifiedCount'] } true
+   */
+  isSame: (obj, otherObj, options) => {
+    const ignoredFields = options?.ignoredFields || [];
+    if (!ignoredFields.length) {
+      return isDeepStrictEqual(obj, otherObj);
+    }
+
+    // two lists: each element
+    if (Array.isArray(obj) && Array.isArray(otherObj)) {
+      return obj.length === otherObj.length && obj.every((element, i) => Public.isSame(element, otherObj[i], options));
+    }
+
+    // a string, a number, a date, a list and an object, ...
+    const areObjects = Private.isPlainObject(obj) && Private.isPlainObject(otherObj);
+    const isDate = obj instanceof Date || otherObj instanceof Date;
+    if (!areObjects || isDate) {
+      return isDeepStrictEqual(obj, otherObj);
+    }
+
+    // two objects: the same fields, except the ignored ones, and each one with the same value
+    const fields = Object.keys(obj).filter((field) => !ignoredFields.includes(field));
+    const otherFields = Object.keys(otherObj).filter((field) => !ignoredFields.includes(field));
+    if (fields.length !== otherFields.length) {
+      return false;
+    }
+
+    return fields.every(
+      (field) => Object.hasOwn(otherObj, field) && Public.isSame(obj[field], otherObj[field], options)
+    );
   },
 
   /**

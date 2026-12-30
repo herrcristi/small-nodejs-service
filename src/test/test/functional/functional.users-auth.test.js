@@ -379,15 +379,20 @@ describe('Users Auth Functional', function () {
       chai.expect(rCancel.status, method).to.equal(404);
     }
 
-    // check: the references of a school are checked for its admin (not of another school) and for a portal admin
+    // check: the resync, of a school or of all the schools, only for a portal admin (not for the admin of the school)
     const resync = async (cookie, tenant, id) =>
-      (await api('post', `${ResyncConstants.ApiPath}/${id}`, { cookie, tenant })).status;
-    chai.expect(await resync(professorCookie, schoolID, schoolID)).to.equal(403);
-    chai.expect(await resync(studentCookie, schoolID, schoolID)).to.equal(403);
-    chai.expect(await resync(adminCookie, schoolID, portalID())).to.equal(403);
-    chai.expect(await resync(adminCookie, portalID(), schoolID)).to.equal(403);
+      (await api('post', `${ResyncConstants.ApiPath}${id ? `/${id}` : ''}`, { cookie, tenant })).status;
+    for (const cookie of [adminCookie, professorCookie, studentCookie]) {
+      for (const tenant of [schoolID, portalID()]) {
+        for (const id of [schoolID, portalID(), '']) {
+          chai.expect(await resync(cookie, tenant, id), `${tenant} ${id}`).to.equal(403);
+        }
+      }
+    }
+    chai.expect(await resync(portalCookie, schoolID, schoolID)).to.equal(403); // only in the Portal School
     chai.expect(await resync(portalCookie, portalID(), 'unknown')).to.equal(404); // allowed, no such school
-    chai.expect(await resync(adminCookie, schoolID, schoolID)).to.equal(202);
+    chai.expect(await resync(portalCookie, portalID(), schoolID)).to.equal(202);
+    chai.expect(await resync(portalCookie, portalID(), '')).to.equal(202);
 
     // check: the schools (a route of the portal) only for the portal admin, in the portal school
     const rPortal = await api('get', SchoolsConstants.ApiPath, { cookie: portalCookie, tenant: portalID() });

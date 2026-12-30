@@ -5,14 +5,18 @@
  * creates the job, and reads it until its end
  * - the resync of all the references of a school has one job, with an inner job for each target service; the admins see
  *   it on the Jobs page
+ * - the resync of all the schools has one job too, that the portal admins see (startAllSchoolsJob); the job of each
+ *   school is then an internal one
  * - the failed notifications have a job for each call, that the admins do not see (isInternal); a resync that is done
  *   again for the services that failed too
  *
- * innerJob: { id, jobID, targetServiceName, _ctx }
+ * innerJob: { id, jobID, targetServiceName, _ctx, allSchoolsJob? }
  *   id: the inner job that the target service updates, jobID: the job it is in
- *   _ctx: the context of the job, it is in the school of who asked for it (a portal admin: the Portal School)
+ *   _ctx: the context of the job, it is in the school, or in the Portal School when a portal admin asked for it
+ *   allSchoolsJob: the job of the resync of all the schools, when it is a part of it
  */
 const CommonUtils = require('../../core/utils/common.utils.js');
+const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const JobsRest = require('../rest/jobs.rest.js');
 const ResyncConstants = require('./resync.constants.js');
@@ -57,6 +61,23 @@ const Private = {
 
     return { status: 201, value: { id: jobID, innerJobs: createdJobs } };
   },
+
+  /**
+   * end an inner job
+   * jobInfo: { state, messageID, params }
+   * it never throws; a failure is only logged: the jobs service cancels by itself a job that nobody updates
+   */
+  endJob: async (id, jobInfo, _ctx) => {
+    let r = null;
+    try {
+      r = await JobsRest.put(id, jobInfo, _ctx);
+    } catch (e) {
+      r = { status: 500, error: { message: e.message, error: e } };
+    }
+    if (r.error) {
+      console.log(`\n${ResyncConstants.ServiceName}: the job was not ended: ${r.status} ${r.error.message}`);
+    }
+  },
 };
 
 const Public = {
@@ -64,7 +85,9 @@ const Public = {
    * post the job of the resync of all the references of a school
    * school: { id, name }, targetServicesNames: the services that are called, in their order
    * _ctx: the context of who asked for the resync
-   * options: { isInternal? } true: the admins do not see it
+   * options: { isInternal?, allSchoolsJob? }
+   *   isInternal: true: the admins do not see it
+   *   allSchoolsJob: the job of the resync of all the schools, when the school is a part of it (startAllSchoolsJob)
    * returns { status, value: { id, innerJobs: [innerJob] } } or { status, error }
    * example: targetServicesNames: ['users', 'students']
    *   value: { id: 'J1', innerJobs: [{ id: 'J2', targetServiceName: 'users', ... }, { id: 'J3', ... }] }
@@ -75,7 +98,82 @@ const Public = {
       jobInfo.isInternal = true;
     }
 
-    return await Private.postJob(jobInfo, targetServicesNames, _ctx);
+    const r = await Private.postJob(jobInfo, targetServicesNames, _ctx);
+    if (!r.error && options?.allSchoolsJob) {
+      r.value.innerJobs.forEach((innerJob) => (innerJob.allSchoolsJob = options.allSchoolsJob));
+    }
+
+    return r;
+  },
+
+  /**
+   * if a resync of all the schools is in progress
+   * _ctx: the context of a portal admin, the job is in the Portal School
+   * returns { status, value: true or false } or { status, error }
+   */
+  isAllSchoolsJobInProgress: async (_ctx) => {
+    // a job whose process has stopped is not in the list: the jobs service cancels a job without activity
+    const states = JobsRest.Constants.NotEndedStates.join(',');
+    const queryParams = `jobType=${ResyncConstants.AllSchoolsType}&state=${states}&projection=id&limit=1`;
+
+    const r = await JobsRest.getAll(queryParams, _ctx);
+    return r.error ? r : { status: 200, value: r.value.length > 0 };
+  },
+
+  /**
+   * post and start the job of the resync of all the schools; it has one inner job, for all of them
+   * _ctx: the context of the portal admin who asked for it
+   * returns { status, value: { id, allSchoolsJob } } or { status, error }
+   *   id: the job, allSchoolsJob: its inner job, for JobsUtils.updateJob and finishAllSchoolsJob
+   */
+  startAllSchoolsJob: async (_ctx) => {
+    const jobInfo = { jobType: ResyncConstants.AllSchoolsType, titleID: 'jobs.resync.all' };
+    const rJob = await Private.postJob(jobInfo, ['schools'], _ctx);
+    if (rJob.error) {
+      return rJob;
+    }
+    const { id, innerJobs } = rJob.value;
+
+    const innerJobInfo = { id: innerJobs[0].id, tenantID: _ctx.tenantID };
+    const rStart = await JobsUtils.startJob({ service: JobsRest }, innerJobInfo, _ctx);
+    return rStart.error ? rStart : { status: 201, value: { id, allSchoolsJob: rStart.value } };
+  },
+
+  /**
+   * finish the job of the resync of all the schools; it never throws
+   * doneCount: how many schools are done, failedSchoolsNames: the names of the other ones
+   * example of the text: 'Schools that could not be resynced: 2 (North, South)'
+   */
+  finishAllSchoolsJob: async (allSchoolsJob, doneCount, failedSchoolsNames) => {
+    const { id, _ctx } = allSchoolsJob;
+
+    if (!failedSchoolsNames.length) {
+      const jobInfo = {
+        state: State.Success,
+        messageID: 'jobs.resync.all.done',
+        params: { count: doneCount },
+      };
+
+      await Private.endJob(id, jobInfo, _ctx);
+      return;
+    }
+
+    // only the first names: all of them can be too long for a text
+    const names = failedSchoolsNames.slice(0, ResyncConstants.MaxFailedSchoolsNames);
+    if (names.length < failedSchoolsNames.length) {
+      names.push('...');
+    }
+
+    const params = { count: failedSchoolsNames.length, schools: names.join(', ') };
+    await Private.endJob(
+      id,
+      {
+        state: State.Failed,
+        messageID: 'jobs.resync.all.failed',
+        params,
+      },
+      _ctx
+    );
   },
 
   /**
@@ -84,6 +182,7 @@ const Public = {
    */
   postInternal: async (targetServiceName, _ctx) => {
     const jobInfo = { titleID: 'jobs.resync.notifications', isInternal: true };
+
     const r = await Private.postJob(jobInfo, [targetServiceName], _ctx);
     return r.error ? r : { status: 201, value: r.value.innerJobs[0] };
   },
@@ -114,31 +213,24 @@ const Public = {
   /**
    * end the inner job of a work that is not waited anymore: a work that still runs stops at its next update of the job
    * state: 'failed' or 'cancelled'
-   * it never throws; a failure is only logged: the jobs service cancels by itself a job that nobody updates
+   * it never throws
    */
   end: async (innerJob, state) => {
-    let r = null;
-    try {
-      const jobInfo = { state, messageID: ResyncConstants.JobMessages.failed, params: {} };
-      r = await JobsRest.put(innerJob.id, jobInfo, innerJob._ctx);
-    } catch (e) {
-      r = { status: 500, error: { message: e.message, error: e } };
-    }
-    if (r.error) {
-      console.log(`\n${ResyncConstants.ServiceName}: the job was not ended: ${r.status} ${r.error.message}`);
-    }
+    const jobInfo = { state, messageID: ResyncConstants.JobMessages.failed, params: {} };
+    await Private.endJob(innerJob.id, jobInfo, innerJob._ctx);
   },
 
   /**
    * wait until the target service ends its work
    * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lockSchool)
    * returns { status, value: count of the changed objects } or { status, error }
-   *   410: the resync must stop: its job was cancelled, or another process has the school now
+   *   410: the resync must stop: its job (or the one of all the schools) was cancelled, or another process has the
+   *     school now
    *   500: the work failed, 504: the target service does not update the job anymore, 404: the job was deleted
    */
   waitForEnd: async (lockedSchool, innerJob, _ctx) => {
     const { PollInterval, MaxPollInterval, InactivityTimeout } = ResyncConstants;
-    const { targetServiceName } = innerJob;
+    const { targetServiceName, allSchoolsJob } = innerJob;
     let lastModifiedCount = null; // the modifiedCount of the job, when it was different the last time
     let lastModifiedAt = Date.now(); // and when that was, by the clock of this process
 
@@ -150,10 +242,22 @@ const Public = {
       const rLock = await ResyncSchoolsService.extendSchoolLock(lockedSchool, _ctx);
       if (rLock.error) {
         await Public.end(innerJob, State.Cancelled);
+
         return { status: 410, error: rLock.error };
       }
 
-      // 3. read the job; when it can not be read, it is read again the next time
+      // 3. a part of the resync of all the schools: its job goes on too (a school can take longer than a job without
+      // activity is kept); a portal admin cancelled it: the work of this school stops
+      if (allSchoolsJob) {
+        const rAllSchools = await JobsUtils.updateJob(allSchoolsJob);
+        if (rAllSchools.error) {
+          await Public.end(innerJob, State.Cancelled);
+
+          return { status: 410, error: rAllSchools.error };
+        }
+      }
+
+      // 4. read the job; when it can not be read, it is read again the next time
       const rJob = await Public.get(innerJob);
       if (rJob.status === 404) {
         // it does not exist anymore (its school was deleted, with its jobs)
@@ -162,26 +266,29 @@ const Public = {
 
       const { state, params, modifiedCount } = rJob.value || {};
 
-      // 4. the work has ended
+      // 5. the work has ended
       if (state === State.Success) {
         return { status: 200, value: params?.count || 0 };
       }
+
       if (state === State.Cancelled) {
         return Private.error(410, `The resync of the ${targetServiceName} was cancelled`);
       }
+
       if (state === State.Failed) {
         return Private.error(500, `The resync of the ${targetServiceName} failed`);
       }
 
-      // 5. the work goes on
+      // 6. the work goes on
       if (!rJob.error && modifiedCount !== lastModifiedCount) {
         lastModifiedCount = modifiedCount;
         lastModifiedAt = Date.now();
       }
 
-      // 6. the job did not change for too long: the target service was stopped, or it hangs
+      // 7. the job did not change for too long: the target service was stopped, or it hangs
       if (Date.now() - lastModifiedAt > InactivityTimeout) {
         await Public.end(innerJob, State.Failed);
+
         return Private.error(504, `The ${targetServiceName} service does not update its job anymore`);
       }
     }

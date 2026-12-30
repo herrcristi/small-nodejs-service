@@ -61,6 +61,11 @@
       @editItem="openEdit($event)"
       @detailsItem="openDetails($event)"
     >
+      <!-- resync the references of all the schools -->
+      <template #top.more>
+        <ApiSchoolResync v-if="write" />
+      </template>
+
       <!-- resync the references of the school -->
       <template #item.actions.more="{ item }">
         <ApiSchoolResync v-if="write" class="mr-2" :schoolID="item.id" :schoolName="item.name" />
