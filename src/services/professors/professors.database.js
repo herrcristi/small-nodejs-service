@@ -62,7 +62,9 @@ const Public = {
     await coll?.createIndex({ id: 1 }, { unique: true });
 
     await coll?.createIndex({ 'user.id': 1 }, {});
-    await coll?.createIndex({ 'user.name': 1 }, {});
+
+    // the professors sorted by name; with the id, the ones with the same name have the same order in every page
+    await coll?.createIndex({ 'user.name': 1, id: 1 });
 
     // the references that many objects can have, with the id: the ids of these objects are read only from the index
     // (DbOpsUtils.getIDs)

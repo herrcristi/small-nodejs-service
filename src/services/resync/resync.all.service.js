@@ -1,12 +1,11 @@
 /**
  * Resync all service: updates all the references of a school, so also the ones whose failed notification was not saved
  *
- * no ids are sent: each target service goes through its own objects, and finds the references that are different
- * example: the students
+ * no ids are sent: each target service finds its own references that are different
+ * example: the groups of the students
  * 1. the resync service calls the students service (ResyncTargetsService.resyncTargetService)
- * 2. the students service reads its own students, some at a time, and compares their references with the objects they
- *    point to (their users, their classes, ...), that it reads from the other services
- * 3. the students service updates the students that are different
+ * 2. the students service reads all the groups from the groups service, some at a time, with the ids of their students
+ * 3. the students service updates the students whose groups are different
  * 4. the resync service sees the end of the work in its job, and calls the next service
  */
 const ResyncConstants = require('./resync.constants.js');

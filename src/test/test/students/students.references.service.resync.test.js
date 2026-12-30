@@ -1,0 +1,144 @@
+const sinon = require('sinon');
+const chai = require('chai');
+
+const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
+const GroupsRest = require('../../../services/rest/groups.rest.js');
+const StudentsReferencesService = require('../../../services/students/students.references.service.js');
+
+const TestsUtils = require('../../tests.utils.js');
+
+/**
+ * the resync of the students: how its work ends; what it updates is tested with the database
+ * (functional.resync.test.js, functional.database.test.js)
+ */
+describe('Students References Service', function () {
+  const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
+  const chess = { id: 'A', name: 'Chess', modifiedCount: 5, students: [{ id: 'jane' }, { id: 'john' }] };
+  const error = { status: 500, error: { message: 'Failed', error: new Error('Failed') } };
+
+  before(async function () {});
+
+  beforeEach(async function () {});
+
+  afterEach(async function () {
+    sinon.restore();
+  });
+
+  after(async function () {});
+
+  /**
+   * all the groups, with the ids of their students; then the deleted groups, that only some students still have
+   */
+  it('should resync the groups of all the students', async () => {
+    // stub: 101 groups, and a student that still has a deleted one
+    const { students, ...chessOnly } = chess;
+    const others = Array.from({ length: 100 }, (_, i) => ({ id: `group${i}`, name: `Group ${i}`, modifiedCount: 1 }));
+    const allGroups = [chess, ...others];
+    const stubGroups = sinon.stub(GroupsRest, 'enumAll');
+    stubGroups.onCall(0).resolves({ status: 200, value: allGroups.slice(0, 100) });
+    stubGroups.onCall(1).resolves({ status: 200, value: allGroups.slice(100) });
+    stubGroups.onCall(2).resolves({ status: 200, value: [] });
+    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll');
+    stubStudents.onCall(0).resolves({ status: 200, value: [{ id: 'jane', groups: [{ id: 'A' }, { id: 'B' }] }] });
+    stubStudents.onCall(1).resolves({ status: 200, value: [] });
+    const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves({ status: 200, value: [] });
+    const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences');
+    stubPut.onCall(0).resolves({ status: 200, value: 10 });
+    stubPut.onCall(1).resolves({ status: 200, value: 1 });
+    stubPut.onCall(2).resolves({ status: 200, value: 0 });
+    const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 100 });
+
+    // call
+    const res = await TestsUtils.resync(StudentsReferencesService, {}, _ctx);
+    chai.expect([res.state, res.count]).to.deep.equal(['success', 111]);
+
+    // the groups: the fields that a student keeps and the ids of their students, 100 groups at a time, on the primary
+    const [query, , , options] = stubGroups.firstCall.args;
+    const fields = 'id,name,type,description,status,createdTimestamp,modifiedCount,students.id';
+    chai.expect(query).to.equal(`projection=${fields}`);
+    chai.expect(options).to.deep.equal({ chunkSize: 100, readPreference: DbOpsUtils.Constants.ReadPrimary });
+
+    // the students are updated with these groups: 100, then 1, then none (the deleted group is not found)
+    chai.expect(stubPut.args.map(([, ref, groups]) => [ref.fieldName, groups.length])).to.deep.equal([
+      ['groups[]', 100],
+      ['groups[]', 1],
+      ['groups[]', 0],
+    ]);
+    const [firstGroup, secondGroup] = stubPut.firstCall.args[2];
+    chai.expect(firstGroup).to.deep.equal({ objInfo: chessOnly, targetsIDs: students.map(({ id }) => id) });
+    chai.expect(secondGroup).to.deep.equal({ objInfo: others[0], targetsIDs: [] });
+
+    // the students that have other groups; only the unknown group is read, and it does not exist anymore
+    const otherGroups = { groups: { $elemMatch: { id: { $nin: allGroups.map(({ id }) => id) } } } };
+    chai.expect(stubStudents.args[0][1].filter).to.deep.equal(otherGroups);
+    chai.expect(stubByIDs.args.map(([ids]) => ids)).to.deep.equal([['B']]);
+    chai.expect(stubDelete.args.map(([, , objInfo]) => objInfo)).to.deep.equal([{ id: 'B' }]);
+  }).timeout(10000);
+
+  /**
+   * the job is cancelled: the work stops at its next step
+   */
+  it('should stop when the job is cancelled', async () => {
+    // stub: there are always other groups
+    const stubGroups = sinon.stub(GroupsRest, 'enumAll').resolves({ status: 200, value: [chess] });
+    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves({ status: 200, value: [] });
+    const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves({ status: 200, value: [chess] });
+    sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 1 });
+    sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 0 });
+    const cancelled = { status: 410, error: { message: 'Cancelled', error: new Error('Cancelled') } };
+    const success = { status: 200, value: {} };
+
+    // all the groups, cancelled at the second step
+    const putJob = (updateNumber) => (updateNumber === 2 ? cancelled : success);
+    const res = await TestsUtils.resync(StudentsReferencesService, {}, _ctx, putJob);
+    chai.expect([res.state, res.updatesCount]).to.deep.equal(['failed', 2]);
+    chai.expect([stubGroups.callCount, stubStudents.callCount]).to.deep.equal([2, 0]);
+
+    // some groups, 100 at a time, cancelled at the first step
+    const referenceIDs = Array.from({ length: 250 }, (_, i) => `group${i}`);
+    const referencesInfo = { referenceServiceName: 'groups', referenceIDs };
+    const resIDs = await TestsUtils.resync(StudentsReferencesService, referencesInfo, _ctx, () => cancelled);
+    chai.expect([resIDs.state, stubByIDs.callCount]).to.deep.equal(['failed', 1]);
+    chai.expect(stubByIDs.firstCall.args[0]).to.have.length(100);
+  }).timeout(10000);
+
+  /**
+   * a call that fails, or throws, ends the work and the job; no group is taken for a deleted one
+   */
+  it('should fail when a step fails', async () => {
+    const stubGroups = sinon.stub(GroupsRest, 'enumAll');
+    const stubStudents = sinon.stub(DbOpsUtils, 'enumAll').resolves(error);
+    const stubByIDs = sinon.stub(GroupsRest, 'getAllByIDs').resolves(error);
+    const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves(error);
+    const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves(error);
+    const getCalls = () => [stubPut.callCount, stubDelete.callCount, stubStudents.callCount];
+    const someGroups = { referenceServiceName: 'groups', referenceIDs: ['A', 'B'] };
+    const getState = async (info) => (await TestsUtils.resync(StudentsReferencesService, info, _ctx)).state;
+    const found = { status: 200, value: [chess] };
+    const none = { status: 200, value: [] };
+
+    // the groups are not read, or the read throws: nothing is written
+    stubGroups.resolves(error);
+    chai.expect(await getState({})).to.equal('failed');
+    stubGroups.rejects(new Error('Failed'));
+    chai.expect(await getState({})).to.equal('failed');
+    chai.expect(await getState(someGroups)).to.equal('failed');
+    chai.expect(getCalls()).to.deep.equal([0, 0, 0]);
+
+    // all the groups: the students are not updated, then the ones with other groups are not read
+    stubGroups.resolves(found);
+    chai.expect(await getState({})).to.equal('failed');
+    chai.expect(getCalls()).to.deep.equal([1, 0, 0]);
+    stubGroups.resolves(none);
+    chai.expect(await getState({})).to.equal('failed');
+    chai.expect(getCalls()).to.deep.equal([1, 0, 1]);
+
+    // some groups: the students are not updated, then the deleted group stays
+    stubByIDs.resolves(found);
+    chai.expect(await getState(someGroups)).to.equal('failed');
+    chai.expect(getCalls()).to.deep.equal([2, 0, 1]);
+    stubPut.resolves({ status: 200, value: 0 });
+    chai.expect(await getState(someGroups)).to.equal('failed');
+    chai.expect(getCalls()).to.deep.equal([3, 1, 1]);
+  }).timeout(10000);
+});

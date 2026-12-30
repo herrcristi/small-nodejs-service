@@ -42,6 +42,23 @@ describe('Groups Rest', function () {
   }).timeout(10000);
 
   /**
+   * rest enumAll
+   */
+  it('should call enumAll via rest', async () => {
+    // stub
+    const stub = sinon.stub(RestCommsUtils, 'enumAll').resolves({ status: 200, value: [{ id: 'A' }] });
+
+    // call
+    const iterator = {};
+    const options = { chunkSize: 100 };
+    const res = await GroupsRest.enumAll('projection=id', iterator, _ctx, options);
+
+    // check
+    chai.expect(res.value).to.deep.equal([{ id: 'A' }]);
+    chai.expect(stub.args).to.deep.equal([['groups', 'projection=id', iterator, _ctx, options]]);
+  }).timeout(10000);
+
+  /**
    * rest getAllByIDs
    */
   it('should call getAllByIDs via rest', async () => {

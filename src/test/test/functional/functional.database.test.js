@@ -9,6 +9,7 @@ const DBOpsArrayUtils = require('../../../core/utils/db-ops.array.utils.js');
 
 const TestConstants = require('../../test-constants.js');
 
+const AdminsService = require('../../../services/admins/admins.service.js');
 const GroupsService = require('../../../services/groups/groups.service.js');
 const ProfessorsService = require('../../../services/professors/professors.service.js');
 const SchedulesService = require('../../../services/schedules/schedules.service.js');
@@ -1608,6 +1609,66 @@ describe('Database Functional', function () {
   }).timeout(10000);
 
   /**
+   * the references to some objects are set as these objects are now, in one call (putManyReferences): the older ones are
+   * updated, the objects that should have a reference get it, the other ones lose it; the objects that have the
+   * references are not modified themselves
+   */
+  it('should put the references to many objects in one call', async () => {
+    const collection = database.collection('dbtests');
+    const config = { serviceName: 'ServiceTest', collection };
+    const ref = { fieldName: 'groups[]' };
+    const createdTimestamp = '2026-01-01T00:00:00.000Z';
+    const games = { id: 'A', name: 'Games', createdTimestamp, modifiedCount: 4 };
+    const chess = { id: 'A', name: 'Chess', createdTimestamp, modifiedCount: 5 };
+    const chessLater = { id: 'A', name: 'Chess club', createdTimestamp, modifiedCount: 6 };
+    const music = { id: 'B', name: 'Music', createdTimestamp, modifiedCount: 1 };
+    const student = { modifiedCount: 1, lastModifiedTimestamp: '2026-02-01T00:00:00.000Z' };
+    await collection.insertMany([
+      { id: 'emily', ...student, groups: [chessLater] }, // a newer one
+      { id: 'jane', ...student, groups: [games, music] }, // an older one
+      { id: 'john', ...student, groups: [games] }, // not in the group anymore
+      { id: 'mary', ...student }, // new in the group
+    ]);
+    const getStudents = async () => await collection.find({}).project({ _id: 0 }).sort({ id: 1 }).toArray();
+
+    // the group A has another name, john left it and mary joined it
+    const referencedObjs = [
+      { objInfo: chess, targetsIDs: ['emily', 'jane', 'mary'] },
+      { objInfo: music, targetsIDs: ['jane'] },
+    ];
+    const res = await DBOpsUtils.putManyReferences(config, ref, referencedObjs, _ctx);
+    chai.expect([res.status, res.value]).to.deep.equal([200, 3]);
+    const students = [
+      { id: 'emily', ...student, groups: [chessLater] },
+      { id: 'jane', ...student, groups: [chess, music] },
+      { id: 'john', ...student, groups: [] },
+      { id: 'mary', ...student, groups: [chess] },
+    ];
+    chai.expect(await getStudents()).to.deep.equal(students);
+
+    // the same again: nothing is different
+    const resAgain = await DBOpsUtils.putManyReferences(config, ref, referencedObjs, _ctx);
+    chai.expect([resAgain.status, resAgain.value]).to.deep.equal([200, 0]);
+
+    // only the objects of the filter get or lose a reference: john should get music and jane should lose it, john stays
+    const options = { filter: { id: { $ne: 'john' } } };
+    const onlyJohn = [{ objInfo: music, targetsIDs: ['john'] }];
+    const resFilter = await DBOpsUtils.putManyReferences(config, ref, onlyJohn, _ctx, options);
+    chai.expect([resFilter.status, resFilter.value]).to.deep.equal([200, 1]);
+    students[1].groups = [chess];
+    chai.expect(await getStudents()).to.deep.equal(students);
+
+    // nothing to change
+    const resNone = await DBOpsUtils.putManyReferences(config, ref, [], _ctx);
+    chai.expect([resNone.status, resNone.value]).to.deep.equal([200, 0]);
+
+    // the database fails
+    const failed = { serviceName: 'ServiceTest', collection: { bulkWrite: sinon.stub().rejects(new Error('Failed')) } };
+    const resFailed = await DBOpsUtils.putManyReferences(failed, ref, referencedObjs, _ctx);
+    chai.expect([resFailed.status, resFailed.error.message]).to.deep.equal([500, 'Failed']);
+  }).timeout(10000);
+
+  /**
    * a work on many objects: some of them are read each time (enumAll), and their changes are written in one call
    * (putMany); an object that another request changed after it was read is not overwritten
    */
@@ -1687,6 +1748,50 @@ describe('Database Functional', function () {
           chai.expect(plan, `${serviceName} ${field}`).to.include('IXSCAN');
           chai.expect(plan, `${serviceName} ${field}`).to.not.match(/FETCH|COLLSCAN/);
         }
+      }
+    }
+  }).timeout(10000);
+
+  /**
+   * the lists of people sorted by name: a page is read from an index, the objects are not sorted; the people with the
+   * same name have the same order in every page
+   */
+  it('should read the pages of the people sorted by name from an index', async () => {
+    const schoolCtx = { ..._ctx, tenantID: TestConstants.Schools[0].id };
+    const ids = ['P1', 'P2', 'P3', 'P4'];
+    for (const service of [StudentsService, ProfessorsService, AdminsService, UsersService]) {
+      const config = await service.getConfig(schoolCtx);
+      const { serviceName, collection } = config;
+
+      // 4 people with the same name, the last id first
+      const people = [...ids].reverse().map((id) => {
+        return { id, name: 'Aaron Test', email: `${id}@testdomain.test`, user: { id, name: 'Aaron Test' } };
+      });
+      await collection.insertMany(people);
+
+      // read 2 pages, as the UI asks for them: sorted only by the name
+      const nameField = service === UsersService ? 'name' : 'user.name';
+      const filter = { filter: { [nameField]: 'Aaron Test' }, projection: { _id: 0, id: 1 }, sort: { [nameField]: 1 } };
+      const pages = [];
+      for (const skip of [0, 2]) {
+        const r = await DBOpsUtils.getAll(config, { ...filter, skip, limit: 2 }, _ctx);
+        chai.expect(r.status).to.equal(200);
+        pages.push(r.value.map(({ id }) => id));
+      }
+      await collection.deleteMany({ id: { $in: ids } });
+
+      // check
+      chai.expect(pages, serviceName).to.deep.equal([
+        ['P1', 'P2'],
+        ['P3', 'P4'],
+      ]);
+
+      // SORT: the objects are sorted in the memory, COLLSCAN: all of them are read
+      for (const sort of [{ [nameField]: 1 }, { [nameField]: 1, id: 1 }]) {
+        const { queryPlanner } = await collection.find({}).sort(sort).limit(2).explain('queryPlanner');
+        const plan = JSON.stringify(queryPlanner.winningPlan);
+        chai.expect(plan, serviceName).to.include('IXSCAN');
+        chai.expect(plan, serviceName).to.not.match(/"SORT"|COLLSCAN/);
       }
     }
   }).timeout(10000);
