@@ -501,6 +501,14 @@ const headers = computed(() => {
 });
 
 /**
+ * the fields that are read of each row, with the translations in the language of the UI
+ */
+function getProjection() {
+  const languages = ComponentUtils.getServerLanguages(locale.value);
+  return `id,${languages},` + props.projectionFields;
+}
+
+/**
  * get all
  * only the latest request is shown: the answer of an older one (an older filter, page or sort) is dropped, also
  * when it arrives last
@@ -522,8 +530,7 @@ async function fetchAll({ page = 1, itemsPerPage = 50, sortBy = [] } = {}) {
 
     // projection
     if (props.projectionFields) {
-      const languages = ComponentUtils.getServerLanguages(locale.value);
-      params.projection = `id,${languages},` + props.projectionFields;
+      params.projection = getProjection();
     }
 
     // filtering
@@ -704,9 +711,38 @@ async function refresh() {
 }
 
 /**
+ * refresh only some rows of the list, in their places; the other rows stay as they are
+ * itemsIDs: their ids
+ * nothing is shown while it reads, or when it fails: the parent does it regularly (the jobs in progress)
+ */
+async function refreshItems(itemsIDs) {
+  const callNumber = listCalls.getLatest();
+
+  try {
+    const params = { id: itemsIDs.join(','), limit: itemsIDs.length };
+    if (props.projectionFields) {
+      params.projection = getProjection();
+    }
+
+    const query = new URLSearchParams(params).toString();
+    const response = await props.apiFn.getAll(query);
+
+    // the list was read again meanwhile: its rows are newer
+    if (!listCalls.isLatest(callNumber)) {
+      return;
+    }
+
+    const rows = new Map((response.data?.data || []).map((row) => [row.id, row]));
+    items.value = items.value.map((item) => rows.get(item.id) || item);
+  } catch (e) {
+    console.error('Error refreshing some rows', e);
+  }
+}
+
+/**
  * expose
  */
-defineExpose({ refresh, confirmDelete });
+defineExpose({ items, refresh, refreshItems, confirmDelete });
 </script>
 
 <style scoped>

@@ -63,6 +63,31 @@ describe('Jobs Service getOne', function () {
   }).timeout(10000);
 
   /**
+   * the id of an inner job: only this one is read, without the other ones of its job; an unknown id: 404
+   */
+  it('should getOne read an inner job', async () => {
+    const notFound = { status: 404, error: { message: 'Not found' } };
+    const innerJob = { id: 'students1', jobID: 'job1', state: 'inprogress', percentage: 33.333333, position: 0 };
+    const stubGetOne = sinon.stub(DbOpsUtils, 'getOne').resolves(notFound);
+    stubGetOne.onSecondCall().resolves({ status: 200, value: innerJob });
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] });
+
+    // call
+    const res = await JobsService.getOne('students1', { state: 1, percentage: 1 }, _ctx);
+
+    // check
+    chai.expect(res).to.deep.equal({ status: 200, value: { id: 'students1', state: 'inprogress', percentage: 33.33 } });
+    const names = stubGetOne.args.map(([config, id]) => [config.serviceName, id]);
+    chai.expect(names[0]).to.deep.equal(['jobs', 'students1']);
+    chai.expect(names[1][1]).to.equal('students1');
+    chai.expect(stubGetOne.secondCall.args[2]).to.deep.equal({ _id: 0, state: 1, percentage: 1 });
+    chai.expect(stubGetAll.callCount).to.equal(0);
+
+    // an unknown one
+    chai.expect(await JobsService.getOne('other', { state: 1 }, _ctx)).to.deep.equal(notFound);
+  }).timeout(10000);
+
+  /**
    * a job without activity for 5 minutes is cancelled, and read again on the primary; an ended one is never cancelled
    */
   it('should getOne cancel a job without activity', async () => {

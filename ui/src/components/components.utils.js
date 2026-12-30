@@ -131,7 +131,8 @@ const Utils = {
   /**
    * the latest call of a component (a list, the details of an item): an answer that arrives after a newer call was
    * sent is dropped, so a late answer never replaces a newer one (the rows of an older filter, another item)
-   * returns { next, isLatest }: next() before the call gives its number, isLatest(number) after the answer
+   * returns { next, getLatest, isLatest }: next() before the call gives its number, isLatest(number) after the answer;
+   *   getLatest() gives the number of the latest call, for a call that does not replace it (the refresh of some rows)
    */
   useLatestCall: () => {
     let last = 0;
@@ -140,9 +141,10 @@ const Utils = {
       last += 1;
       return last;
     };
+    const getLatest = () => last;
     const isLatest = (number) => number === last;
 
-    return { next, isLatest };
+    return { next, getLatest, isLatest };
   },
 
   /**
@@ -737,6 +739,19 @@ const Utils = {
         return true;
       } catch (e) {
         console.error('Error updating:', e);
+
+        // refused, because it was already changed: this is told, it is not a failure
+        // example: the cancel of a job that ended after the list was read
+        if (e?.response?.status === 409 && options?.conflictKey) {
+          if (snackbar) {
+            snackbar.text.value = t(options.conflictKey);
+            snackbar.color.value = 'info';
+            snackbar.ref.value = true;
+          }
+
+          return false;
+        }
+
         const errText = Utils.getErrorText(e, t);
 
         if (snackbar) {

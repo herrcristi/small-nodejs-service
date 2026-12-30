@@ -144,6 +144,19 @@ describe('Resync Functional', function () {
   };
 
   /**
+   * the calls of the Jobs page of a portal admin: the list, a job with its inner jobs, a cancel
+   */
+  const request = async (method, path, body) => {
+    return await supertest(TestConstants.WebServer)
+      [method](`${JobsRest.Constants.ApiPath}${path}`)
+      .set('x-tenant-id', portalID)
+      .set('Origin', TestConstants.WebServer)
+      .send(body);
+  };
+  const getJobs = async () => (await request('get', '?projection=id,state,percentage')).body.data;
+  const cancelJob = async (id) => await request('put', `/${id}/state`, { state: 'cancelled' });
+
+  /**
    * the resync of all the schools, until its job ended and no school is locked
    */
   const resyncAllSchools = async () => {
@@ -569,7 +582,76 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
-   * a portal admin asks for all the schools: they are done one after the other, with only one job, in the Portal School
+   * a portal admin asks for the resync of a school, then opens the Jobs page and refreshes it: the job goes on until
+   * 100%, it never goes back, and it ends with all its inner jobs; the school has nothing to update
+   */
+  it('should show the progress of a resync until its end', async () => {
+    const res = await post(`${ResyncConstants.ApiPath}/${schoolID}`);
+    chai.expect(res.status).to.equal(202);
+
+    const progress = [];
+    await TestsUtils.waitUntil(async () => {
+      const [job, ...others] = await getJobs();
+      chai.expect([job.id, others]).to.deep.equal([res.body.jobID, []]);
+      progress.push(job.percentage);
+      chai.expect(job.state).to.equal('success');
+    });
+    chai.expect(progress).to.deep.equal([...progress].sort((a, b) => a - b));
+    chai.expect(progress.at(-1)).to.equal(100);
+
+    const { body: job } = await request('get', `/${res.body.jobID}`);
+    const ends = job.innerJobs.map(({ titleID, state, percentage }) => `${titleID} ${state} ${percentage}`);
+    const names = ['users', 'admins', 'professors', 'students', 'groups', 'schedules'];
+    chai.expect(ends).to.deep.equal(names.map((name) => `jobs.resync.${name} success 100`));
+  }).timeout(20000);
+
+  /**
+   * the job of a school is cancelled from the Jobs page, at the start of any of its services: the answer is a success,
+   * everything in it that did not end is cancelled, and the school can be resynced again
+   */
+  it('should cancel the resync of a school from the Jobs page', async () => {
+    const { resync } = RestCommsUtils;
+    const names = ['users', 'admins', 'professors', 'students', 'groups', 'schedules'];
+    for (const [index, cancelledName] of names.entries()) {
+      let rCancel = null;
+      const stub = sinon.stub(RestCommsUtils, 'resync').callsFake(async (name, resyncInfo, ctx) => {
+        if (name === `${cancelledName}-internal`) {
+          const [job] = await getJobs(); // the newest first
+          rCancel = await cancelJob(job.id);
+        }
+        return await resync(name, resyncInfo, ctx);
+      });
+      const { job } = await resyncSchool();
+      stub.restore();
+
+      const answer = [rCancel.status, rCancel.body.state];
+      chai.expect(answer, cancelledName).to.deep.equal([200, 'cancelled']);
+      chai.expect(job.state, cancelledName).to.equal('cancelled');
+      const states = names.map((name, position) => (position < index ? 'success' : 'cancelled'));
+      chai.expect(job.innerJobs.map(({ state }) => state)).to.deep.equal(states);
+    }
+
+    // it ended: another one can start
+    chai.expect((await resyncSchool()).job.state).to.equal('success');
+  }).timeout(20000);
+
+  /**
+   * the Jobs page was read while the job was in progress, and it is not refreshed: the job ends meanwhile, then its
+   * cancel is refused, and the job stays as it ended
+   */
+  it('should refuse the cancel of a resync that has ended', async () => {
+    const { job } = await resyncSchool();
+    chai.expect(job.state).to.equal('success');
+
+    const res = await cancelJob(job.id);
+    chai.expect([res.status, res.body.detail]).to.deep.equal([409, `The job ${job.id} has ended: success`]);
+    const [{ state, percentage }] = await getJobs();
+    chai.expect([state, percentage]).to.deep.equal(['success', 100]);
+  }).timeout(20000);
+
+  /**
+   * a portal admin asks for all the schools: they are done one after the other, with only one job, in the Portal School;
+   * it has an inner job for each school, with the details of the school in it
    */
   it('should resync all the schools', async () => {
     const watch = watchCalls();
@@ -579,7 +661,21 @@ describe('Resync Functional', function () {
     const names = ['users', 'admins', 'professors', 'students', 'groups', 'schedules'];
     chai.expect(watch.calls).to.deep.equal([...names, ...names].map((name) => ({ name })));
     chai.expect([job.state, job.percentage, job.user.id]).to.deep.equal(['success', 100, 'user.id']);
-    chai.expect(job.innerJobs[0]._lang_en.message).to.equal('Schools resynced: 2');
+
+    // the same details for each school as in the job of only one school
+    const schoolsJobs = job.innerJobs.map(({ _lang_en, _lang_ro, state }) => [_lang_en.title, _lang_ro.title, state]);
+    chai.expect(schoolsJobs).to.have.deep.members([
+      ["School 'GitHub University'", "Școala 'GitHub University'", 'success'],
+      ["School 'Local Highschool'", "Școala 'Local Highschool'", 'success'],
+    ]);
+    for (const { innerJobs } of job.innerJobs) {
+      const details = innerJobs.map(({ titleID, state, _lang_en }) => [titleID, state, _lang_en.message]);
+      chai.expect(details.map(([titleID]) => titleID)).to.deep.equal(names.map((name) => `jobs.resync.${name}`));
+      for (const [, state, message] of details) {
+        chai.expect([state, message.replace(/\d+/, 'N')]).to.deep.equal(['success', 'Objects updated: N']);
+      }
+    }
+
     chai.expect((await JobsRest.getAll('', portalCtx)).value.map(({ id }) => id)).to.deep.equal([job.id]);
     chai.expect((await JobsRest.getAll('', _ctx)).value).to.deep.equal([]); // the admins of a school do not see it
     const rEvents = await EventsRest.getAll('messageID=resync.startall', portalCtx);
@@ -595,9 +691,10 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
-   * a school that can not be resynced is named in the job, the next ones are still done, and nothing is done again
+   * a school that can not be resynced has the reason in its inner job, the next ones are still done, and nothing is done
+   * again
    */
-  it('should name the schools that could not be resynced', async () => {
+  it('should tell which schools could not be resynced', async () => {
     await ResyncSchoolsService.postSchoolResync(schoolID, _ctx);
     const { value: lockedSchool } = await ResyncSchoolsService.lockSchool(schoolID, _ctx);
     const collection = await ResyncDatabase.globalCollection(_ctx);
@@ -612,8 +709,11 @@ describe('Resync Functional', function () {
     });
     await ResyncSchoolsService.unlockSchool(lockedSchool, {}, _ctx);
     chai.expect(watch.calls).to.have.length(6);
-    const text = 'Schools that could not be resynced: 1 (GitHub University)';
-    chai.expect(job.innerJobs[0]._lang_en.message).to.equal(text);
+    const schoolsJobs = job.innerJobs.map(({ _lang_en, state }) => [_lang_en.title, state, _lang_en.message]);
+    chai.expect(schoolsJobs).to.have.deep.members([
+      ["School 'GitHub University'", 'failed', 'Another resync of the school is in progress'],
+      ["School 'Local Highschool'", 'success', undefined],
+    ]);
 
     await notifyAllSchools();
     chai.expect(await ResyncService.resyncAllSchools()).to.deep.equal({ status: 200, value: 0 });
@@ -643,6 +743,7 @@ describe('Resync Functional', function () {
     stub.restore();
 
     chai.expect(job.state).to.equal('cancelled');
+    chai.expect(job.innerJobs.map(({ state }) => state)).to.deep.equal(['cancelled', 'cancelled']);
     chai.expect(asked).to.deep.equal(['users', 'admins', 'professors', 'students']);
     chai.expect(second.status).to.equal(409);
 

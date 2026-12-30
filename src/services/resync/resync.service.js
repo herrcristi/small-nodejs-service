@@ -39,9 +39,9 @@ const Joi = require('joi');
 
 const CommonUtils = require('../../core/utils/common.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
-const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const EventsRest = require('../rest/events.rest.js');
+const JobsRest = require('../rest/jobs.rest.js');
 const SchoolsRest = require('../rest/schools.rest.js');
 const UsersAuthRest = require('../rest/users-auth.rest.js');
 const UsersRest = require('../rest/users.rest.js');
@@ -166,14 +166,17 @@ const Private = {
 
   /**
    * update all the references of a school that was locked for it, then unlock the school; it never throws
-   * lockedSchool: the value of ResyncSchoolsService.lockSchool, job: the value of ResyncJobsService.post
+   * lockedSchool: the value of ResyncSchoolsService.lockSchool
+   * job: { innerJobs } the value of ResyncJobsService.post, or the job of the school in the one of all the schools
    * options: { isRegular } true: the services that failed are called again the next time
    *   false: an admin asked for it, they see the failure in the job, and it is not done again
-   * returns { status, value: true } or { status, error }
+   * returns { status, value } or { status, error }
+   *   value: true when it is done, false when it stopped: its job was cancelled, or another process has the school now
    */
   resyncLockedSchool: async (lockedSchool, job, options) => {
     const { id: schoolID } = lockedSchool;
     const _ctx = Private.getCtx(schoolID);
+    let isStopped = false;
     let failure = null;
 
     try {
@@ -183,6 +186,7 @@ const Private = {
       const { startedAt, isCancelled, failedTargetServicesNames } = result;
       const isFailed = !isCancelled && failedTargetServicesNames.length > 0;
       const isDone = !isCancelled && !isFailed;
+      isStopped = isCancelled;
 
       // 2. what changes in the record of the school; nothing when an admin asked for it, and it failed or was cancelled
       let objInfo = {};
@@ -202,19 +206,28 @@ const Private = {
     } catch (e) {
       // the lock expires after LockTime
       console.log(`\n${ResyncConstants.ServiceName}: the resync of ${schoolID} failed: ${CommonUtils.getLogError(e)}`);
+      await ResyncJobsService.endAll(job.innerJobs, JobsRest.Constants.State.Failed);
       return { status: 500, error: { message: e.message, error: e } };
     }
 
     // 3. the notifications that were saved meanwhile
     const rNotify = await Private.notifyOneSchool(schoolID);
-    return failure || (rNotify.error ? rNotify : { status: 200, value: true });
+    return failure || (rNotify.error ? rNotify : { status: 200, value: !isStopped });
   },
 
   /**
-   * lock a school for the resync that an admin asked for
-   * returns { status, value: lockedSchool } or { status, error }: 409 when another work on the school is in progress
+   * read a school and lock it, for the resync that an admin asked for
+   * returns { status, value: { school, lockedSchool } } or { status, error }: 404 for an unknown school, 409 when
+   *   another work on the school is in progress
    */
   lockSchool: async (schoolID, _ctx) => {
+    // 1. the school, its name is shown in the job and in the event
+    const rSchool = await SchoolsRest.getOne(schoolID, { id: 1, name: 1 }, _ctx);
+    if (rSchool.error) {
+      return rSchool;
+    }
+
+    // 2. only one resync of a school at a time
     let r = await ResyncSchoolsService.lockSchool(schoolID, _ctx);
 
     // a new school has no record until the next regular work (updateRecords)
@@ -228,98 +241,105 @@ const Private = {
       return { status: 409, error: { message: msg, error: new Error(msg) } };
     }
 
-    return r;
-  },
-
-  /**
-   * start the resync of a school that an admin asked for: lock the school, then post its job
-   * options: { isInternal?, allSchoolsJob? } the options of the job (ResyncJobsService.post)
-   * returns { status, value: { school, lockedSchool, job } } for resyncLockedSchool, or { status, error }: 404 for an
-   *   unknown school, 409 when another work on the school is in progress
-   */
-  startResyncSchool: async (schoolID, _ctx, options = null) => {
-    // 1. the school, its name is shown in the job and in the event
-    const rSchool = await SchoolsRest.getOne(schoolID, { id: 1, name: 1 }, _ctx);
-    if (rSchool.error) {
-      return rSchool;
-    }
-    const school = rSchool.value;
-
-    // 2. only one resync of a school at a time
-    const rLock = await Private.lockSchool(schoolID, _ctx);
-    if (rLock.error) {
-      return rLock;
-    }
-    const lockedSchool = rLock.value;
-
-    // 3. its job; without a job nothing is done
-    const targetServicesNames = ResyncTargetsService.getTargetServicesNames(Private.getCtx(schoolID));
-    const rJob = await ResyncJobsService.post(school, targetServicesNames, { ..._ctx }, options);
-    if (rJob.error) {
-      await ResyncSchoolsService.unlockSchool(lockedSchool, {}, _ctx);
-      return rJob;
-    }
-
-    return { status: 200, value: { school, lockedSchool, job: rJob.value } };
+    return r.error ? r : { status: 200, value: { school: rSchool.value, lockedSchool: r.value } };
   },
 
   /**
    * update all the references of a school, as a part of the resync of all the schools; it never throws
-   * allSchoolsJob: the job of the resync of all the schools (ResyncJobsService.startAllSchoolsJob)
-   * returns { status, value: true } or { status, error }
+   * schoolJob: { id, schoolID, innerJobs } the job of the school (ResyncJobsService.postAllSchools)
+   * returns { status, value } or { status, error }, see resyncLockedSchool; the job of the school has ended
    */
-  resyncSchool: async (schoolID, allSchoolsJob) => {
-    const _ctx = Private.getCtx(schoolID);
+  resyncSchool: async (schoolJob) => {
+    const { schoolID } = schoolJob;
+    let rLock = null;
 
+    // 1. lock it
     try {
-      // the job of the school is internal: the portal admin follows the one of all the schools
-      const rStart = await Private.startResyncSchool(schoolID, _ctx, { isInternal: true, allSchoolsJob });
-      if (rStart.error) {
-        return rStart;
-      }
-
-      const { lockedSchool, job } = rStart.value;
-      return await Private.resyncLockedSchool(lockedSchool, job, { isRegular: false });
+      rLock = await Private.lockSchool(schoolID, Private.getCtx(schoolID));
     } catch (e) {
-      return { status: 500, error: { message: e.message, error: e } };
+      rLock = { status: 500, error: { message: e.message, error: e } };
     }
+
+    if (rLock.error) {
+      await ResyncJobsService.endSchoolJob(schoolJob, rLock.status);
+      return rLock;
+    }
+
+    // 2. the work
+    return await Private.resyncLockedSchool(rLock.value.lockedSchool, schoolJob, { isRegular: false });
+  },
+
+  /**
+   * post the job of a part of the resync of all the schools: a job has at most MaxInnerJobs schools
+   * schools: [{ id, name }] all of them, part: which part it is, from 1
+   * returns { status, value: { id, schoolsJobs } } or { status, error }, see ResyncJobsService.postAllSchools
+   * example: 250 schools
+   *   part 1: the schools 1 to 100, part 2: 101 to 200, part 3: 201 to 250
+   */
+  postAllSchoolsJob: async (schools, part, _ctx) => {
+    const { MaxInnerJobs } = JobsRest.Constants;
+    const partsCount = Math.ceil(schools.length / MaxInnerJobs);
+
+    const schoolsOfPart = schools.slice((part - 1) * MaxInnerJobs, part * MaxInnerJobs).map(({ id, name }) => {
+      return { id, name, targetServicesNames: ResyncTargetsService.getTargetServicesNames(Private.getCtx(id)) };
+    });
+
+    return await ResyncJobsService.postAllSchools(schoolsOfPart, part, partsCount, _ctx);
   },
 
   /**
    * update all the references of all the schools, one school after the other: all of them at once would load the
    * database too much
-   * schools: [{ id, name }], allSchoolsJob: the job of this resync (ResyncJobsService.startAllSchoolsJob)
-   * a school that fails is not done again, it is named in the job; the next ones are still done
+   * schools: [{ id, name }], firstJob: the job of the first part (postAllSchoolsJob)
+   * _ctx: the context of the portal admin who asked for it
+   * a school that fails is not done again, its job shows it; the next ones are still done
    * it never throws: nobody waits for it
    */
-  doResyncAllSchools: async (schools, allSchoolsJob) => {
-    const failedSchoolsNames = [];
+  doResyncAllSchools: async (schools, firstJob, _ctx) => {
+    let job = firstJob;
     let doneCount = 0;
+    let failedCount = 0;
 
-    for (const school of schools) {
-      // 1. the progress; the job was cancelled: the next schools are not done
-      const percentage = ((doneCount + failedSchoolsNames.length) * 100) / schools.length;
-      const rJob = await JobsUtils.updateJob(allSchoolsJob, percentage);
+    for (let part = 1; ; part++) {
+      // 1. the schools of this part
+      const { schoolsJobs } = job;
+      for (const schoolJob of schoolsJobs) {
+        const r = await Private.resyncSchool(schoolJob);
+
+        // the job was cancelled: the next schools are not done
+        if (!r.error && !r.value) {
+          console.log(`\n${ResyncConstants.ServiceName}: the resync of all the schools stops at ${schoolJob.schoolID}`);
+          return;
+        }
+
+        // 404: it was deleted meanwhile, there is nothing to do
+        if (r.error && r.status !== 404) {
+          console.log(
+            `\n${ResyncConstants.ServiceName}: ${schoolJob.schoolID} was not resynced: ${r.status} ${r.error.message}`
+          );
+          failedCount++;
+          continue;
+        }
+
+        doneCount++;
+      }
+
+      // 2. all the schools are done
+      if (doneCount + failedCount >= schools.length) {
+        break;
+      }
+
+      // 3. the job of the next part; only now: a job that waits has no activity, and it would be cancelled
+      const rJob = await Private.postAllSchoolsJob(schools, part + 1, _ctx);
       if (rJob.error) {
         console.log(`\n${ResyncConstants.ServiceName}: the resync of all the schools stops: ${rJob.error.message}`);
         return;
       }
-
-      // 2. the school
-      const r = await Private.resyncSchool(school.id, allSchoolsJob);
-      if (r.error && r.status !== 404) {
-        console.log(`\n${ResyncConstants.ServiceName}: ${school.id} was not resynced: ${r.status} ${r.error.message}`);
-        failedSchoolsNames.push(school.name);
-        continue;
-      }
-
-      // 404: it was deleted meanwhile, there is nothing to do
-      doneCount++;
+      job = rJob.value;
     }
 
-    await ResyncJobsService.finishAllSchoolsJob(allSchoolsJob, doneCount, failedSchoolsNames);
     console.log(
-      `\n${ResyncConstants.ServiceName}: the resync of all the schools ended: ${doneCount} done, ${failedSchoolsNames.length} failed`
+      `\n${ResyncConstants.ServiceName}: the resync of all the schools ended: ${doneCount} done, ${failedCount} failed`
     );
   },
 
@@ -505,18 +525,27 @@ const Public = {
    *   the school is in progress
    */
   resyncOneSchool: async (schoolID, _ctx) => {
-    // 1. lock the school and post its job
-    const rStart = await Private.startResyncSchool(schoolID, _ctx);
-    if (rStart.error) {
-      return rStart;
+    // 1. lock the school
+    const rLock = await Private.lockSchool(schoolID, _ctx);
+    if (rLock.error) {
+      return rLock;
     }
-    const { school, lockedSchool, job } = rStart.value;
+    const { school, lockedSchool } = rLock.value;
 
-    // 2. raise event for the start
+    // 2. its job; without a job nothing is done
+    const targetServicesNames = ResyncTargetsService.getTargetServicesNames(Private.getCtx(schoolID));
+    const rJob = await ResyncJobsService.post(school, targetServicesNames, { ..._ctx });
+    if (rJob.error) {
+      await ResyncSchoolsService.unlockSchool(lockedSchool, {}, _ctx);
+      return rJob;
+    }
+    const job = rJob.value;
+
+    // 3. raise event for the start
     const target = { id: schoolID, name: school.name, type: ResyncConstants.Type };
     await EventsRest.raiseEventForObject(ResyncConstants.ServiceName, Private.Action.Start, target, {}, _ctx);
 
-    // 3. do the work
+    // 4. do the work
     // it can take minutes; the admin who asked for it is answered now, and the job shows the progress
     /* no await */ Private.resyncLockedSchool(lockedSchool, job, { isRegular: false });
 
@@ -526,7 +555,8 @@ const Public = {
   /**
    * update all the references of all the schools, also of the pending and the disabled ones, for a request of a portal
    * admin
-   * it answers before the work; the work is followed by one job, in the Portal School
+   * it answers before the work; the work is followed by a job in the Portal School, with an inner job for each school
+   * (several jobs, one after the other, for more than MaxInnerJobs schools)
    * returns { status: 202, value: { jobID } } or { status, error }: 409 when a resync of all the schools is in progress
    */
   startResyncAllSchools: async (_ctx) => {
@@ -547,11 +577,11 @@ const Public = {
     }
 
     // 3. the job; without a job nothing is done
-    const rJob = await ResyncJobsService.startAllSchoolsJob({ ..._ctx });
+    const jobCtx = { ..._ctx };
+    const rJob = await Private.postAllSchoolsJob(rSchools.value, 1, jobCtx);
     if (rJob.error) {
       return rJob;
     }
-    const { id: jobID, allSchoolsJob } = rJob.value;
 
     // 4. raise event for the start; its target is the Portal School, where the portal admin works
     const target = { id: _ctx.tenantID, name: _ctx.tenantName || _ctx.tenantID, type: ResyncConstants.Type };
@@ -559,9 +589,9 @@ const Public = {
 
     // 5. do the work
     // it can take hours; the admin who asked for it is answered now, and the job shows the progress
-    /* no await */ Private.doResyncAllSchools(rSchools.value, allSchoolsJob);
+    /* no await */ Private.doResyncAllSchools(rSchools.value, rJob.value, jobCtx);
 
-    return { status: 202, value: { jobID } };
+    return { status: 202, value: { jobID: rJob.value.id } };
   },
 
   /**
