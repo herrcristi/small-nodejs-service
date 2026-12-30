@@ -631,7 +631,7 @@ Examples from this project:
 
 A subscriber can be stopped, or its database can fail, for longer than the retries. The change itself is done and is not rolled back, so the notification is lost for that subscriber. The **resync service** (`src/services/resync/`) keeps it and calls the subscriber again later.
 
-> **Current state.** The resync service is complete, but the `resync` function of the services that it calls (users, users-auth, admins, students, professors, groups, schedules) is a placeholder: it checks the call and ends its job with 0 changed objects. So a notification that was lost is not repaired yet, and the referenced object is stale until the next change.
+> **Current state.** The resync service is complete, but only the students update a part of their references, their groups. For the other references of the students, and in the other services that it calls (users, users-auth, admins, professors, groups, schedules), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
 
 **1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
@@ -656,6 +656,18 @@ A change of a school does not wait for the timer: the target service is called a
 
 - When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.
 - The services that failed (`failedTargetServicesNames` in the record of the school) are called again 3 minutes later, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
+
+The students, for example, go through all the groups of the school, 100 at a time, with the ids of their students, and update all the students of these groups with one database call:
+
+```text
+the group:  { id: 'A', name: 'Chess', modifiedCount: 5, students: [jane, mary] }
+
+jane has A with modifiedCount 4  -> it is updated
+john has A, but he left it       -> it is deleted
+mary does not have A             -> it is added
+```
+
+At the end, the groups that were deleted are deleted from the students that still have them. The `modifiedCount` of the students does not change, and a student that was changed after the groups were read keeps its groups, because a notification may have just set them.
 
 Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
 
@@ -1379,7 +1391,7 @@ curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_I
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`, the modes `src/services/config.services.<mode>.js`, the config of each service `src/services/<service>/<service>.config.js`                                                                          |
 | The processes and the gateway (several processes)             | `src/gateway/` (`node gateway <mode>`), `tools/local/processes.sh` (on this machine), `tools/dockers/` and the `*.Dockerfile` of each service, cluster (`tools/dockers/clusters/`) and the gateway (in containers), `tools/kubernetes/` (in Kubernetes) |
 | The cache | `src/services/cache/` (the sessions and the users, in the process that reads them), `src/core/utils/cache.utils.js` (the limits), `src/core/utils/db-change-stream.utils.js` (the changes of the database) |
-| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` (a placeholder for now) |
+| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` (only the groups of the students for now, the others are placeholders) |
 | The hashes of the passwords | `src/services/users-auth/users-local-auth.service.js`, `src/core/utils/queue.utils.js` (only some at the same time, the next ones wait) |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                                                                                                                                                                                       |
 | Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                                                                                                                                                                                 |

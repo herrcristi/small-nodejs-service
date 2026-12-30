@@ -612,6 +612,42 @@ const Public = {
   },
 
   /**
+   * enum all: go through all the objects of a query, some of them each time (as DbOpsUtils.enumAll, for the objects of
+   * another service)
+   * queryParams: a query string without limit, skip and sort; its projection has the id
+   * iterator: an empty object the first time, then the same one each time: { lastID } the last id that was read
+   * options: { chunkSize?, readPreference? }
+   * returns { status, value: [objects] } or { status, error }
+   */
+  enumAll: async (serviceName, queryParams, iterator, _ctx, options = null) => {
+    // chunkSize: how many objects at a time (ChunkSize), fewer when they are large
+    // readPreference: see getAll
+    const { chunkSize = Constants.ChunkSize, ...readOptions } = options || {};
+
+    // 1. the next objects, in the order of the id: the ones after the last id
+    // example: projection=id,name&limit=100&sort=id&id>string(g100)
+    const params = [queryParams, `limit=${chunkSize}`, 'sort=id'];
+    if (iterator.lastID) {
+      // string(): an id that has only digits is not compared as a number
+      params.push(`id>string(${encodeURIComponent(iterator.lastID)})`);
+    }
+
+    const r = await Private.getChunk(serviceName, params.join('&'), _ctx, readOptions);
+    if (r.error) {
+      return r;
+    }
+
+    // 2. where the next ones start
+    if (r.value.length) {
+      iterator.lastID = r.value.at(-1).id;
+    }
+
+    // value: the next objects, empty when all of them were given
+    //  example: 250 groups, with chunkSize 100: 100, 100, 50, then none
+    return { status: 200, value: r.value };
+  },
+
+  /**
    * get all by ids: one internal call for IDsChunkSize ids, they are in its body (a url can have only a few of them)
    * for the references of an object that is saved, and for a work on many objects (a resync)
    * serviceName: the internal name of the service ('classes-internal')

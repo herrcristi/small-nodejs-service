@@ -62,7 +62,9 @@ const Public = {
     await coll?.createIndex({ id: 1 }, { unique: true });
 
     await coll?.createIndex({ 'user.id': 1 }, {});
-    await coll?.createIndex({ 'user.name': 1 }, {});
+
+    // the admins sorted by name; with the id, the ones with the same name have the same order in every page
+    await coll?.createIndex({ 'user.name': 1, id: 1 });
 
     console.log(`\nIndexes added for ${collName}`);
   },

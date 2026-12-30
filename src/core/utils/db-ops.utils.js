@@ -1122,6 +1122,92 @@ const Public = {
   },
 
   /**
+   * references put many: the references to some objects are set as these objects are now, in one call
+   * - an object that should not have the reference loses it
+   * - an object that should have the reference and does not have it gets it
+   * - an older reference (its modifiedCount is smaller than the one of the object) is updated
+   * only the references are changed: the modifiedCount of the objects that have them stays
+   * config: { serviceName, collection, maxTimeMS }
+   * ref: { fieldName } a list at the top of the object (groups[])
+   * referencedObjs: [{ objInfo, targetsIDs }]
+   * options: { filter? } only the objects of this filter get or lose a reference
+   * returns { status, value: count of the changes } or { status, error: { message, error } }
+   */
+  putManyReferences: async (config, ref, referencedObjs, _ctx, options = null) => {
+    const time = CommonUtils.getStartTime();
+
+    // the database refuses an empty write
+    if (!referencedObjs.length) {
+      return { status: 200, value: 0, time: CommonUtils.getDuration(time) };
+    }
+
+    //
+    // example: the group A has another name, john left it and mary joined it
+    //    referencedObjs: [{ objInfo: { id: 'A', name: 'Chess', modifiedCount: 5 }, targetsIDs: ['jane', 'mary'] }]
+    //    before: jane [{ id: 'A', name: 'Games', modifiedCount: 4 }], john [{ id: 'A', ... }], mary []
+    //    after:  jane [{ id: 'A', name: 'Chess', modifiedCount: 5 }], john [], mary [{ id: 'A', name: 'Chess', ... }]
+    //
+    const ids = referencedObjs.map(({ objInfo }) => objInfo.id);
+    const logIDs = JSON.stringify(ids, CommonUtils.stringifyList);
+    try {
+      const fieldName = ref.fieldName.replace('[]', ''); // groups
+      const extraFilter = options?.filter || {};
+      const operations = [];
+
+      // objInfo: the referenced object (projected), with its modifiedCount
+      // targetsIDs: the ids of all the objects that should have a reference to it
+      for (const { objInfo, targetsIDs } of referencedObjs) {
+        // 1. the objects that should not have the reference lose it (john)
+        const withReference = { [`${fieldName}.id`]: objInfo.id, id: { $nin: targetsIDs } };
+        operations.push({
+          updateMany: {
+            filter: { $and: [withReference, extraFilter] },
+            update: { $pull: { [fieldName]: { id: objInfo.id } } },
+          },
+        });
+
+        // 2. the objects that should have the reference and do not have it get it (mary)
+        const withoutReference = { id: { $in: targetsIDs }, [`${fieldName}.id`]: { $ne: objInfo.id } };
+        operations.push({
+          updateMany: {
+            filter: { $and: [withoutReference, extraFilter] },
+            update: { $push: { [fieldName]: objInfo } },
+          },
+        });
+
+        // 3. the older references are updated (jane); a newer one, that a notification has just written, stays
+        // example: { $set: { 'groups.$[groups]': { id: 'A', name: 'Chess', modifiedCount: 5 } } }
+        const { updateField, arrayFilters } = Utils.getReferencesUpdateMany(ref.fieldName, objInfo, _ctx);
+        operations.push({
+          updateMany: {
+            filter: Utils.getFilterForObjectsToUpdate(ref.fieldName, objInfo),
+            update: { $set: { [updateField]: objInfo } },
+            arrayFilters: Utils.getArrayFiltersForObjectsToUpdate(arrayFilters, objInfo),
+          },
+        });
+      }
+
+      // not ordered: the operations do not depend on each other
+      const r = await config.collection.bulkWrite(operations, { ordered: false, maxTimeMS: config.maxTimeMS });
+
+      console.log(
+        `\nDB Calling: ${config.serviceName} putManyReferences for '${ref.fieldName}' with ids ${logIDs} did ${
+          r.modifiedCount
+        } changes. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+
+      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
+    } catch (e) {
+      console.log(
+        `\nDB Calling Failed: ${config.serviceName} putManyReferences for '${
+          ref.fieldName
+        }' with ids ${logIDs}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
+      );
+      return Utils.exception(e, time, _ctx);
+    }
+  },
+
+  /**
    * references id update many: where an object that got another id is referenced, the referenced object takes its new
    * id (its other fields follow with updateManyReferences)
    * config: { serviceName, collection, maxTimeMS }

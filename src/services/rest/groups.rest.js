@@ -24,6 +24,15 @@ const Public = {
   },
 
   /**
+   * enum all: go through all the groups, some of them each time (RestCommsUtils.enumAll)
+   * iterator: an empty object the first time, then the same one each time
+   * options: { chunkSize?, readPreference? }
+   */
+  enumAll: async (queryParams, iterator, _ctx, options) => {
+    return await RestCommsUtils.enumAll(GroupsConstants.ServiceName, queryParams, iterator, _ctx, options);
+  },
+
+  /**
    * get all by ids
    * options: { readPreference? } the options of the read, built by the caller
    */

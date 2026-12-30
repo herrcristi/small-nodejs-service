@@ -2,7 +2,7 @@
  * Students references service: what the students do when the objects of the other services change
  * a student keeps its user, its classes, its groups and its schedules
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (a placeholder)
+ * - resync: some notifications were lost, the resync service asks to update the references (only the groups for now)
  * the references, with the fields that are kept, are in StudentsService.getReferences
  */
 const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
@@ -10,6 +10,7 @@ const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
 const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
+const ReferencesUtils = require('../../core/utils/base-service.references.utils.js');
 
 const EventsRest = require('../rest/events.rest.js');
 const UsersRest = require('../rest/users.rest.js');
@@ -441,6 +442,208 @@ const Private = {
 
     return failure || { status: 200, value: dropped };
   },
+
+  /**
+   * update the students of some groups, for a resync: a student gets the groups that it joined, loses the ones that it
+   * left, and its older ones are updated
+   * groups: [{ id, modifiedCount, ..., students: [{ id }] }] the groups with the ids of all their students
+   * readTimestamp: the time just before the groups were read
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  updateStudentsOfGroups: async (groups, readTimestamp, _ctx) => {
+    const config = await StudentsService.getConfig(_ctx);
+    const [, , groupsRef] = config.references; // groups[]
+
+    const referencedGroups = groups.map((group) => ({
+      objInfo: CommonUtils.getProjectedObj(group, groupsRef.projection),
+      targetsIDs: (group.students || []).map((student) => student.id),
+    }));
+
+    // a student that was changed after the groups were read keeps its groups: a notification may have just set them
+    // example: the group A was read with john, then john left it: its notification deleted A from john, and A must not
+    // be added back
+    const filter = { lastModifiedTimestamp: { $not: { $gte: readTimestamp } } };
+    return await DbOpsUtils.putManyReferences(config, groupsRef, referencedGroups, _ctx, { filter });
+  },
+
+  /**
+   * groups resync: update the students of some groups
+   * job: the job of the work (JobsUtils.startJob)
+   * groupsIDs: the ids of the groups; one that the groups service does not have was deleted
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  onGroupsResync: async (job, groupsIDs, _ctx) => {
+    const config = await StudentsService.getConfig(_ctx);
+    const [, , groupsRef] = config.references; // groups[]
+    const projection = { ...groupsRef.projection, 'students.id': 1, _id: 0 };
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    let changedCount = 0;
+
+    const chunks = CommonUtils.getChunks(groupsIDs, StudentsConstants.ResyncGroupsChunkSize);
+    for (const ids of chunks) {
+      // 1. the groups with the ids of their students, as they are now
+      const readTimestamp = new Date().toISOString();
+      const rGroups = await GroupsRest.getAllByIDs(ids, projection, _ctx, readOptions);
+      if (rGroups.error) {
+        return rGroups;
+      }
+
+      // 2. update their students
+      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, readTimestamp, _ctx);
+      if (rStudents.error) {
+        return rStudents;
+      }
+      changedCount += rStudents.value;
+
+      // 3. the groups that were not found were deleted: they are deleted from the students too
+      const foundIDs = new Set(rGroups.value.map((group) => group.id));
+      const deletedIDs = ids.filter((id) => !foundIDs.has(id));
+      for (const id of deletedIDs) {
+        const rDeleted = await DbOpsUtils.deleteManyReferences(config, groupsRef, { id }, _ctx);
+        if (rDeleted.error) {
+          return rDeleted;
+        }
+        changedCount += rDeleted.value;
+      }
+
+      // 4. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
+
+    return { status: 200, value: changedCount };
+  },
+
+  /**
+   * the groups that were deleted are deleted from the students that still have them, for a resync of all the groups
+   * job: the job of the work (JobsUtils.startJob)
+   * groupsIDs: the ids of all the groups
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  resyncDeletedGroups: async (job, groupsIDs, _ctx) => {
+    const config = await StudentsService.getConfig(_ctx);
+    const haveOtherGroups = { groups: { $elemMatch: { id: { $nin: groupsIDs } } } };
+    const filter = { filter: haveOtherGroups, projection: { _id: 0, id: 1, 'groups.id': 1 } };
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const knownIDs = new Set(groupsIDs);
+    let changedCount = 0;
+
+    const iterator = {};
+    for (;;) {
+      // 1. the next students that have other groups than these ones
+      const rStudents = await DbOpsUtils.enumAll(config, filter, iterator, _ctx, readOptions);
+      if (rStudents.error) {
+        return rStudents;
+      }
+
+      if (!rStudents.value.length) {
+        return { status: 200, value: changedCount }; // these were all
+      }
+
+      // 2. the other groups: they were deleted, or they were created meanwhile (they are read by their ids)
+      const studentsGroupsIDs = ReferencesUtils.getReferencesIDs(rStudents.value, 'groups[]');
+      const otherIDs = studentsGroupsIDs.filter((id) => !knownIDs.has(id));
+      const rGroups = await Private.onGroupsResync(job, otherIDs, _ctx);
+      if (rGroups.error) {
+        return rGroups;
+      }
+      changedCount += rGroups.value;
+      otherIDs.forEach((id) => knownIDs.add(id)); // many students can have the same one: it is done once
+    }
+  },
+
+  /**
+   * resync the groups of all the students (the regular resync), going through all the groups
+   * job: the job of the work (JobsUtils.startJob)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  resyncAllGroups: async (job, _ctx) => {
+    const [, , groupsRef] = StudentsService.getReferences(); // groups[]
+    const fields = [...Object.keys(groupsRef.projection), 'students.id'];
+    const query = `projection=${fields.join(',')}`;
+    const options = {
+      chunkSize: StudentsConstants.ResyncGroupsChunkSize,
+      readPreference: DbOpsUtils.Constants.ReadPrimary,
+    };
+    const groupsIDs = [];
+    let changedCount = 0;
+
+    const iterator = {};
+    for (;;) {
+      // 1. the next 100 groups with the ids of their students, as they are now
+      const readTimestamp = new Date().toISOString();
+      const rGroups = await GroupsRest.enumAll(query, iterator, _ctx, options);
+      if (rGroups.error) {
+        return rGroups;
+      }
+
+      if (!rGroups.value.length) {
+        break; // these were all
+      }
+
+      // 2. update their students
+      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, readTimestamp, _ctx);
+      if (rStudents.error) {
+        return rStudents;
+      }
+      changedCount += rStudents.value;
+      rGroups.value.forEach((group) => groupsIDs.push(group.id));
+
+      // 3. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
+
+    // 4. some students still have groups that were deleted
+    const rDeleted = await Private.resyncDeletedGroups(job, groupsIDs, _ctx);
+    if (rDeleted.error) {
+      return rDeleted;
+    }
+
+    return { status: 200, value: changedCount + rDeleted.value };
+  },
+
+  /**
+   * update the students that reference some changed objects of another service
+   * job: the job of the work (JobsUtils.startJob)
+   * referencesInfo: { referenceServiceName, referenceIDs } the service that has the changed objects, and their ids;
+   *   {}: all the references of the students (the regular resync)
+   * returns { status, value: count of the changes } or { status, error }
+   */
+  onResync: async (job, referencesInfo, _ctx) => {
+    const { referenceServiceName, referenceIDs } = referencesInfo;
+    switch (referenceServiceName) {
+      case undefined:
+        return await Private.resyncAllGroups(job, _ctx);
+
+      case GroupsRest.Constants.ServiceName:
+        return await Private.onGroupsResync(job, referenceIDs, _ctx);
+
+      default:
+        console.log(`\n${StudentsConstants.ServiceName}: the resync of ${referenceServiceName} is not implemented yet`);
+        return { status: 200, value: 0 };
+    }
+  },
+
+  /**
+   * do the work of a resync, then finish its job; it never throws: nobody waits for it
+   * job, referencesInfo: see onResync
+   */
+  doResync: async (job, referencesInfo, _ctx) => {
+    let r = null;
+    try {
+      r = await Private.onResync(job, referencesInfo, _ctx);
+    } catch (e) {
+      console.log(`\n${StudentsConstants.ServiceName}: the resync has thrown: ${CommonUtils.getLogError(e)}`);
+      r = { status: 500, error: { message: e.message, error: e } };
+    }
+
+    await JobsUtils.finishJob(job, r);
+  },
 };
 
 const Public = {
@@ -486,8 +689,8 @@ const Public = {
    *   job: { id, tenantID } the job of the work, created by the resync service, and the school it is in
    *   referenceServiceName, referenceIDs: only the students that reference these objects (their notification was lost);
    *     without them: all the students (the regular resync)
-   * returns { status: 202, value: { id } } the job, or { status, error }
-   * a placeholder: no student is updated yet, the job ends with 0 changed objects
+   * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
+   * only the groups of the students are updated for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -499,7 +702,7 @@ const Public = {
     if (v.error) {
       return CommonUtils.getSchemaValidationError(v, resyncInfo, _ctx);
     }
-    const jobInfo = v.value.job;
+    const { job: jobInfo, ...referencesInfo } = v.value;
 
     // 1. start the job; it has already ended when the resync service does not wait for this call anymore
     const jobConfig = { service: JobsRest, messages: ResyncRest.Constants.JobMessages };
@@ -508,9 +711,9 @@ const Public = {
       return rJob;
     }
 
-    // 2. there is no work yet: finish the job
-    console.log(`\n${StudentsConstants.ServiceName}: the resync is not implemented yet, no student is updated`);
-    await JobsUtils.finishJob(rJob.value, { status: 200, value: 0 });
+    // 2. do the work, then finish the job
+    // the work can be longer than the call of the resync service (30 s), which is answered now
+    /* no await */ Private.doResync(rJob.value, referencesInfo, { ..._ctx });
 
     // 3. the resync service reads the end of the job
     return { status: 202, value: { id: jobInfo.id } };

@@ -133,6 +133,24 @@ const Utils = {
 
 const Public = {
   /**
+   * get the ids of the references of some objects, each id once
+   * objs: the objects, fieldName: the field of the reference (user, groups[], schedules[].location)
+   * returns [ids]
+   * example: the groups of two students
+   *   objs:    [{ id: 'jane', groups: [{ id: 'A' }, { id: 'B' }] }, { id: 'john', groups: [{ id: 'A' }] }]
+   *   returns: ['A', 'B']
+   */
+  getReferencesIDs: (objs, fieldName) => {
+    const fieldsPath = fieldName.replaceAll('[]', '').split('.');
+    const targetsMap = {};
+    for (const obj of objs) {
+      Utils.collectIDs(targetsMap, obj, fieldsPath, 0);
+    }
+
+    return Object.keys(targetsMap);
+  },
+
+  /**
    * populate the field by getting the detail info via rest
    * config: { fieldName, service, projection, translations? } (translations: the translated fields of the referenced
    *   object, see TranslationsUtils.addReferenceTranslations)
@@ -148,14 +166,9 @@ const Public = {
     }
 
     // get all ids first
-    let targetsMap = {};
-    for (const i in objs) {
-      Utils.collectIDs(targetsMap, objs[i], fieldsPath, 0);
-    }
+    const targetsIDs = Public.getReferencesIDs(objs, configRef.fieldName);
 
-    let targetsIDs = Object.keys(targetsMap);
-
-    targetsMap = {};
+    const targetsMap = {};
     if (!targetsIDs.length) {
       console.log(`\nSkipping calling targets to populate info for field '${configRef.fieldName}'`);
     } else {
