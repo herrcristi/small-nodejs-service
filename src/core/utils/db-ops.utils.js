@@ -1129,7 +1129,10 @@ const Public = {
    * only the references are changed: the modifiedCount of the objects that have them stays
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName } a list at the top of the object (groups[])
-   * referencedObjs: [{ objInfo, targetsIDs }]
+   * referencedObjs: [{ objInfo, targetsIDs? }]
+   *   objInfo: the referenced object (projected), with its modifiedCount
+   *   targetsIDs: the ids of all the objects that should have a reference to it; without them no object gets or loses
+   *     it, only the older references are updated
    * options: { filter? } only the objects of this filter get or lose a reference
    * returns { status, value: count of the changes } or { status, error: { message, error } }
    */
@@ -1154,26 +1157,26 @@ const Public = {
       const extraFilter = options?.filter || {};
       const operations = [];
 
-      // objInfo: the referenced object (projected), with its modifiedCount
-      // targetsIDs: the ids of all the objects that should have a reference to it
       for (const { objInfo, targetsIDs } of referencedObjs) {
-        // 1. the objects that should not have the reference lose it (john)
-        const withReference = { [`${fieldName}.id`]: objInfo.id, id: { $nin: targetsIDs } };
-        operations.push({
-          updateMany: {
-            filter: { $and: [withReference, extraFilter] },
-            update: { $pull: { [fieldName]: { id: objInfo.id } } },
-          },
-        });
+        if (targetsIDs) {
+          // 1. the objects that should not have the reference lose it (john)
+          const withReference = { [`${fieldName}.id`]: objInfo.id, id: { $nin: targetsIDs } };
+          operations.push({
+            updateMany: {
+              filter: { $and: [withReference, extraFilter] },
+              update: { $pull: { [fieldName]: { id: objInfo.id } } },
+            },
+          });
 
-        // 2. the objects that should have the reference and do not have it get it (mary)
-        const withoutReference = { id: { $in: targetsIDs }, [`${fieldName}.id`]: { $ne: objInfo.id } };
-        operations.push({
-          updateMany: {
-            filter: { $and: [withoutReference, extraFilter] },
-            update: { $push: { [fieldName]: objInfo } },
-          },
-        });
+          // 2. the objects that should have the reference and do not have it get it (mary)
+          const withoutReference = { id: { $in: targetsIDs }, [`${fieldName}.id`]: { $ne: objInfo.id } };
+          operations.push({
+            updateMany: {
+              filter: { $and: [withoutReference, extraFilter] },
+              update: { $push: { [fieldName]: objInfo } },
+            },
+          });
+        }
 
         // 3. the older references are updated (jane); a newer one, that a notification has just written, stays
         // example: { $set: { 'groups.$[groups]': { id: 'A', name: 'Chess', modifiedCount: 5 } } }
@@ -1213,9 +1216,11 @@ const Public = {
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
    * previousID: the id of the referenced object, objID: the new id
+   * options: { keepModifiedCount? }
+   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
-  updateManyReferencesID: async (config, ref, previousID, objID, _ctx) => {
+  updateManyReferencesID: async (config, ref, previousID, objID, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
 
     try {
@@ -1230,8 +1235,11 @@ const Public = {
       // overwritten)
       const update = {
         $set: { [`${updateField}.id`]: objID, lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { modifiedCount: 1 },
       };
+      if (!options?.keepModifiedCount) {
+        update.$inc = { modifiedCount: 1 };
+      }
+
       const { value, ids } = await Utils.updateManyInChunks(
         config,
         { [filterField]: previousID },
@@ -1262,7 +1270,9 @@ const Public = {
    * references delete many
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
-   * options: { filter? } only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
+   * options: { filter?, keepModifiedCount? }
+   *   filter: only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
+   *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
    * return: { status, value } or { status, error: { message, error } }
    */
   deleteManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
@@ -1298,8 +1308,10 @@ const Public = {
       const update = {
         ...removal,
         $set: { lastModifiedTimestamp: new Date().toISOString() },
-        $inc: { modifiedCount: 1 },
       };
+      if (!options?.keepModifiedCount) {
+        update.$inc = { modifiedCount: 1 };
+      }
 
       // update them, some at a time
       const { value } = await Utils.updateManyInChunks(

@@ -31,8 +31,9 @@ const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
  * the changes that are not notified, or whose notification was lost, with the database: they are saved, and the
- * services that did not get them are called again; the users update their schools, the students, professors, groups and
- * schedules update their classes, groups, schedules and locations; the resync of the other references is a placeholder
+ * services that did not get them are called again; the users update their schools, the students, professors and groups
+ * their classes, groups and schedules, the schedules all their references; the resync of the other references is a
+ * placeholder
  */
 describe('Resync Functional', function () {
   const schoolID = '00000000-0000-4000-8000-0000000000a1';
@@ -326,6 +327,20 @@ describe('Resync Functional', function () {
       chai.expect(r.status).to.equal(202);
       return r;
     });
+  };
+
+  /**
+   * update what was lost: with the saved notifications, or, when they could not be saved either, with the resync of the
+   * school
+   */
+  const updateLater = async (isSaveLost) => {
+    if (isSaveLost) {
+      chai.expect(await getSaved()).to.deep.equal([]);
+      chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+    } else {
+      chai.expect((await notifyAllSchools()).status).to.equal(200);
+      chai.expect(await getSaved()).to.deep.equal([]);
+    }
   };
 
   before(async function () {});
@@ -714,16 +729,6 @@ describe('Resync Functional', function () {
         const { schedules } = (await SchedulesRest.getOne(id, null, _ctx)).value;
         return schedules.map(({ location }) => `${location.name}, ${location.address}, ${location.status}`);
       };
-      const resync = async () => {
-        if (isSaveLost) {
-          chai.expect(await getSaved()).to.deep.equal([]);
-          chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
-        } else {
-          chai.expect((await notifyAllSchools()).status).to.equal(200);
-          chai.expect(await getSaved()).to.deep.equal([]);
-        }
-      };
-
       // the room A is renamed, the room B is deleted
       const restore = loseNotifications(['schedules'], isSaveLost);
       await LocationsRest.put(roomA, { name: `Hall ${isSaveLost}` }, _ctx);
@@ -732,7 +737,7 @@ describe('Resync Functional', function () {
       const room = `Room B ${isSaveLost}, Main street`;
       chai.expect(await getLocations(geometry)).to.deep.equal([`${room}, active`]);
 
-      await resync();
+      await updateLater(isSaveLost);
       const hall = `Hall ${isSaveLost}, Main street, active`;
       chai.expect(await getLocations(algebra)).to.deep.equal([hall, `${room}, deleted`, hall]);
       chai.expect(await getLocations(geometry)).to.deep.equal([`${room}, deleted`]);
@@ -741,6 +746,107 @@ describe('Resync Functional', function () {
       const before = [await getOneSchedule(algebra), await getOneSchedule(geometry)];
       chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
       chai.expect([await getOneSchedule(algebra), await getOneSchedule(geometry)]).to.deep.equal(before);
+    }
+  }).timeout(20000);
+
+  /**
+   * the professors, groups and students were changed while the schedules service was stopped: the renamed ones are
+   * updated in the schedules that have them, the deleted ones are removed; first by the saved notifications, then, when
+   * they could not be saved, by the resync of the school
+   */
+  it('should update the professors, groups and students of the schedules', async () => {
+    for (const isSaveLost of [false, true]) {
+      const postUser = async (name, role) => {
+        const roles = [{ id: schoolID, roles: [role] }];
+        const email = `${name}.${isSaveLost}@testdomain.test`;
+        return (await UsersRest.post({ email, name, schools: roles }, _ctx)).value.id;
+      };
+      const postGroup = async (name, studentID) =>
+        (await GroupsRest.post({ name: `${name} ${isSaveLost}`, students: [{ id: studentID }] }, _ctx)).value.id;
+      const [mary, paul] = [await postUser('mary', 'student'), await postUser('paul', 'student')];
+      const [emily, oliver] = [await postUser('emily', 'professor'), await postUser('oliver', 'professor')];
+      const [chess, music] = [await postGroup('Chess', mary), await postGroup('Music', mary)];
+
+      // a schedule with all of them, and one only with the ones that are deleted
+      const getList = (...ids) => ids.map((id) => ({ id }));
+      const algebra = await postSchedule(`Algebra ${isSaveLost}`, {
+        professors: getList(emily, oliver),
+        groups: getList(chess, music),
+        students: getList(mary, paul),
+      });
+      const geometry = await postSchedule(`Geometry ${isSaveLost}`, {
+        professors: getList(oliver),
+        groups: getList(music),
+        students: getList(paul),
+      });
+      const getNames = async (id) => {
+        const { professors, groups, students } = await getOneSchedule(id);
+        return {
+          professors: professors.map(({ user }) => user.name),
+          groups: groups.map((group) => [group.name, ...group.students.map(({ user }) => user.name)]),
+          students: students.map(({ user }) => user.name),
+        };
+      };
+
+      // the first ones are renamed (the group also has another student), the second ones are deleted: their users never
+      // logged in, so nothing is left of them
+      const restore = loseNotifications(['schedules'], isSaveLost);
+      const rename = async (id, name) => await UsersRest.put(id, { name }, { ..._ctx, userID: id, username: name });
+      await rename(mary, 'maria');
+      await rename(emily, 'emilia');
+      await GroupsRest.put(chess, { name: `Go ${isSaveLost}`, students: getList(objs.jane) }, _ctx);
+      const removeRole = async (id, role) =>
+        await UsersRest.patchSchool(id, { remove: { schools: [{ id: schoolID, roles: [role] }] } }, _ctx);
+      await removeRole(paul, 'student');
+      await removeRole(oliver, 'professor');
+      await GroupsRest.delete(music, _ctx);
+      restore();
+      const lost = [`Chess ${isSaveLost}`, 'mary'];
+      chai.expect((await getNames(algebra)).groups[0]).to.deep.equal(lost);
+
+      await updateLater(isSaveLost);
+      const updated = { professors: ['emilia'], groups: [[`Go ${isSaveLost}`, 'jane']], students: ['maria'] };
+      chai.expect(await getNames(algebra)).to.deep.equal(updated);
+      chai.expect(await getNames(geometry)).to.deep.equal({ professors: [], groups: [], students: [] });
+
+      // the next one changes nothing
+      const before = [await getOneSchedule(algebra), await getOneSchedule(geometry)];
+      chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+      chai.expect([await getOneSchedule(algebra), await getOneSchedule(geometry)]).to.deep.equal(before);
+    }
+  }).timeout(20000);
+
+  /**
+   * a person deleted the account and is invited again: its trace gets the new id while the schedules service was
+   * stopped; the schedules keep the person, with the new id
+   */
+  it('should keep in the schedules a student and a professor that got another id', async () => {
+    const cases = [
+      { role: 'student', name: 'students', rest: StudentsRest },
+      { role: 'professor', name: 'professors', rest: ProfessorsRest },
+    ];
+    for (const isSaveLost of [false, true]) {
+      for (const { role, name, rest } of cases) {
+        const email = `mary.${role}.${isSaveLost}@testdomain.test`;
+        const roles = [{ id: schoolID, roles: [role] }];
+        const { id } = (await UsersRest.post({ email, name: 'mary', schools: roles }, _ctx)).value;
+        await UsersRest.activate(id, _ctx);
+        const nobody = { students: [], professors: [], groups: [] };
+        const schedule = await postSchedule(`Algebra ${role} ${isSaveLost}`, { ...nobody, [name]: [{ id }] });
+        await UsersRest.delete(id, _ctx);
+
+        const restore = loseNotifications(['schedules'], isSaveLost);
+        const userID = `new.${role}.${isSaveLost}`;
+        chai.expect((await rest.relinkTraces({ email, userID }, _ctx)).value).to.deep.equal([id]);
+        restore();
+        chai.expect((await getOneSchedule(schedule))[name][0].id).to.equal(id);
+
+        await updateLater(isSaveLost);
+        const list = (await getOneSchedule(schedule))[name];
+        chai
+          .expect(list.map((item) => [item.id, item.user.id, item.user.name]))
+          .to.deep.equal([[userID, userID, 'mary']]);
+      }
     }
   }).timeout(20000);
 

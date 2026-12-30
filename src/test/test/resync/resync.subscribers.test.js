@@ -14,8 +14,8 @@ const SchoolsRest = require('../../../services/rest/schools.rest.js');
 /**
  * the resync of the services that keep references: it answers and ends its job
  * what is updated: resync.schools.test.js, resync.classes.test.js, resync.locations.test.js,
- * resync.schedules.test.js, students.references.service.resync.test.js; the other ones are placeholders, that update
- * nothing
+ * resync.schedules.test.js, resync.schedules.lists.test.js, students.references.service.resync.test.js; the other ones
+ * are placeholders, that update nothing
  */
 describe('Resync Subscribers', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };

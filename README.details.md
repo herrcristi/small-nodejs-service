@@ -638,7 +638,7 @@ Examples from this project:
 
 A subscriber can be stopped, or its database can fail, for longer than the retries. The change itself is done and is not rolled back, so the notification is lost for that subscriber. The **resync service** (`src/services/resync/`) keeps it and calls the subscriber again later.
 
-> **Current state.** The resync service is complete, but only a part of the references are updated: the schools of the users, the groups of the students, the classes of the students, professors and schedules, the locations of the schedules, and the schedules of the students, professors and groups. For the other references of these services, and in the other services that it calls (users-auth, admins), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
+> **Current state.** The resync service is complete, but only a part of the references are updated: the schools of the users, the groups of the students, the classes of the students and professors, the schedules of the students, professors and groups, and all the references of the schedules. For the other references of these services, and in the other services that it calls (users-auth, admins), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
 
 **1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
@@ -677,6 +677,20 @@ mary does not have A             -> it is added
 At the end, the groups that were deleted are deleted from the students that still have them. The `modifiedCount` of the students does not change, and a student that was changed after the groups were read keeps its groups, because a notification may have just set them.
 
 The classes are simpler, because a student has the list of its own classes: for each class, the students that have an older one are updated, then the deleted classes are deleted from the students that still have them. The schedules keep a deleted class, marked `deleted`, and the schedules that changed are notified, so the students, professors and groups follow. The locations of the schedules are updated in the same way, without a notification: no other service keeps them.
+
+The professors, groups and students of the schedules are done the other way around, because a school can have 128,000 students and only a few of them directly in a schedule: the schedules service goes through its schedules, and reads only the objects that they have, each one once. 100 of them (20 groups) are updated with one database call.
+
+```text
+the schedules:  algebra has the students [jane, old1, paul], geometry has [jane]
+read by ids:    jane is found                 -> updated in the schedules that have an older one
+                old1 and paul are not found   -> they are looked for by their previous id
+                mary had the id old1          -> algebra gets her new id, then her other fields
+                paul is not found             -> he was deleted, algebra loses him
+```
+
+A person who deleted the account and is invited again gets another id, and the trace (the student or the professor) keeps the last one in `previousID`. So a schedule that missed this change still finds the person, and does not take them for deleted.
+
+The `modifiedCount` of the schedules does not change here either: the students, professors and groups also have the schedules, and with a higher one the next resync would update them all again.
 
 The users keep their schools (the memberships), and the resync of a school updates only its own users. A deleted school has no resync anymore, so the Portal School does this part: it looks for the users that still have a school that does not exist, removes this membership, and removes the users that were invited only to that school and never logged in.
 
@@ -1419,7 +1433,7 @@ curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_I
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`, the modes `src/services/config.services.<mode>.js`, the config of each service `src/services/<service>/<service>.config.js`                                                                          |
 | The processes and the gateway (several processes)             | `src/gateway/` (`node gateway <mode>`), `tools/local/processes.sh` (on this machine), `tools/dockers/` and the `*.Dockerfile` of each service, cluster (`tools/dockers/clusters/`) and the gateway (in containers), `tools/kubernetes/` (in Kubernetes) |
 | The cache | `src/services/cache/` (the sessions and the users, in the process that reads them), `src/core/utils/cache.utils.js` (the limits), `src/core/utils/db-change-stream.utils.js` (the changes of the database) |
-| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (only the schools of the users, the groups of the students, the classes of the students, professors and schedules, the locations of the schedules, and the schedules of the students, professors and groups for now, the others are placeholders) |
+| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (only the schools of the users, the groups of the students, the classes of the students and professors, the schedules of the students, professors and groups, and all the references of the schedules for now, the others are placeholders) |
 | The hashes of the passwords | `src/services/users-auth/users-local-auth.service.js`, `src/core/utils/queue.utils.js` (only some at the same time, the next ones wait) |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                                                                                                                                                                                       |
 | Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                                                                                                                                                                                 |
