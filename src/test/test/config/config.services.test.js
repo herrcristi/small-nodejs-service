@@ -586,7 +586,7 @@ describe('Config Services', function () {
         config: GroupsConfig,
         rest: GroupsRest,
         subscribers: [StudentsRest, SchedulesRest],
-        fields: ['schedules'], // not the students of the group: they can be very many
+        fields: [], // not its students, they can be very many, and not its schedules, no service keeps them
         fieldsBySubscriber: { schedules: [] },
       },
       {

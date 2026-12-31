@@ -29,14 +29,6 @@ describe('Resync Groups', function () {
   const getStudents = (count) => Array.from({ length: count }, (_, i) => ({ id: `student${i}`, modifiedCount: i }));
   const getIDs = (objs) => objs.map(({ id }) => id);
 
-  // the groups given to the resync service, for their students
-  const getStarted = () =>
-    ResyncRest.startResync.args.map(([serviceName, subscribers, groups]) => [
-      serviceName,
-      subscribers.map((subscriber) => subscriber.serviceName),
-      getIDs(groups),
-    ]);
-
   before(async function () {});
 
   beforeEach(async function () {
@@ -195,50 +187,5 @@ describe('Resync Groups', function () {
     enumAll.resolves(error);
     chai.expect((await resync({})).state).to.equal('failed');
     chai.expect(SchedulesRest.enumAll.callCount).to.equal(1);
-  }).timeout(10000);
-
-  /**
-   * the schedules of some groups changed: the resync service is asked to update their students, that keep the schedules of
-   * their groups; also of the groups that lost a deleted schedule, and after a failure
-   */
-  it('should resync the students of the groups whose schedules changed', async () => {
-    const { putManyReferences, deleteManyReferences } = DbOpsUtils;
-    const algebra = { id: 'algebra', name: 'Algebra', modifiedCount: 2 };
-    const someSchedules = { referenceServiceName: 'schedules', referenceIDs: ['algebra', 'deleted1', 'deleted2'] };
-
-    // some schedules: chess and go have an older algebra, music lost a deleted one
-    SchedulesRest.getAllByIDs.resolves({ status: 200, value: [{ ...algebra, groups: [{ id: 'chess' }] }] });
-    putManyReferences.resolves({ status: 200, value: 2, ids: ['chess', 'go'] });
-    chai.expect((await resync(someSchedules)).state).to.equal('success');
-    chai.expect(getStarted()).to.deep.equal([
-      ['groups', ['students'], ['chess', 'go']],
-      ['groups', ['students'], ['music']],
-    ]);
-
-    // the students see that these groups changed
-    const [, ref, referencedSchedules, , { increaseModifiedCount }] = putManyReferences.firstCall.args;
-    chai.expect([ref.fieldName, increaseModifiedCount]).to.deep.equal(['schedules[]', true]);
-    chai.expect(referencedSchedules).to.deep.equal([{ objInfo: algebra, targetsIDs: ['chess'] }]);
-    chai.expect(deleteManyReferences.firstCall.args[4]).to.equal(undefined); // its modifiedCount is increased
-
-    // all the schedules
-    ResyncRest.startResync.resetHistory();
-    SchedulesRest.enumAll.onFirstCall().resolves({ status: 200, value: [algebra] });
-    chai.expect((await resync({})).state).to.equal('success');
-    chai.expect(getStarted()).to.deep.equal([['groups', ['students'], ['chess', 'go']]]);
-
-    // the second deleted schedule fails: the group that lost the first one still follows
-    ResyncRest.startResync.resetHistory();
-    putManyReferences.resolves({ status: 200, value: 0, ids: [] }); // no group has an older one
-    deleteManyReferences.resetHistory();
-    deleteManyReferences.onSecondCall().resolves(error);
-    chai.expect((await resync(someSchedules)).state).to.equal('failed');
-    chai.expect(getStarted()).to.deep.equal([['groups', ['students'], ['music']]]);
-
-    // the resync service can not be called: the groups are right, the work has not failed
-    deleteManyReferences.onSecondCall().resolves({ status: 200, value: 0, ids: [] });
-    deleteManyReferences.resetHistory();
-    ResyncRest.startResync.resolves(error);
-    chai.expect((await resync(someSchedules)).state).to.equal('success');
   }).timeout(10000);
 });

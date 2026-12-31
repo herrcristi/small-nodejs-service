@@ -70,7 +70,7 @@ describe('Students References Service', function () {
 
     // the groups: the fields that a student keeps and the ids of their students, 100 groups at a time, on the primary
     const [query, , , options] = stubGroups.firstCall.args;
-    const fields = 'id,name,type,description,status,schedules,createdTimestamp,modifiedCount,students.id';
+    const fields = 'id,name,type,description,status,createdTimestamp,modifiedCount,students.id';
     chai.expect(query).to.equal(`projection=${fields}`);
     chai.expect(options).to.deep.equal({ chunkSize: 100, readPreference: DbOpsUtils.Constants.ReadPrimary });
 

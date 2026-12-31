@@ -4,7 +4,6 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
-const ResyncRest = require('../../../services/rest/resync.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const GroupsReferencesService = require('../../../services/groups/groups.references.service.js');
 const ProfessorsReferencesService = require('../../../services/professors/professors.references.service.js');
@@ -28,7 +27,13 @@ describe('Resync Schedules', function () {
     // the students are updated some at a time, and the job after each time: one update more
     { name: 'students', service: StudentsReferencesService, chunkSize: 100, updatesCount: 3 },
     { name: 'professors', service: ProfessorsReferencesService, chunkSize: 1000, updatesCount: 2 },
-    { name: 'groups', service: GroupsReferencesService, chunkSize: 1000, updatesCount: 2 },
+    {
+      name: 'groups',
+      service: GroupsReferencesService,
+      chunkSize: 1000,
+      updatesCount: 2,
+      deleteOptions: { keepModifiedCount: true }, // the students and the schedules reference the groups too
+    },
   ];
 
   // a schedule with two objects of the target service in its list
@@ -44,7 +49,6 @@ describe('Resync Schedules', function () {
     sinon.stub(ProfessorsReferencesUsersService, 'resyncAllUsers').resolves({ status: 200, value: 0 });
     sinon.stub(ClassesRest, 'enumAll').resolves(none);
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
-    sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] }); // the students of the changed groups (resync.groups.test.js)
   });
 
   afterEach(async function () {
@@ -112,7 +116,7 @@ describe('Resync Schedules', function () {
    * only some schedules, by their ids: the ones that are not found were deleted
    */
   it('should resync some schedules', async () => {
-    for (const { name, service, chunkSize, updatesCount } of targets) {
+    for (const { name, service, chunkSize, updatesCount, deleteOptions } of targets) {
       // stub
       const stubByIDs = sinon.stub(SchedulesRest, 'getAllByIDs').resolves(none);
       stubByIDs.onCall(0).resolves({ status: 200, value: [getSchedule(name)] });
@@ -136,6 +140,7 @@ describe('Resync Schedules', function () {
       chai.expect(stubPut.firstCall.args[2]).to.deep.equal([{ objInfo: chess, targetsIDs: ['one', 'two'] }]);
       chai.expect(stubPut.firstCall.args[4].filter.lastModifiedTimestamp.$not.$gte).to.be.a('string');
       chai.expect(stubDelete.args.map(([, , { id }]) => id)).to.deep.equal(deletedIDs);
+      chai.expect(stubDelete.firstCall.args[4], name).to.deep.equal(deleteOptions);
 
       [stubByIDs, stubPut, stubDelete].forEach((stub) => stub.restore());
     }

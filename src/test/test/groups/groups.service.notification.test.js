@@ -127,7 +127,7 @@ describe('Groups Service', function () {
   /**
    * schedules notification: a schedule is added to the groups it lists, removed from the others, and where it is
    * referenced it is updated; a deleted schedule is removed from all the groups
-   * the students keep the schedules of their groups: the resync service updates the students of the changed groups
+   * nothing is notified: no other service keeps the schedules of the groups
    */
   it('should follow the schedules of the groups', async () => {
     // stub
@@ -138,12 +138,6 @@ describe('Groups Service', function () {
     const stubUpdateReferences = sinon
       .stub(DbOpsUtils, 'updateManyReferences')
       .resolves({ status: 200, value: 1, ids: ['group4'] });
-    const getStarted = () =>
-      ResyncRest.startResync.args.map(([serviceName, subscribers, groups]) => [
-        serviceName,
-        subscribers.map((subscriber) => subscriber.serviceName),
-        groups.map(({ id }) => id),
-      ]);
 
     // call: the first one lists its groups, the second one is only referenced, the third one was deleted
     const listed = { id: 'schedule1', name: 'Mathematics Monday', groups: [{ id: 'group1' }, { id: 'group2' }] };
@@ -160,22 +154,8 @@ describe('Groups Service', function () {
     chai.expect(stubUpdateReferences.callCount).to.equal(2);
     chai.expect(stubRemove.secondCall.args[2]).to.deep.equal({ id: 'schedule3' });
 
-    // check: the groups that got it, lost it, or had an older one: one call for all of them, only for the students
-    const changedIDs = ['group1', 'group2', 'group3', 'group4'];
-    chai.expect(getStarted()).to.deep.equal([['groups', ['students'], changedIDs]]);
-    chai.expect(GroupsRest.raiseNotification.callCount).to.equal(0);
-
-    // case: no group changed (a late notification of an older change): the students are not updated
-    ResyncRest.startResync.resetHistory();
-    stubAdd.resolves({ status: 200, value: 0 });
-    stubRemove.onCall(2).resolves({ status: 200, value: 0, ids: [] });
-    stubUpdateReferences.onCall(2).resolves({ status: 200, value: 0, ids: [] });
-    const late = { serviceName: 'schedules', modified: [listed] };
-    chai.expect(await GroupsReferencesService.notification(late, _ctx)).to.deep.equal({ status: 200, value: true });
-    chai.expect(getStarted()).to.deep.equal([]);
-
-    // case: the resync service can not be called: the groups are right, it is not a failure of the notification
-    ResyncRest.startResync.resolves(fail);
+    // check: nothing else is called
+    chai.expect(GroupsRest.raiseNotification.callCount + ResyncRest.startResync.callCount).to.equal(0);
 
     // case: only one kind of change
     const resRemoved = await GroupsReferencesService.notification(
@@ -189,8 +169,8 @@ describe('Groups Service', function () {
     );
     chai.expect(resModified).to.deep.equal({ status: 200, value: true });
 
-    // case: failures (the calls so far: 5 removals)
-    stubRemove.onCall(5).resolves(fail);
+    // case: failures (the calls so far: 4 removals)
+    stubRemove.onCall(4).resolves(fail);
     chai
       .expect(await GroupsReferencesService.notification({ serviceName: 'schedules', removed: [deleted] }, _ctx))
       .to.deep.equal(fail);

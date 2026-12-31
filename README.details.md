@@ -598,7 +598,7 @@ raiseNotification: async (notificationType, objs, _ctx) => {
 },
 ```
 
-Only the classes, the groups (for their students), a changed school (for its users), and more than 100 schedules changed together, are [given to the resync service first](#changes-that-very-many-objects-reference); the other wrappers only notify. The groups service also gives it the groups whose schedules changed, [for their students](#the-schedules-of-a-group-in-its-students). The notification of a group does not have its students, because they can be very many.
+Only the classes, the groups (for their students), a changed school (for its users), and more than 100 schedules changed together, are [given to the resync service first](#changes-that-very-many-objects-reference); the other wrappers only notify. The notification of a group has neither its students, because they can be very many, nor its schedules, because [no other service keeps them](#the-schedules-of-a-group).
 
 **3. What happens on receipt?** The subscriber's `notification` handler calls the handler of that source (`onClassesNotification`, `onUsersNotification`, ...), which says what it does (they are next to `<service>.references.service.js`, one file for each source: `schedules.references.classes.service.js`): for example the schedules update a modified class where they reference it and keep a deleted one, marked `deleted` (its name stays, so the schedule still shows what it was); the students take a schedule that lists them and leave a schedule that does not list them anymore. A referenced object is updated only when it is older than the change: the same record (the same `createdTimestamp`) with a smaller or missing `modifiedCount`, or a record created again with the same id (another `createdTimestamp`, for example an account created again by an invitation); one `updateMany` for each changed record and reference (`DbOpsUtils.updateManyReferences`, and the matching add and delete helpers). The service then notifies the records whose referenced objects changed, so the objects that reference them follow: a user changes its students, a student changes its groups, a group changes its schedules, and a schedule changes its groups, then the students of these groups. A change that comes back to a service through a cycle finds its referenced objects up to date, so nothing is updated and the chain stops.
 
@@ -632,7 +632,7 @@ Examples from this project:
 - A class rename updates the class where it is referenced: in schedules, students, and professors, a moment after the answer (see [below](#changes-that-very-many-objects-reference)).
 - A change of a student (for example its classes, or its status when it leaves the school) updates it where it is referenced: in groups and schedules.
 - A rename of a user updates its students, professors and admins, then the groups and the schedules that keep those students.
-- A change of a schedule updates it in its professors, in its groups and in the students that were added to it, then, a moment after the answer, [in the students of its groups](#the-schedules-of-a-group-in-its-students).
+- A change of a schedule updates it in its professors, in its groups and in the students that were added to it. The students of its groups do not keep it: [it is read with the group](#the-schedules-of-a-group).
 - A deleted class or location stays in the schedules that use it, marked `deleted`, with its name (a schedule keeps its class). A deleted group, professor or student is removed from the lists that have it.
 - A school rename or status change updates the school memberships stored in every user. That is why the login response and the tenant selector need no school lookup.
 
@@ -720,8 +720,6 @@ The `modifiedCount` of the schedules does not change here either: the students, 
 
 The students of the groups are done in the same way, going through the groups, and a group is written once also when many of its students changed.
 
-The groups are the only ones that get a higher `modifiedCount` in a resync, and only when their schedules changed: the students of these groups [have to follow](#the-schedules-of-a-group-in-its-students).
-
 The users keep their schools (the memberships), and the resync of a school updates only its own users. A deleted school has no resync anymore, so the Portal School does this part: it looks for the users that still have a school that does not exist, removes this membership, and removes the users that were invited only to that school and never logged in.
 
 The students, professors and admins are the users that have this role in the school, so they are created and removed too, not only updated. The students service, for example, reads its students and their users, 1000 at a time, and compares them:
@@ -785,35 +783,30 @@ PUT /classes/math  -> the class is saved, the resync service has its id -> 200 (
 - When the resync service can not be called (it is stopped), the subscribers are notified in the request, like before, so the change is not lost. For a group, the students service then reads the ids of its students from the groups service.
 - Only one work at a time calls a service of a school: a change that is made while the students of the school are resynced waits for their end, and the professors and the schedules have it at once.
 
-#### The schedules of a group, in its students
+#### The schedules of a group
 
-A schedule has its groups, and the students that were added to it one by one (extra: they can also be in its groups, it does not matter). It does not have the students of its groups: with them, a schedule of a group of 20,000 students would have 6.6 MB, now it has less than 3 KB. The UI reads them with the groups when the details of a schedule are opened.
+A schedule has its groups, and the students that were added to it one by one (extra: they can also be in its groups, it does not matter). A group has its schedules. The long lists are not repeated in the other objects:
 
-A student has both, each in its place:
+- a schedule does not have the students of its groups: with them, a schedule of a group of 20,000 students would have 6.6 MB, now it has less than 3 KB
+- a student does not have the schedules of its groups: with them, a student whose group has 100 schedules would have 44 KB, now it has 2 KB, and each change of a schedule would be written in all the students of its groups
 
 ```js
-// jane is in the group chess, and was also added to the schedule geometry
-{
-  id: 'jane',
-  groups: [{ id: 'chess', name: 'Chess', schedules: [{ id: 'algebra', name: 'Algebra', class: { ... } }] }], // of its groups
-  schedules: [{ id: 'geometry', name: 'Geometry', class: { ... } }], // where it was added
-}
+// jane is in the group chess, which has the schedule algebra; jane was also added to the schedule geometry
+{ id: 'jane', groups: [{ id: 'chess', name: 'Chess' }], schedules: [{ id: 'geometry', name: 'Geometry', class: { ... } }] }
+{ id: 'chess', students: [{ id: 'jane', ... }], schedules: [{ id: 'algebra', name: 'Algebra', class: { ... } }] }
+{ id: 'algebra', groups: [{ id: 'chess', name: 'Chess' }], students: [] }
 ```
 
-So a change of a schedule goes through its groups, and the resync service does the last step, because a group can have very many students:
+Who needs them reads the groups, by their ids:
 
 ```text
-PUT /schedules/algebra  -> the schedule is saved, its professors, groups and added students are notified
-the groups service:        chess has algebra -> updated, its modifiedCount is increased, the resync service has its id
-                        -> 200 (about 0.1 s)
-the students service:      jane and mary have chess -> their group gets the schedules of chess (2 s for 20,000 students)
+the schedules of jane:      GET /students/jane                               -> its groups (chess) and its own schedules (geometry)
+                            GET /groups?id=chess&projection=id,schedules     -> the schedules of its groups (algebra)
+the students of algebra:    GET /schedules/algebra                           -> its groups (chess) and its own students
+                            GET /groups?id=chess&projection=id,students      -> the students of its groups (jane)
 ```
 
-- The students take only a newer group, so the groups service increases the `modifiedCount` of a group whose schedules changed, also in a resync. It does not go on forever: a resync keeps the `modifiedCount` of the students and of the schedules, so the groups have nothing new to take from them.
-- When many groups change with one database call, they are found by the uuid of the change (`lastChangedUuid`, indexed), not by its time: the clocks of two machines are not the same.
-- A group that is edited (its name, its students) is given to the resync service in the same way: its students get it with its schedules.
-- Each student has all the schedules of its groups, so it is large when a group has many schedules: 44 KB with 100 schedules. The students are updated 10,000 at most in one database call (`StudentsConstants.ResyncStudentsChunkSize`), because a call has 30 seconds.
-- When the resync service can not be called, the group has the schedule but its students do not have it yet: the regular resync of the school finds the newer group.
+A change of a schedule is written in its groups before the answer, so these reads have it at once.
 
 #### Caveats
 
@@ -1004,21 +997,6 @@ Every request is authorized with its session and its user, so these two are cach
 - **Several pods of a process.** Each pod has its own cache and follows the change stream itself. The requests of a session go to the same pod, so they use the same cache.
 
 The MongoDB of `npm run up` was a single server in the earlier versions. After an update, `npm run down` and `npm run up` create it again as a replica set of one member over the same data.
-
-#### Upgrade of an existing database
-
-The services create the new indexes at their start, and a new field of a reference comes with the next change or with a resync. What a version removes from the database has a script in [tools/database/](tools/database/). Run it once, while the services are stopped, before the start of the new version (after a backup):
-
-| Script | When |
-| --- | --- |
-| `schedules-without-groups-students.js` | The database was used by a version whose schedules had the students of their groups. It removes these lists from the schedules, with their index, and gives a new version to the groups. After the start a portal admin resyncs all the schools (the button of the list of the schools): it puts the schedules of the groups in their students |
-
-```sh
-# the url of the database, with its name (SMALL_API_DATABASE_DB)
-mongosh "mongodb://<user>:<password>@localhost:27017/<name>?authSource=admin" --file tools/database/schedules-without-groups-students.js
-```
-
-Without this script the services work, but the schedules keep the old lists with the emails of the students, and a student that reads its schedules with the API gets them.
 
 ### Tests
 
@@ -1343,7 +1321,7 @@ curl --cookie cookies.txt -H "x-tenant-id: $TENANT_ID" \
 
 ### Schedules
 
-A schedule belongs to one class and can refer to professors, groups, and students. Its `students` are the ones that are added to it besides its groups; the students of its groups are read with the groups (`GET /groups?id=<ids>&projection=id,students`), and they have the schedule [inside their group](#the-schedules-of-a-group-in-its-students). Each schedule time includes an ISO timestamp, frequency, location ID, and optional status. Supported frequencies are `once`, `weekly`, `biWeekly`, and `monthly`.
+A schedule belongs to one class and can refer to professors, groups, and students. Its `students` are the ones that are added to it besides its groups; the students of its groups are read with the groups (`GET /groups?id=<ids>&projection=id,students`), and these students find the schedule [in their group](#the-schedules-of-a-group). Each schedule time includes an ISO timestamp, frequency, location ID, and optional status. Supported frequencies are `once`, `weekly`, `biWeekly`, and `monthly`.
 
 ```js
 await Api.getSchedules('limit=20&skip=0');
