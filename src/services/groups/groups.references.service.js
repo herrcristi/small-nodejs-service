@@ -2,8 +2,7 @@
  * Groups references service: what the groups do when the objects of the other services change
  * a group keeps its students and its schedules
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (only the schedules for
- *   now)
+ * - resync: some notifications were lost, the resync service asks to update the references
  * the references, with the fields that are kept, are in GroupsService.getReferences
  * what the groups do for each of these services is in its own file: groups.references.<service>.service.js
  */
@@ -24,41 +23,55 @@ const GroupsReferencesSchoolsService = require('./groups.references.schools.serv
 
 const Private = {
   /**
-   * resync all the references of all the groups (the regular resync): only their schedules for now
+   * resync all the references of all the groups (the regular resync)
    * each reference comes from another service: when one of them fails (it is stopped), the others are still updated,
    * and the first failure is returned at the end
    * job: the job of the work (JobsUtils.startJob)
    * returns { status, value: count of the changes } or { status, error }
    */
   resyncAll: async (job, _ctx) => {
+    const rStudents = await GroupsReferencesStudentsService.resyncAllStudents(job, _ctx);
+    if (rStudents.status === JobsUtils.Constants.EndedStatus) {
+      return rStudents; // the job was cancelled
+    }
+
     const rSchedules = await GroupsReferencesSchedulesService.resyncAllSchedules(job, _ctx);
 
-    const failure = [rSchedules].find((r) => r.error);
+    const failure = [rStudents, rSchedules].find((r) => r.error);
     if (failure) {
       return failure;
     }
 
-    return { status: 200, value: rSchedules.value };
+    return { status: 200, value: rStudents.value + rSchedules.value };
   },
 
   /**
    * update the groups that reference some changed objects of another service
    * job: the job of the work (JobsUtils.startJob)
-   * referencesInfo: { referenceServiceName, referenceIDs } the service that has the changed objects, and their ids;
+   * referencesInfo: { referenceServiceName, referenceIDs, previousIDs? } the service that has the changed objects,
+   *   their ids, and the previous ids of the ones that got another id
    *   {}: all the references of the groups (the regular resync)
    * returns { status, value: count of the changes } or { status, error }
    */
   onResync: async (job, referencesInfo, _ctx) => {
-    const { referenceServiceName, referenceIDs } = referencesInfo;
+    const { referenceServiceName, referenceIDs = [], previousIDs = [] } = referencesInfo;
+    // the students: the groups can still have the previous id
+    // example: [{ id: 'jane', previousID: 'old1' }] -> ['jane', 'old1']
+    const allIDs = [...referenceIDs, ...previousIDs.map(({ previousID }) => previousID)];
     switch (referenceServiceName) {
       case undefined:
         return await Private.resyncAll(job, _ctx);
+
+      case StudentsRest.Constants.ServiceName:
+        return await GroupsReferencesStudentsService.onStudentsResync(job, allIDs, _ctx);
 
       case SchedulesRest.Constants.ServiceName:
         return await GroupsReferencesSchedulesService.onSchedulesResync(job, referenceIDs, _ctx);
 
       default:
-        console.log(`\n${GroupsConstants.ServiceName}: the resync of ${referenceServiceName} is not implemented yet`);
+        console.log(
+          `\n${GroupsConstants.ServiceName}: the resync of ${referenceServiceName} is ignored (no reference to it)`
+        );
         return { status: 200, value: 0 };
     }
   },
@@ -121,7 +134,6 @@ const Public = {
    *     previousIDs: the ones of them that got another id
    *     without them: all the groups (the regular resync)
    * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
-   * only the schedules of the groups are updated for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {

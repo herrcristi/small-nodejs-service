@@ -148,23 +148,4 @@ describe('DB-Ops Utils', function () {
     chai.expect(collection.updateMany.args[0][0]).to.deep.equal({ $and: [filter, { id: { $in: ['S2'] } }] });
     chai.expect(res).to.deep.include({ status: 200, value: 1, ids: ['S2'] });
   }).timeout(10000);
-
-  /**
-   * getAllByReference: the objects that reference an object
-   */
-  it('should get all the objects that have a reference of an object', async () => {
-    // stub: the database (a cursor)
-    const cursor = { toArray: sinon.stub().resolves([{ id: 'S1' }]) };
-    ['project', 'sort', 'skip', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
-    const collection = { find: sinon.stub().returns(cursor) };
-
-    // call: the students with the user U1 (a single reference) and the groups with the student S1 (an array)
-    const res = await DbOpsUtils.getAllByReference({ ...config, collection }, { fieldName: 'user' }, 'U1', {}, _ctx);
-    await DbOpsUtils.getAllByReference({ ...config, collection }, { fieldName: 'students[]' }, 'S1', {}, _ctx);
-
-    // check: the filters, and the objects
-    chai.expect(collection.find.args[0][0]).to.deep.equal({ 'user.id': 'U1' });
-    chai.expect(collection.find.args[1][0]).to.deep.equal({ 'students.id': 'S1' });
-    chai.expect(res.value).to.deep.equal([{ id: 'S1' }]);
-  }).timeout(10000);
 });

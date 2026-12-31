@@ -162,7 +162,16 @@ const Public = {
       {
         fieldName: 'groups[]',
         service: GroupsRest,
-        projection: { id: 1, name: 1, type: 1, description: 1, status: 1, createdTimestamp: 1, modifiedCount: 1 },
+        projection: {
+          id: 1,
+          name: 1,
+          type: 1,
+          description: 1,
+          status: 1,
+          schedules: 1, // the ones that the student has by this group; schedules[]: the ones where it is added itself
+          createdTimestamp: 1,
+          modifiedCount: 1,
+        },
       },
       {
         fieldName: 'schedules[]',
@@ -587,7 +596,7 @@ const Public = {
     for (const trace of rTraces.value) {
       console.log(`\n${StudentsConstants.ServiceName}: link the trace ${trace.id} to the user ${objInfo.userID}`);
       const projection = BaseServiceUtils.getProjection(config, _ctx); // combined default projection + notifications.projection
-      // previousID: a schedule that still has it (its notification was lost) gets the new id by a resync
+      // previousID: a group or a schedule that still has it (its notification was lost) gets the new id by a resync
       const linked = { id: objInfo.userID, 'user.id': objInfo.userID, previousID: trace.id };
       const r = await DbOpsUtils.put(config, trace.id, linked, projection, _ctx);
       if (r.error) {

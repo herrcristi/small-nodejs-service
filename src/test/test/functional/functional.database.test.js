@@ -1244,14 +1244,6 @@ describe('Database Functional', function () {
     // call: the reads with and without the primary
     const resOne = await DBOpsUtils.getOne(config, 'O1', projection, _ctx, readPrimary);
     const resIDs = await DBOpsUtils.getAllByIDs(config, ['O1'], projection, _ctx, readPrimary);
-    const resRef = await DBOpsUtils.getAllByReference(
-      config,
-      { fieldName: 'user' },
-      'U1',
-      projection,
-      _ctx,
-      readPrimary
-    );
     const resCount = await DBOpsUtils.getAllCount(config, { filter: { id: 'O1' } }, _ctx, readPrimary);
     const resAny = await DBOpsUtils.getOne(config, 'O1', projection, _ctx);
 
@@ -1259,15 +1251,12 @@ describe('Database Functional', function () {
     for (const res of [resOne, resAny]) {
       chai.expect(res.value).to.deep.equal({ id: 'O1', name: 'Jane Smith' });
     }
-    for (const res of [resIDs, resRef]) {
-      chai.expect(res.value).to.deep.equal([{ id: 'O1', name: 'Jane Smith' }]);
-    }
+    chai.expect(resIDs.value).to.deep.equal([{ id: 'O1', name: 'Jane Smith' }]);
     chai.expect(resCount.value).to.equal(1);
     chai
       .expect(readOptions)
       .to.deep.equal([
         { findOne: { projection, readPreference: 'primary', maxTimeMS } },
-        { find: { readPreference: 'primary', maxTimeMS } },
         { find: { readPreference: 'primary', maxTimeMS } },
         { countDocuments: { readPreference: 'primary', maxTimeMS } },
         { findOne: { projection, maxTimeMS } },
@@ -1665,6 +1654,24 @@ describe('Database Functional', function () {
     students[1].groups = [chessNext];
     students[3].groups = [chessNext];
     chai.expect(await getStudents()).to.deep.equal(students);
+
+    // several older ones of the same object are one change; the changed objects get a higher modifiedCount, and their
+    // ids are returned
+    const newGroups = [
+      { objInfo: { ...chessNext, name: 'Chess team', modifiedCount: 7 } },
+      { objInfo: { ...music, name: 'Songs', modifiedCount: 2 } },
+    ];
+    await collection.updateOne({ id: 'mary' }, { $push: { groups: music } });
+    const changed = { increaseModifiedCount: true };
+    const resChanged = await DBOpsUtils.putManyReferences(config, ref, newGroups, _ctx, changed);
+    chai
+      .expect([resChanged.status, resChanged.value, resChanged.ids])
+      .to.deep.equal([200, 3, ['emily', 'jane', 'mary']]);
+    const [emily, jane, john, mary] = await getStudents();
+    chai.expect(mary.groups.map(({ name }) => name)).to.deep.equal(['Chess team', 'Songs']);
+    chai.expect([emily, jane, john, mary].map((obj) => obj.modifiedCount)).to.deep.equal([2, 2, 1, 2]);
+    const resUnchanged = await DBOpsUtils.putManyReferences(config, ref, newGroups, _ctx, changed);
+    chai.expect([resUnchanged.value, resUnchanged.ids]).to.deep.equal([0, []]);
 
     // nothing to change
     const resNone = await DBOpsUtils.putManyReferences(config, ref, [], _ctx);

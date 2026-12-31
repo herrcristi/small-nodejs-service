@@ -58,15 +58,6 @@ const Private = {
   },
 
   /**
-   * the filter of the objects of at least one of these filters (none: nothing is seen)
-   * example: [{ 'students.id': 'jane' }, { 'groups.students.id': 'jane' }]
-   *   returns { $or: [{ 'students.id': 'jane' }, { 'groups.students.id': 'jane' }] }
-   */
-  getAnyOf: (filters) => {
-    return filters.length ? { $or: filters } : Private.Nothing;
-  },
-
-  /**
    * the schedules where the current user is a professor, with these fields (one read of the schedules)
    * example: david asks for 'id,groups.id'
    *   returns { status: 200, value: [{ id: 'math', groups: [{ id: 'A' }] }] }
@@ -91,30 +82,43 @@ const Private = {
   },
 
   /**
-   * the schedules where the current user is a student, with these fields: the ones where it is added (an extra student),
-   * or one of its groups is; they are taken from its own record (one read of the students, one of the schedules)
-   * example: jane asks for 'professors.id'
-   *   its record is { id: 'jane', groups: [{ id: 'A' }], schedules: [] }
-   *   the schedules with the id [] or with one of the groups ['A']: math
-   *   returns { status: 200, value: [{ professors: [{ id: 'david' }] }] }
+   * the filters of the schedules where the current user is a student: the ones where it is added (an extra student), and
+   * the ones of its groups; a schedule does not have the students of its groups, so the groups are taken from the record
+   * of the student (one read of the students)
+   * example: jane asks, its record is { id: 'jane', groups: [{ id: 'A' }], schedules: [] }
+   *   returns { status: 200, value: [{ 'students.id': 'jane' }, { 'groups.id': { $in: ['A'] } }] }
+   * returns { status, value: [ filters ] } or { status, error }
    */
-  getStudentSchedules: async (fields, _ctx) => {
-    // its record: the schedules where it is added, and its groups (none: it is not a student of the school yet)
-    const rStudent = await StudentsRest.getOne(_ctx.userID, { 'schedules.id': 1, 'groups.id': 1 }, _ctx);
+  getStudentSchedulesFilters: async (_ctx) => {
+    const rStudent = await StudentsRest.getOne(_ctx.userID, { 'groups.id': 1 }, _ctx);
     if (rStudent.status === 404) {
-      return { status: 200, value: [] };
+      return { status: 200, value: [] }; // it is not a student of the school yet
     }
     if (rStudent.error) {
       return rStudent;
     }
-    const schedulesIDs = CommonUtils.getValues(rStudent.value, 'schedules.id');
+
     const groupsIDs = CommonUtils.getValues(rStudent.value, 'groups.id');
-    if (!schedulesIDs.length && !groupsIDs.length) {
+    return { status: 200, value: [{ 'students.id': _ctx.userID }, { 'groups.id': { $in: groupsIDs } }] };
+  },
+
+  /**
+   * the schedules where the current user is a student, with these fields (one read of the students, one of the
+   * schedules)
+   * example: jane asks for 'professors.id': math, by its group A
+   *   returns { status: 200, value: [{ professors: [{ id: 'david' }] }] }
+   */
+  getStudentSchedules: async (fields, _ctx) => {
+    const rFilters = await Private.getStudentSchedulesFilters(_ctx);
+    if (rFilters.error) {
+      return rFilters;
+    }
+    if (!rFilters.value.length) {
       return { status: 200, value: [] };
     }
 
-    // the schedules with one of these ids, or with one of these groups (the ids are written as JSON: they stay texts)
-    const filter = { $or: [{ id: { $in: schedulesIDs } }, { 'groups.id': { $in: groupsIDs } }] };
+    // the ids are written as JSON: they stay texts
+    const filter = { $or: rFilters.value };
     const search = `filter=${encodeURIComponent(JSON.stringify(filter))}&projection=${fields}`;
     return await SchedulesRest.getAll(search, _ctx);
   },
@@ -186,7 +190,6 @@ const Private = {
       'groups.students': ['user.email'],
       'schedules.professors': ['user.email'],
       'schedules.students': ['user.email'],
-      'schedules.groups.students': ['user.email'],
     };
   },
 };
@@ -222,7 +225,10 @@ const Students = {
       filters.push({ 'schedules.id': { $in: schedulesIDs } }, { 'groups.id': { $in: uniqueGroupsIDs } });
     }
 
-    return { status: 200, value: Private.getAnyOf(filters) };
+    // the objects of at least one of the filters; without filters (another role) nothing is seen
+    const filter = filters.length ? { $or: filters } : Private.Nothing;
+
+    return { status: 200, value: filter };
   },
 
   /**
@@ -322,7 +328,10 @@ const Groups = {
       filters.push({ id: { $in: rGroups.value } });
     }
 
-    return { status: 200, value: Private.getAnyOf(filters) };
+    // the objects of at least one of the filters; without filters (another role) nothing is seen
+    const filter = filters.length ? { $or: filters } : Private.Nothing;
+
+    return { status: 200, value: filter };
   },
 
   /**
@@ -378,7 +387,7 @@ const Groups = {
 const Schedules = {
   /**
    * the filter of the schedules that the caller sees
-   * returns { status, value: filter }
+   * returns { status, value: filter } or { status, error }
    */
   getFilter: async (_ctx) => {
     const filters = [];
@@ -390,19 +399,27 @@ const Schedules = {
     }
 
     // a student: the schedules where it is a student, or one of its groups is
-    // example: jane asks: { 'students.id': 'jane' } (none) or { 'groups.students.id': 'jane' } (math, by its group A)
+    // example: jane asks: { 'students.id': 'jane' } (none) or { 'groups.id': { $in: ['A'] } } (math, by its group A)
     if (Private.hasRole(_ctx, Student)) {
-      filters.push({ 'students.id': _ctx.userID }, { 'groups.students.id': _ctx.userID });
+      const rFilters = await Private.getStudentSchedulesFilters(_ctx);
+      if (rFilters.error) {
+        return rFilters;
+      }
+      rFilters.value.forEach((filter) => filters.push(filter));
     }
 
-    return { status: 200, value: Private.getAnyOf(filters) };
+    // the objects of at least one of the filters; without filters (another role, or a student that is not in the school
+    // yet) nothing is seen
+    const filter = filters.length ? { $or: filters } : Private.Nothing;
+
+    return { status: 200, value: filter };
   },
 
   /**
    * the fields that a search or a sort can not use: for a student, the emails of the professors and the students
    */
   getHiddenFields: (_ctx) => {
-    return Private.hasRole(_ctx, Student) ? ['professors.user.email', 'students', 'groups.students'] : [];
+    return Private.hasRole(_ctx, Student) ? ['professors.user.email', 'students'] : [];
   },
 
   /**
@@ -439,10 +456,9 @@ const Schedules = {
       Private.removeEmails(schedule.professors || [], _ctx.userID);
     }
 
-    // the other students, of the schedules and of their groups: by the setting of the school, without their emails
-    // example: jane sees math: its students [mary], the students of its group A [jane, john]
-    const groups = attended.flatMap((schedule) => schedule.groups || []);
-    return await Private.filterClassmates([...attended, ...groups], _ctx);
+    // the other students that are added to the schedules: by the setting of the school, without their emails
+    // example: jane sees math: its students [mary]
+    return await Private.filterClassmates(attended, _ctx);
   },
 };
 

@@ -582,7 +582,13 @@ describe('Config Services', function () {
         fields: ['description', 'credits', 'required'],
       },
       { config: LocationsConfig, rest: LocationsRest, subscribers: [SchedulesRest], fields: ['address'] },
-      { config: GroupsConfig, rest: GroupsRest, subscribers: [StudentsRest, SchedulesRest], fields: ['students'] },
+      {
+        config: GroupsConfig,
+        rest: GroupsRest,
+        subscribers: [StudentsRest, SchedulesRest],
+        fields: ['schedules'], // not the students of the group: they can be very many
+        fieldsBySubscriber: { schedules: [] },
+      },
       {
         config: SchedulesConfig,
         rest: SchedulesRest,
@@ -593,7 +599,7 @@ describe('Config Services', function () {
       { config: EventsConfig, rest: EventsRest, subscribers: [], fields: [] },
       { config: AdminsConfig, rest: AdminsRest, subscribers: [], fields: [] },
     ];
-    for (const { config, rest, subscribers, fields } of cases) {
+    for (const { config, rest, subscribers, fields, fieldsBySubscriber } of cases) {
       // stub
       const stubSubscribe = sinon.stub(rest, 'subscribe').resolves({ status: 200, value: true });
 
@@ -616,13 +622,13 @@ describe('Config Services', function () {
         .to.deep.equal(subscribers.map((subscriber) => subscriber.notification));
 
       // the fields they keep: { id: 1, name: 1, ..., email: 1, schools: 1 }, each one its own projection
-      const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
-      fields.forEach((field) => (projection[field] = 1));
       for (const [index, subscription] of subscriptions.entries()) {
+        const { ServiceName } = subscribers[index].Constants;
+        const projection = { ...BaseServiceUtils.Constants.DefaultProjection };
+        (fieldsBySubscriber?.[ServiceName] || fields).forEach((field) => (projection[field] = 1));
         chai.expect(subscription.projection, config.ServiceName).to.deep.equal(projection);
 
         // its name: a failed notification is saved for this service
-        const { ServiceName } = subscribers[index].Constants;
         chai.expect(subscription.serviceName, config.ServiceName).to.equal(ServiceName);
       }
       chai.expect(new Set(subscriptions.map((s) => s.projection)).size).to.equal(subscriptions.length);

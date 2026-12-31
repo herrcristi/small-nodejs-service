@@ -166,18 +166,19 @@ const Public = {
       const isUsersService = (subscriber) => subscriber.serviceName === UsersConstants.ServiceName;
       const usersSubscribers = subscribers.filter((subscriber) => isUsersService(subscriber));
       const otherSubscribers = subscribers.filter((subscriber) => !isUsersService(subscriber));
-      const notStarted = await ResyncRest.startResync(ServiceName, usersSubscribers, objs, _ctx);
-      subscribers = [...otherSubscribers, ...notStarted];
+      const rResync = await ResyncRest.startResync(ServiceName, usersSubscribers, objs, _ctx);
+
+      // when the resync service can not be called, the users service is notified too
+      subscribers = rResync.error ? Private.Subscribers : otherSubscribers;
     }
 
     // 2. the others are notified
     const config = { serviceName: ServiceName, subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
-    // 3. the subscribers that did not get the notification: the resync service calls them again now, because a school
-    // can have very many users
+    // 3. the subscribers that did not get the notification: the resync service calls them again
     if (r.error) {
-      await ResyncRest.post(r.failed, _ctx, { startResync: true });
+      await ResyncRest.post(r.failed, _ctx);
     }
 
     return r;

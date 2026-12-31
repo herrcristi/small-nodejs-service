@@ -5,6 +5,8 @@
  * (maxTimeMS, in milliseconds, given by the application): the server stops a call that runs longer and the request
  * answers 503
  */
+const { BSON } = require('mongodb');
+
 const CommonUtils = require('./common.utils.js');
 const DbOpsArrayUtils = require('./db-ops.array.utils.js');
 const TranslationsUtils = require('./translations.utils.js');
@@ -28,6 +30,13 @@ const Constants = {
 
   // how many ids are read at once (getIDs), about 2 MB
   MaxIDs: 40 * 1000,
+
+  // how many references one update has at most (putManyReferences): with more of them it is slower for each one
+  MaxUpdateObjs: 100,
+
+  // how large such an update is at most: the database takes 16 MB, and some objects are large, like a group with all
+  // its students
+  MaxUpdateSize: 8 * 1024 * 1024,
 };
 
 const Utils = {
@@ -274,6 +283,61 @@ const Utils = {
   },
 
   /**
+   * split the referenced objects of an update (getOlderReferencesUpdate) in parts of MaxUpdateObjs objects and
+   * MaxUpdateSize bytes at most; an object that is larger than it is alone in its part
+   * returns [[objects]], empty without objects
+   */
+  getUpdateChunks: (objs) => {
+    const chunks = [];
+    let chunkSize = 0;
+    for (const obj of objs) {
+      const size = BSON.calculateObjectSize(obj);
+      const chunk = chunks.at(-1);
+      if (!chunk || chunk.length === Constants.MaxUpdateObjs || chunkSize + size > Constants.MaxUpdateSize) {
+        chunks.push([obj]);
+        chunkSize = size;
+        continue;
+      }
+
+      chunk.push(obj);
+      chunkSize += size;
+    }
+
+    return chunks;
+  },
+
+  /**
+   * get the update of the older references to some objects, in a list at the top of the objects that have them
+   * fieldName: the list (groups)
+   * objsInfo: the referenced objects, with their modifiedCount
+   * returns { filter, update, arrayFilters } (updateMany of the database)
+   */
+  getOlderReferencesUpdate: (fieldName, objsInfo) => {
+    // one update for all of them, so an object is written once, also when many of its references are older
+    // example: the groups A and B
+    //   filter:       { groups: { $elemMatch: { id: { $in: ['A', 'B'] }, $or: [an older A, an older B] } } }
+    //   update:       { $set: { 'groups.$[ref0]': { id: 'A', name: 'Chess' }, 'groups.$[ref1]': { id: 'B', ... } } }
+    //   arrayFilters: [an older A (ref0), an older B (ref1)]
+    const ids = objsInfo.map((objInfo) => objInfo.id);
+    const olderFilters = [];
+    const setObj = {};
+    const arrayFilters = [];
+    for (const [index, objInfo] of objsInfo.entries()) {
+      const refName = `ref${index}`;
+      olderFilters.push({ id: objInfo.id, ...Utils.getFilterForOneObjectToUpdate('', objInfo) });
+      setObj[`${fieldName}.$[${refName}]`] = objInfo;
+      arrayFilters.push({ [`${refName}.id`]: objInfo.id, ...Utils.getFilterForOneObjectToUpdate(refName, objInfo) });
+    }
+
+    // the ids are first: in a long list only these references are compared with the older ones
+    return {
+      filter: { [fieldName]: { $elemMatch: { id: { $in: ids }, $or: olderFilters } } },
+      update: { $set: setObj },
+      arrayFilters,
+    };
+  },
+
+  /**
    * the array filters of the objects to update in arrays (see getReferencesUpdateMany): only the older versions of the
    * notified object
    * [ { 'schedules.location.id': id } ] -> [ { 'schedules.location.id': id, $or: [ ...'schedules.location.' fields ] } ]
@@ -474,17 +538,6 @@ const Public = {
       );
       return Utils.exception(e, time, _ctx);
     }
-  },
-
-  /**
-   * get all the objects that reference an object
-   * ref: { fieldName } (user, students[], schedules[].location)
-   * options: { readPreference? } the options of the read, built by the caller (see getAll), otherwise null
-   * return: { status, value } or { status, error: { message, error } }
-   */
-  getAllByReference: async (config, ref, refID, projection, _ctx, options = null) => {
-    const fieldName = ref.fieldName.replaceAll('[]', '');
-    return Public.getAll(config, { filter: { [`${fieldName}.id`]: refID }, projection }, _ctx, options);
   },
 
   /**
@@ -1126,22 +1179,28 @@ const Public = {
    * - an object that should not have the reference loses it
    * - an object that should have the reference and does not have it gets it
    * - an older reference (its modifiedCount is smaller than the one of the object) is updated
-   * only the references are changed: the modifiedCount of the objects that have them stays
+   * only the references are changed: the modifiedCount of the objects that have them stays; it is increased only when
+   * another service has to see that they changed (options.increaseModifiedCount)
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName } a list at the top of the object (groups[])
    * referencedObjs: [{ objInfo, targetsIDs? }]
    *   objInfo: the referenced object (projected), with its modifiedCount
    *   targetsIDs: the ids of all the objects that should have a reference to it; without them no object gets or loses
    *     it, only the older references are updated
-   * options: { filter? } only the objects of this filter get or lose a reference
-   * returns { status, value: count of the changes } or { status, error: { message, error } }
+   * options: { filter?, increaseModifiedCount? }
+   *   filter: only the objects of this filter get or lose a reference
+   *   increaseModifiedCount: the changed objects get a higher modifiedCount, and their ids are returned; the ids are
+   *     found by lastChangedUuid, which is written with the change, so the collection needs the index
+   *     { lastChangedUuid: 1, id: 1 }
+   * returns { status, value: count of the changes, ids } or { status, error: { message, error } }
+   *   ids: the ids of the changed objects, only with increaseModifiedCount, otherwise []
    */
   putManyReferences: async (config, ref, referencedObjs, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
 
     // the database refuses an empty write
     if (!referencedObjs.length) {
-      return { status: 200, value: 0, time: CommonUtils.getDuration(time) };
+      return { status: 200, value: 0, ids: [], time: CommonUtils.getDuration(time) };
     }
 
     //
@@ -1157,6 +1216,11 @@ const Public = {
       const extraFilter = options?.filter || {};
       const operations = [];
 
+      // what is written in each changed object, with its references
+      // example: { $set: { lastChangedUuid: 'U1' }, $inc: { modifiedCount: 1 } }
+      const lastChangedUuid = CommonUtils.uuidc();
+      const change = options?.increaseModifiedCount ? { $set: { lastChangedUuid }, $inc: { modifiedCount: 1 } } : {};
+
       for (const { objInfo, targetsIDs } of referencedObjs) {
         if (targetsIDs) {
           // 1. the objects that should not have the reference lose it (john)
@@ -1164,7 +1228,7 @@ const Public = {
           operations.push({
             updateMany: {
               filter: { $and: [withReference, extraFilter] },
-              update: { $pull: { [fieldName]: { id: objInfo.id } } },
+              update: { ...change, $pull: { [fieldName]: { id: objInfo.id } } },
             },
           });
 
@@ -1173,19 +1237,22 @@ const Public = {
           operations.push({
             updateMany: {
               filter: { $and: [withoutReference, extraFilter] },
-              update: { $push: { [fieldName]: objInfo } },
+              update: { ...change, $push: { [fieldName]: objInfo } },
             },
           });
         }
+      }
 
-        // 3. the older references are updated (jane); a newer one, that a notification has just written, stays
-        // example: { $set: { 'groups.$[groups]': { id: 'A', name: 'Chess', modifiedCount: 5 } } }
-        const { updateField, arrayFilters } = Utils.getReferencesUpdateMany(ref.fieldName, objInfo, _ctx);
+      // 3. the older references are updated (jane); a newer one, that a notification has just written, stays
+      const objsInfo = referencedObjs.map(({ objInfo }) => objInfo);
+      const chunks = Utils.getUpdateChunks(objsInfo);
+      for (const chunkObjs of chunks) {
+        const { filter, update, arrayFilters } = Utils.getOlderReferencesUpdate(fieldName, chunkObjs);
         operations.push({
           updateMany: {
-            filter: Utils.getFilterForObjectsToUpdate(ref.fieldName, objInfo),
-            update: { $set: { [updateField]: objInfo } },
-            arrayFilters: Utils.getArrayFiltersForObjectsToUpdate(arrayFilters, objInfo),
+            filter,
+            update: { ...change, $set: { ...update.$set, ...change.$set } },
+            arrayFilters,
           },
         });
       }
@@ -1193,13 +1260,20 @@ const Public = {
       // not ordered: the operations do not depend on each other
       const r = await config.collection.bulkWrite(operations, { ordered: false, maxTimeMS: config.maxTimeMS });
 
+      // the answer has no ids: the changed objects are the ones with the uuid of this change
+      let changedIDs = [];
+      if (options?.increaseModifiedCount && r.modifiedCount) {
+        const readOptions = { readPreference: Constants.ReadPrimary, maxTimeMS: config.maxTimeMS };
+        changedIDs = await Utils.getIDs(config, { lastChangedUuid }, readOptions);
+      }
+
       console.log(
         `\nDB Calling: ${config.serviceName} putManyReferences for '${ref.fieldName}' with ids ${logIDs} did ${
           r.modifiedCount
         } changes. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value: r.modifiedCount, time: CommonUtils.getDuration(time) };
+      return { status: 200, value: r.modifiedCount, ids: changedIDs, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} putManyReferences for '${
@@ -1273,7 +1347,7 @@ const Public = {
    * options: { filter?, keepModifiedCount? }
    *   filter: only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
    *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
-   * return: { status, value } or { status, error: { message, error } }
+   * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
   deleteManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
@@ -1314,7 +1388,7 @@ const Public = {
       }
 
       // update them, some at a time
-      const { value } = await Utils.updateManyInChunks(
+      const { value, ids } = await Utils.updateManyInChunks(
         config,
         { ...extraFilter, [filterField]: objInfo.id }, // schedules.location.id: ...
         update,
@@ -1330,7 +1404,7 @@ const Public = {
         )} changed ${value} objs. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
-      return { status: 200, value, time: CommonUtils.getDuration(time) };
+      return { status: 200, value, ids, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} deleteManyReferences for '${

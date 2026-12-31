@@ -85,6 +85,7 @@ describe('DB-Ops Utils', function () {
     chai.expect(res).to.deep.equal({
       status: 200,
       value: 1,
+      ids: ['own1'],
     });
   }).timeout(10000);
 
@@ -139,6 +140,7 @@ describe('DB-Ops Utils', function () {
     chai.expect(res).to.deep.equal({
       status: 200,
       value: 1,
+      ids: ['own1'],
     });
   }).timeout(10000);
 
@@ -197,6 +199,7 @@ describe('DB-Ops Utils', function () {
     chai.expect(res).to.deep.equal({
       status: 200,
       value: 1,
+      ids: ['own1'],
     });
   }).timeout(10000);
 
@@ -255,6 +258,7 @@ describe('DB-Ops Utils', function () {
     chai.expect(res).to.deep.equal({
       status: 200,
       value: 1,
+      ids: ['own1'],
     });
   }).timeout(10000);
 

@@ -95,7 +95,6 @@ const Validators = {
       'groups.name',
       'students.id',
       'students.user.name',
-      'groups.students.id',
     ], // some have index
     sort: { name: 1 },
   },
@@ -224,7 +223,6 @@ const Public = {
           type: 1,
           status: 1,
           description: 1,
-          students: 1,
           createdTimestamp: 1,
           modifiedCount: 1,
         },

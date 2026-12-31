@@ -89,10 +89,9 @@ describe('Groups Service', function () {
   }).timeout(10000);
 
   /**
-   * patch that removes members: one modified notification, with the members that stay (each subscriber removes the
-   * group only from the members that are not listed)
+   * patch that removes students: one modified notification, without the students of the group: they can be very many
    */
-  it('should patch with one modified notification when members are removed', async () => {
+  it('should patch with one modified notification when students are removed', async () => {
     const testGroups = _.cloneDeep(TestConstants.Groups);
     const testGroup = testGroups[0];
 
@@ -138,7 +137,7 @@ describe('Groups Service', function () {
           type: testGroup.type,
           status: testGroup.status,
           description: testGroup.description,
-          students: patchReq.set.students,
+          schedules: testGroup.schedules,
         },
       ]);
     });

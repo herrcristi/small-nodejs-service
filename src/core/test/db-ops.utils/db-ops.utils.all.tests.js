@@ -18,6 +18,7 @@ require('./db-ops.utils.deleteAll.test.js');
 require('./db-ops.utils.put.test.js');
 require('./db-ops.utils.putAll.test.js');
 require('./db-ops.utils.putMany.test.js');
+require('./db-ops.utils.putManyReferences.test.js');
 require('./db-ops.utils.patch.test.js');
 
 require('./db-ops.utils.addManyReferences.test.js');

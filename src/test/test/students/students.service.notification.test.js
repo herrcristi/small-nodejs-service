@@ -5,6 +5,7 @@ const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const ReferencesUtils = require('../../../core/utils/base-service.references.utils.js');
 
 const StudentsReferencesService = require('../../../services/students/students.references.service.js');
+const GroupsRest = require('../../../services/rest/groups.rest.js');
 const StudentsRest = require('../../../services/rest/students.rest.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
@@ -418,7 +419,8 @@ describe('Students Service', function () {
   }).timeout(10000);
 
   /**
-   * groups notification: a group is added to the students it lists, removed from the others, and where it is
+   * groups notification (the resync service could not be called): the ids of the students of the group are read, the
+   * notification does not have them; the group is added to these students, removed from the others, and where it is
    * referenced it is updated; a deleted group is removed from all the students
    */
   it('should follow the groups of the students', async () => {
@@ -429,32 +431,40 @@ describe('Students Service', function () {
       .stub(DbOpsUtils, 'updateManyReferences')
       .resolves({ status: 200, value: 1, ids: ['user1'] });
 
-    // call: the first one lists its students, the second one is only referenced, the third one was deleted
-    const listed = {
-      id: 'group1',
-      name: 'Group A',
-      status: 'active',
-      modifiedCount: 2,
-      students: [{ id: 'user1' }, { id: 'user2' }],
-    };
-    const referencedOnly = { id: 'group2', name: 'Group A B', status: 'active', modifiedCount: 5 };
+    // stub: the students of the groups, as the groups service has them now
+    const studentsOfGroups = { group1: [{ id: 'user1' }, { id: 'user2' }], group2: [] };
+    const stubGroups = sinon.stub(GroupsRest, 'getAllByIDs').callsFake(([id]) => {
+      return { status: 200, value: studentsOfGroups[id] ? [{ students: studentsOfGroups[id] }] : [] };
+    });
+
+    // call: the first one has students, the second one has none anymore, the third one was deleted
+    const chess = { id: 'group1', name: 'Group A', status: 'active', modifiedCount: 2 };
+    const empty = { id: 'group2', name: 'Group A B', status: 'active', modifiedCount: 5 };
     const deleted = { id: 'group3', name: 'Group A C' };
-    const notification = { serviceName: 'groups', added: [listed], modified: [referencedOnly], removed: [deleted] };
+    const notification = { serviceName: 'groups', added: [chess], modified: [empty], removed: [deleted] };
     const res = await StudentsReferencesService.notification(notification, _ctx);
 
-    // check: added to its students, removed from the others, where it is referenced (only its referenced fields)
+    // check: only the ids of the students are read, on the primary
     chai.expect(res).to.deep.equal({ status: 200, value: true });
-    chai.expect(stubAdd.callCount).to.equal(1);
-    chai.expect(stubAdd.firstCall.args[1]).to.deep.equal(['user1', 'user2']);
-    chai.expect(stubAdd.firstCall.args[2].fieldName).to.equal('groups[]');
-    chai.expect(stubAdd.firstCall.args[3]).to.not.have.property('students');
-    chai.expect(stubRemove.firstCall.args[2]).to.deep.equal({ id: 'group1' });
-    chai.expect(stubRemove.firstCall.args[4]).to.deep.equal({ filter: { id: { $nin: ['user1', 'user2'] } } });
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    chai.expect(stubGroups.args).to.deep.equal([
+      [['group1'], { _id: 0, 'students.id': 1 }, _ctx, readOptions],
+      [['group2'], { _id: 0, 'students.id': 1 }, _ctx, readOptions],
+    ]);
+
+    // check: added to its students, removed from the others, updated where it is referenced
+    chai.expect(stubAdd.args.map(([, ids, ref, objInfo]) => [ids, ref.fieldName, objInfo])).to.deep.equal([
+      [['user1', 'user2'], 'groups[]', chess],
+      [[], 'groups[]', empty],
+    ]);
     chai.expect(stubUpdateReferences.callCount).to.equal(2);
 
-    // check: the deleted one, from all
-    chai.expect(stubRemove.secondCall.args[2]).to.deep.equal({ id: 'group3' });
-    chai.expect(stubRemove.secondCall.args[4]).to.equal(undefined);
+    // check: the deleted one is removed from all
+    chai.expect(stubRemove.args.map(([, , objInfo, , options]) => [objInfo, options])).to.deep.equal([
+      [{ id: 'group1' }, { filter: { id: { $nin: ['user1', 'user2'] } } }],
+      [{ id: 'group2' }, { filter: { id: { $nin: [] } } }],
+      [{ id: 'group3' }, undefined],
+    ]);
 
     // case: only one kind of change
     const resRemoved = await StudentsReferencesService.notification(
@@ -463,28 +473,44 @@ describe('Students Service', function () {
     );
     chai.expect(resRemoved).to.deep.equal({ status: 200, value: true });
     const resModified = await StudentsReferencesService.notification(
-      { serviceName: 'groups', modified: [listed] },
+      { serviceName: 'groups', modified: [chess] },
       _ctx
     );
     chai.expect(resModified).to.deep.equal({ status: 200, value: true });
 
-    // case: failures (the calls so far: 4 removals)
-    stubRemove.onCall(4).resolves(fail);
+    // case: the group was deleted before its students are read: nothing is written, its delete is notified too
+    const getWrites = () => stubAdd.callCount + stubRemove.callCount + stubUpdateReferences.callCount;
+    const writesCount = getWrites();
+    const resDeleted = await StudentsReferencesService.notification(
+      { serviceName: 'groups', modified: [deleted] },
+      _ctx
+    );
+    chai.expect(resDeleted).to.deep.equal({ status: 200, value: true });
+    chai.expect(getWrites()).to.equal(writesCount);
+
+    // case: failures (the calls so far: 5 removals)
+    stubRemove.onCall(5).resolves(fail);
     chai
       .expect(await StudentsReferencesService.notification({ serviceName: 'groups', removed: [deleted] }, _ctx))
       .to.deep.equal(fail);
     stubUpdateReferences.resolves(fail);
     chai
-      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [referencedOnly] }, _ctx))
+      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [empty] }, _ctx))
       .to.deep.equal(fail);
     stubRemove.resolves(fail);
     chai
-      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [listed] }, _ctx))
+      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [chess] }, _ctx))
       .to.deep.equal(fail);
     stubAdd.resolves(fail);
     chai
-      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [listed] }, _ctx))
+      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [chess] }, _ctx))
       .to.deep.equal(fail);
+    const addsCount = stubAdd.callCount;
+    stubGroups.returns(fail);
+    chai
+      .expect(await StudentsReferencesService.notification({ serviceName: 'groups', modified: [chess] }, _ctx))
+      .to.deep.equal(fail);
+    chai.expect(stubAdd.callCount).to.equal(addsCount);
 
     // case: no school
     const resNoTenant = await StudentsReferencesService.notification(notification, { ..._ctx, tenantID: undefined });

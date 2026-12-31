@@ -67,6 +67,9 @@ const Public = {
     await coll?.createIndex({ 'students.id': 1, id: 1 });
     await coll?.createIndex({ 'schedules.id': 1, id: 1 });
 
+    // the groups that a resync has just changed (DbOpsUtils.putManyReferences)
+    await coll?.createIndex({ lastChangedUuid: 1, id: 1 });
+
     console.log(`\nIndexes added for ${collName}`);
   },
 };

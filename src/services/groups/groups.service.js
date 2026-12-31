@@ -128,7 +128,7 @@ const Public = {
       maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
       references: Public.getReferences(),
       notifications: {
-        projection: { ...BaseServiceUtils.Constants.DefaultProjection, students: 1 },
+        projection: { ...BaseServiceUtils.Constants.DefaultProjection, schedules: 1 },
       } /* for sync+async */,
     };
     return config;
@@ -401,8 +401,8 @@ const Public = {
     // raise event for put
     await EventsRest.raiseEventForObject(GroupsConstants.ServiceName, Private.Action.Put, r.value, objInfo, _ctx);
 
-    // raise a notification for modified obj: it has the students of the group, so a removed student loses only this
-    // group (the students service removes it from the students that are not listed)
+    // raise a notification for modified obj (without the students of the group, they can be very many: the students
+    // service reads their ids)
     let rnp = BaseServiceUtils.getProjectedResponse(r, config.notifications.projection /* for sync+async */, _ctx);
     let rn = await GroupsRest.raiseNotification(Private.Notification.Modified, [rnp.value], _ctx);
 
@@ -448,8 +448,8 @@ const Public = {
     // raise event for patch
     await EventsRest.raiseEventForObject(GroupsConstants.ServiceName, Private.Action.Patch, r.value, patchInfo, _ctx);
 
-    // raise a notification for modified obj: it has the students of the group, so a removed student loses only this
-    // group (the students service removes it from the students that are not listed)
+    // raise a notification for modified obj (without the students of the group, they can be very many: the students
+    // service reads their ids)
     let rnp = BaseServiceUtils.getProjectedResponse(r, config.notifications.projection /* for sync+async */, _ctx);
     let rn = await GroupsRest.raiseNotification(Private.Notification.Modified, [rnp.value], _ctx);
 

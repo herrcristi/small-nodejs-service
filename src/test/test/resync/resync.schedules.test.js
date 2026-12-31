@@ -4,6 +4,7 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const ClassesRest = require('../../../services/rest/classes.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
+const ResyncRest = require('../../../services/rest/resync.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const GroupsReferencesService = require('../../../services/groups/groups.references.service.js');
 const ProfessorsReferencesService = require('../../../services/professors/professors.references.service.js');
@@ -37,6 +38,7 @@ describe('Resync Schedules', function () {
     // the school has no classes and no groups (resync.classes.test.js, students.references.service.resync.test.js)
     sinon.stub(ClassesRest, 'enumAll').resolves(none);
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
+    sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] }); // the students of the changed groups (resync.groups.test.js)
   });
 
   afterEach(async function () {
@@ -64,10 +66,10 @@ describe('Resync Schedules', function () {
       stubSearch.onCall(0).resolves({ status: 200, value: [{ id: 'one', schedules: [{ id: 'A' }, { id: 'B' }] }] });
       stubSearch.onCall(1).resolves(none);
       const stubByIDs = sinon.stub(SchedulesRest, 'getAllByIDs').resolves(none);
-      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 0 });
-      stubPut.onCall(0).resolves({ status: 200, value: 10 });
-      stubPut.onCall(1).resolves({ status: 200, value: 1 });
-      const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 100 });
+      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 0, ids: [] });
+      stubPut.onCall(0).resolves({ status: 200, value: 10, ids: [] });
+      stubPut.onCall(1).resolves({ status: 200, value: 1, ids: [] });
+      const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 100, ids: [] });
 
       // call
       const res = await TestsUtils.resync(service, {}, _ctx);
@@ -109,8 +111,8 @@ describe('Resync Schedules', function () {
       // stub
       const stubByIDs = sinon.stub(SchedulesRest, 'getAllByIDs').resolves(none);
       stubByIDs.onCall(0).resolves({ status: 200, value: [getSchedule(name)] });
-      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 2 });
-      const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
+      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 2, ids: [] });
+      const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1, ids: [] });
 
       // call
       const deletedIDs = Array.from({ length: chunkSize }, (_, i) => `deleted${i}`);
@@ -140,8 +142,8 @@ describe('Resync Schedules', function () {
     const cancelled = { status: 410, error: { message: 'Cancelled', error: new Error('Cancelled') } };
     const success = { status: 200, value: {} };
     const stubTargets = sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
-    sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 1 });
-    sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
+    sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 1, ids: [] });
+    sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1, ids: [] });
     for (const { name, service, chunkSize } of targets) {
       // stub: there are always other schedules
       const found = { status: 200, value: [getSchedule(name)] };
@@ -206,7 +208,7 @@ describe('Resync Schedules', function () {
       stubByIDs.resolves(found);
       chai.expect(await getState(someSchedules), name).to.equal('failed');
       chai.expect(getCalls(), name).to.deep.equal([2, 0, 1]);
-      stubPut.resolves({ status: 200, value: 0 });
+      stubPut.resolves({ status: 200, value: 0, ids: [] });
       chai.expect(await getState(someSchedules), name).to.equal('failed');
       chai.expect(getCalls(), name).to.deep.equal([3, 1, 1]);
 

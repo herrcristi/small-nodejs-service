@@ -22,7 +22,7 @@ const Private = {
 
   /**
    * update the schedules that have some groups, for a resync
-   * groups: [{ id, name, students, modifiedCount, ... }] the groups, as they are now
+   * groups: [{ id, name, modifiedCount, ... }] the groups, as they are now
    * returns { status, value: count of the changes } or { status, error }
    */
   updateSchedulesOfGroups: async (groups, _ctx) => {
@@ -157,7 +157,7 @@ const Public = {
 
   /**
    * resync the groups of all the schedules (the regular resync), going through all the schedules
-   * only the groups that a schedule has are read, with all their students
+   * only the groups that a schedule has are read
    * job: the job of the work (JobsUtils.startJob)
    * returns { status, value: count of the changes } or { status, error }
    */

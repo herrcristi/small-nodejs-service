@@ -27,7 +27,7 @@ describe('Resync Service', function () {
   const conflict = { status: 409, error: { message: 'Locked' } };
   const lockedSchool = { id: 'school1', lockID: 'L1', failedTargetServicesNames: null };
   const startedAt = '2026-12-28T10:00:00.000Z';
-  const result = { startedAt, isCancelled: false, failedTargetServicesNames: [] };
+  const result = { status: 200, value: { startedAt, isCancelled: false, failedTargetServicesNames: [] } };
   const doneInfo = { lastResyncTimestamp: startedAt, failedTargetServicesNames: null };
   const targetServicesNames = ['users', 'students'];
   const job = { id: 'job1', innerJobs: [{ id: 'J1' }, { id: 'J2' }] };
@@ -118,24 +118,19 @@ describe('Resync Service', function () {
       chai.expect(res.status, `${name}`).to.equal(400);
     }
     chai.expect(stubSave.callCount).to.equal(0);
+    await waitNextTurn(); // the execution of the saved ones
   }).timeout(10000);
 
   /**
-   * startResync: a change is done as soon as it is saved, and the service that has it is answered before; again when
-   * another one was saved meanwhile; the other changes, and what could not be saved, wait for the timer
+   * a received change is executed as soon as it is saved, and the service that has it is answered before; again when
+   * another one was saved meanwhile; what could not be saved is not executed
    */
-  it('should notify now the changes with startResync', async () => {
+  it('should execute a change right after it is saved', async () => {
     const stubSave = sinon.stub(ResyncNotificationsService, 'post').resolves({ status: 201, value: 1 });
     const { lockSchoolForNotifications } = ResyncSchoolsService;
     const { notifyAllTargetServices } = ResyncNotificationsService;
     const classes = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
-    const schools = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
-
-    for (const objInfo of [classes, { ...classes, startResync: false }, { ...schools, startResync: undefined }]) {
-      chai.expect((await ResyncService.post(objInfo, _ctx)).status).to.equal(201);
-      await waitNextTurn();
-      chai.expect(lockSchoolForNotifications.callCount).to.equal(0);
-    }
+    const schools = { serviceName: 'schools', targetServiceName: 'users', objs: [{ id: 'A' }] };
 
     // the users of the school A are updated, the answer does not wait for them
     let endNotify = null;
@@ -144,6 +139,7 @@ describe('Resync Service', function () {
     chai.expect(await ResyncService.post(schools, _ctx)).to.deep.equal({ status: 201, value: 1 });
     await waitNextTurn();
     chai.expect(lockSchoolForNotifications.args.map(([id]) => id)).to.deep.equal([portalID]);
+    chai.expect(stubSave.calledBefore(lockSchoolForNotifications)).to.equal(true);
 
     // another school was saved meanwhile: it is done right after, then there is nothing more
     endNotify({ status: 200, value: 5 });
@@ -152,7 +148,7 @@ describe('Resync Service', function () {
     chai.expect(lockSchoolForNotifications.callCount).to.equal(3);
 
     // a class: in the school of the request
-    chai.expect((await ResyncService.post({ ...classes, startResync: true }, _ctx)).status).to.equal(201);
+    chai.expect((await ResyncService.post(classes, _ctx)).status).to.equal(201);
     await waitNextTurn();
     chai.expect(lockSchoolForNotifications.lastCall.args[0]).to.equal('school1');
     chai.expect(lockSchoolForNotifications.callCount).to.equal(4);
@@ -162,6 +158,56 @@ describe('Resync Service', function () {
     chai.expect(await ResyncService.post(schools, _ctx)).to.deep.equal(fail);
     await waitNextTurn();
     chai.expect(lockSchoolForNotifications.callCount).to.equal(4);
+  }).timeout(10000);
+
+  /**
+   * the execution queue: at most MaxRunningQueueEntries at the same time, the next ones in their order; a school that already
+   * waits is not added again; the timer puts its works in the same queue
+   */
+  it('should execute the entries of the queue some at a time', async () => {
+    sinon.stub(ResyncConstants, 'MaxRunningQueueEntries').value(2);
+    sinon.stub(ResyncNotificationsService, 'post').resolves({ status: 201, value: 1 });
+    sinon.stub(ResyncSchoolsService, 'getAllSchoolsWithNotifications').resolves({ status: 200, value: [{ id: 'E' }] });
+
+    // stub: the work on a school ends when the test says it
+    const { lockSchoolForNotifications } = ResyncSchoolsService;
+    const ends = {};
+    lockSchoolForNotifications.reset();
+    lockSchoolForNotifications.callsFake((id) => new Promise((resolve) => (ends[id] = () => resolve(conflict))));
+    const getExecuted = () => lockSchoolForNotifications.args.map(([id]) => id);
+    const post = async (id) => {
+      const change = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
+      await ResyncService.post(change, { ..._ctx, tenantID: id });
+    };
+
+    // two are executed, the other ones wait; C is there once
+    for (const id of ['A', 'B', 'C', 'D', 'C']) {
+      await post(id);
+    }
+    chai.expect(getExecuted()).to.deep.equal(['A', 'B']);
+
+    // the timer: its entry waits too, after the others
+    let isTimerDone = false;
+    const timerWork = ResyncService.notifyAllSchools().then(() => (isTimerDone = true));
+    await waitNextTurn();
+    chai.expect(getExecuted()).to.deep.equal(['A', 'B']);
+
+    // each one that ends starts the next one
+    const allExecuted = ['A', 'B', 'C', 'D', 'E'];
+    for (const [index, id] of ['B', 'A', 'C', 'D'].entries()) {
+      ends[id]();
+      await waitNextTurn();
+      chai.expect(getExecuted(), id).to.deep.equal(allExecuted.slice(0, 3 + index));
+    }
+    chai.expect(isTimerDone).to.equal(false);
+    ends.E();
+    await timerWork;
+
+    // C again: it does not wait anymore, so it is a new entry
+    await post('C');
+    chai.expect(getExecuted()).to.deep.equal([...allExecuted, 'C']);
+    ends.C();
+    await waitNextTurn();
   }).timeout(10000);
 
   /**
@@ -376,8 +422,8 @@ describe('Resync Service', function () {
    */
   it('should do again only a regular resync', async () => {
     sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves({ status: 200, value: [{ id: 'school1' }] });
-    const failedResult = { ...result, failedTargetServicesNames: ['students'] };
-    const cancelledResult = { ...result, isCancelled: true };
+    const failedResult = { status: 200, value: { ...result.value, failedTargetServicesNames: ['students'] } };
+    const cancelledResult = { status: 200, value: { ...result.value, isCancelled: true } };
     const cases = [
       { ofResync: result, regular: doneInfo, asked: doneInfo },
       { ofResync: failedResult, regular: { failedTargetServicesNames: ['students'] }, asked: {} },
@@ -531,7 +577,7 @@ describe('Resync Service', function () {
      * ended, with the reason
      */
     it('should go on after the schools that failed', async () => {
-      const failed = { ...result, failedTargetServicesNames: ['students'] };
+      const failed = { status: 200, value: { ...result.value, failedTargetServicesNames: ['students'] } };
       ResyncAllService.resyncAll.onFirstCall().resolves(failed);
       SchoolsRest.getOne.withArgs('south').resolves({ status: 404, error: { message: 'Not found' } });
       const getEndedSchools = () => {
@@ -565,7 +611,9 @@ describe('Resync Service', function () {
      * the job is cancelled: the next schools are not done
      */
     it('should stop when its job is cancelled', async () => {
-      ResyncAllService.resyncAll.onSecondCall().resolves({ ...result, isCancelled: true });
+      ResyncAllService.resyncAll
+        .onSecondCall()
+        .resolves({ status: 200, value: { ...result.value, isCancelled: true } });
       await resyncAllSchools();
       chai.expect(getDoneSchools()).to.deep.equal(['north', 'south']);
       chai.expect(ResyncJobsService.postAllSchools.callCount).to.equal(1);

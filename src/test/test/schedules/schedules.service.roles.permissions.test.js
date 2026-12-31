@@ -4,6 +4,7 @@ const chai = require('chai');
 const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const RolesPermissions = require('../../../services/roles.permissions.js');
 const SchoolsRest = require('../../../services/rest/schools.rest.js');
+const StudentsRest = require('../../../services/rest/students.rest.js');
 const SchedulesService = require('../../../services/schedules/schedules.service.js');
 
 /**
@@ -12,7 +13,7 @@ const SchedulesService = require('../../../services/schedules/schedules.service.
  */
 describe('Schedules Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1', userID: 'user1', roles: ['student'] };
-  const seen = { $or: [{ 'students.id': 'user1' }, { 'groups.students.id': 'user1' }] };
+  const seen = { $or: [{ 'students.id': 'user1' }, { 'groups.id': { $in: ['g1'] } }] };
   const getObj = () => ({
     id: 's1',
     name: 'Name',
@@ -26,13 +27,18 @@ describe('Schedules Service', function () {
   const other = { id: 'user2', user: { name: 'User 2' } }; // without its email
   const professors = [{ id: 'user3', user: { name: 'User 3' } }]; // without their emails
 
+  beforeEach(async function () {
+    // the student is in a group
+    sinon.stub(StudentsRest, 'getOne').resolves({ status: 200, value: { groups: [{ id: 'g1' }] } });
+  });
+
   afterEach(async function () {
     sinon.restore();
   });
 
   /**
-   * the list and its count: the ones where it is a student (a filter, nothing else is read), the other students by the
-   * setting of the school, without their emails
+   * the list and its count: the ones where it is added, or one of its groups is (its record is read for them), the other
+   * students by the setting of the school, without their emails
    */
   it('should getAllForReq only the schedules of the student', async () => {
     // stub
@@ -49,6 +55,9 @@ describe('Schedules Service', function () {
     chai.expect(stubGetAll.callCount).to.equal(1);
     chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
+    chai
+      .expect(StudentsRest.getOne.args.map(([id, projection]) => [id, projection]))
+      .to.deep.equal([['user1', { 'groups.id': 1 }]]);
     chai.expect(res.value.data).to.deep.equal([{ id: 's1', name: 'Name', professors, students: [itself, other] }]);
 
     // case: the setting hides the other students
@@ -83,7 +92,7 @@ describe('Schedules Service', function () {
     // call
     const res = await SchedulesService.getOneForReq('s1', { students: 1 }, { ..._ctx });
 
-    // check: one read
+    // check: one read of the schedules
     const value = { id: 's1', name: 'Name', professors, students: [itself, other] };
     chai.expect(res).to.deep.equal({ status: 200, value });
     chai.expect(stubGetAll.callCount).to.equal(1);

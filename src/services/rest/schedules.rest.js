@@ -125,7 +125,10 @@ const Public = {
     // resync service calls the subscribers after this request, which does not wait for them
     // example: a class with 200 schedules was renamed
     if (objs.length > ResyncRest.Constants.MaxNotifiedObjs) {
-      subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+      const rResync = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+
+      // when the resync service can not be called, all the subscribers are notified
+      subscribers = rResync.error ? Private.Subscribers : rResync.value;
     }
 
     // 2. the others are notified
