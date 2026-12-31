@@ -47,6 +47,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { classes: [{ id }] }
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(StudentsConstants.ServiceName, objID, objInfo, _ctx);

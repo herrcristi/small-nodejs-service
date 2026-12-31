@@ -425,6 +425,7 @@ const Private = {
   /**
    * the reset of a password asked by the public form, after its answer: nobody waits for it, so it never throws
    * an address without an account is not a failure
+   * objInfo: { username, language? }
    */
   resetPasswordInBackground: async (objInfo, _ctx) => {
     try {

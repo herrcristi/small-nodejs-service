@@ -64,6 +64,7 @@ const Utils = {
   /**
    * the params are the values of the title or of the message given with them (the texts are translated when they are
    * set)
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * example: { messageID: 'jobs.resync.names', params: { done: 5 } } -> accepted; { params: { done: 5 } } -> refused
    */
   checkParams: (objInfo, helpers) => {
@@ -175,6 +176,7 @@ const Private = {
 
   /**
    * change a job: its texts, or its end before the one of its inner jobs (cancelled, failed)
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * returns { status, value: { id, jobID, state, percentage } the job as it is now } or { status, error }: the state is
    *   failed when one of its inner jobs failed before, also when it is cancelled; 410 when the job was cancelled, 409
    *   when it has ended otherwise

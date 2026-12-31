@@ -694,6 +694,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { name, ... } the body of the call
    */
   post: async (serviceName, objInfo, _ctx) => {
     const config = {
@@ -721,6 +722,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name, ... } the body of the call
    */
   put: async (serviceName, objID, objInfo, _ctx, field = '') => {
     const localFn = `put${field === 'id' ? 'ID' : CommonUtils.capitalize(field)}`; // put, putID, putPassword etc

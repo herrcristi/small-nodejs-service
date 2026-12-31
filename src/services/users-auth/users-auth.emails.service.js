@@ -77,6 +77,7 @@ const Private = {
 
   /**
    * update a job or an inner job; a failure is only logged (the job only shows the work)
+   * objInfo: { state, messageID? }
    * returns true when the job was cancelled: the work stops
    */
   putJob: async (objID, objInfo, _ctx) => {

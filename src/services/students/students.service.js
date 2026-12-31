@@ -446,6 +446,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { id, classes: [{ id }] }
    * notifiedUser: the user of a users notification (the answer of the write that notified it, passed by the handler,
    * never from a request): the user reference is filled from it, it is not read again
    */
@@ -632,6 +633,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { classes: [{ id }] }
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {

@@ -302,6 +302,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { severity, messageID, target: { id, name, type }, args?, user: { id, username } }
    */
   post: async (objInfo, _ctx) => {
     objInfo.type = EventsConstants.Type;

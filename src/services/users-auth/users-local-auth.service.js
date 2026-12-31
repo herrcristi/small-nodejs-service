@@ -110,6 +110,7 @@ const Private = {
   /**
    * check the password of an account now (called in a turn of PasswordsQueue): the account is read in its turn, not
    * before it, so a password changed while the login waited is the one that decides
+   * objInfo: { username, password }
    * returns { status, value } the auth record (with the password and the salt), or { status, error }
    */
   checkPasswordNow: async (config, objInfo, projection, _ctx) => {
@@ -148,6 +149,7 @@ const Private = {
    * change the auth record of a user who gave its password: only while this password is still the one of the account
    * (each new password has a new salt), so of two changes at the same time the second one is refused
    * salt: the one of the password that was checked
+   * objInfo: { password, salt } or { id }
    * returns { status, value } or { status, error } (401: the password was changed meanwhile)
    */
   putWithSalt: async (config, username, salt, objInfo, projection, _ctx) => {
