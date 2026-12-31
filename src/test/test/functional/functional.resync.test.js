@@ -20,6 +20,11 @@ const ProfessorsDatabase = require('../../../services/professors/professors.data
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
 const StudentsDatabase = require('../../../services/students/students.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
+const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
+const UsersAuthDatabase = require('../../../services/users-auth/users-local-auth.database.js');
+const UsersAuthService = require('../../../services/users-auth/users-auth.service.js');
+const UsersAuthSessionsDatabase = require('../../../services/users-auth/users-auth.sessions.database.js');
+const UsersAuthSessionsService = require('../../../services/users-auth/users-auth.sessions.service.js');
 const ClassesRest = require('../../../services/rest/classes.rest.js');
 const EventsRest = require('../../../services/rest/events.rest.js');
 const GroupsRest = require('../../../services/rest/groups.rest.js');
@@ -449,6 +454,8 @@ describe('Resync Functional', function () {
     sinon.restore();
     await TestsUtils.cleanupDatabase(_ctx);
     await TestsUtils.cleanupDatabase(portalCtx);
+    await (await UsersAuthDatabase.collection(_ctx)).deleteMany();
+    await (await UsersAuthSessionsDatabase.collection(_ctx)).deleteMany();
   });
 
   after(async function () {});
@@ -730,7 +737,7 @@ describe('Resync Functional', function () {
 
     // notified again
     chai.expect((await notifyAllTargetServices()).value).to.equal(3);
-    chai.expect(await getSaved()).to.deep.equal([]);
+    await waitForResync(); // the students of the changed groups are updated right after it
     await expectSchedules(targets, ['Statistics'], ['Linear algebra']);
   }).timeout(20000);
 
@@ -2082,16 +2089,68 @@ describe('Resync Functional', function () {
   }).timeout(20000);
 
   /**
-   * the Portal School has no students, no classes, ... of its own: only the users service is called
+   * a deleted user, whose login was not removed: nobody can be invited with its email; the login is removed later, with
+   * its sessions, and the email can be used again; the logins of the other users stay
    */
-  it('should call only the users service for the Portal School', async () => {
+  it('should remove later the logins of the deleted users', async () => {
+    // it is created when the services start
+    const portalSchool = { id: portalID, name: 'Portal School', status: 'active' };
+    await (await SchoolsDatabase.collection(_ctx)).insertOne(portalSchool);
+
+    const logins = await UsersAuthDatabase.collection(_ctx);
+    const sessions = await UsersAuthSessionsDatabase.collection(_ctx);
+    const postLogin = async (name, userID) => {
+      const loginInfo = { username: `${name}@testdomain.test`, password: 'Garden#Path42', userID };
+      return (await UsersAuthService.post(loginInfo, _ctx)).status;
+    };
+    const addUserWithLogin = async (name) => {
+      const userID = await addUser(name, 'student');
+      chai.expect(await postLogin(name, userID), name).to.equal(201);
+      const user = { userID, username: `${name}@testdomain.test` };
+      const { Session } = UsersAuthConstants.TokenPurpose;
+      chai.expect((await UsersAuthSessionsService.create(Session, user, _ctx)).status, name).to.equal(201);
+      return userID;
+    };
+    const david = await addUserWithLogin('david');
+
+    for (const isSaveLost of [false, true]) {
+      const emily = await addUserWithLogin('emily');
+
+      // the change is lost
+      const restore = await loseNotifications(['users-auth'], isSaveLost);
+      chai.expect((await UsersRest.delete(emily, _ctx)).status).to.equal(200);
+      restore();
+      chai.expect(await postLogin('emily', 'emily2')).to.equal(409);
+
+      // the login is of no school, so it is done in the Portal School
+      chai.expect(await getSaved(portalCtx)).to.deep.equal(isSaveLost ? [] : [`users users-auth ${emily}`]);
+      if (isSaveLost) {
+        chai.expect((await resyncSchool(portalID)).job.state).to.equal('success');
+      } else {
+        chai.expect((await notifyAllTargetServices()).status).to.equal(200);
+        await waitForResync();
+      }
+
+      chai.expect(await logins.distinct('userID')).to.deep.equal([david]);
+      chai.expect(await sessions.distinct('userID')).to.deep.equal([david]);
+
+      // the email can be used again
+      chai.expect(await postLogin('emily', 'emily2')).to.equal(201);
+      await logins.deleteMany({ userID: 'emily2' });
+    }
+  }).timeout(20000);
+
+  /**
+   * the Portal School has no students, no classes, ... of its own: only the users and users-auth services are called
+   */
+  it('should call only the users and users-auth services for the Portal School', async () => {
     // it is created when the services start
     const portalSchool = { id: portalID, name: 'Portal School', status: 'active' };
     await (await SchoolsDatabase.collection(_ctx)).insertOne(portalSchool);
 
     const { job } = await resyncSchool(portalID);
     const names = job.innerJobs.map((innerJob) => innerJob.titleID);
-    chai.expect(names).to.deep.equal(['jobs.resync.users']);
+    chai.expect(names).to.deep.equal(['jobs.resync.users', 'jobs.resync.users-auth']);
     chai.expect(job.state).to.equal('success');
   }).timeout(20000);
 });

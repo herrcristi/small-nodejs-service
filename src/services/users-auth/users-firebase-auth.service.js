@@ -92,6 +92,24 @@ const Public = {
   },
 
   /**
+   * enum all: go through all the logins, some of them each time
+   * config: { serviceName }
+   */
+  enumAll: async (config, iterator, _ctx, options) => {
+    await Private.setupConfig(config, _ctx);
+    return Private.notImplemented();
+  },
+
+  /**
+   * delete the logins of some users
+   * config: { serviceName }
+   */
+  deleteAllOfUsers: async (config, usersIDs, _ctx) => {
+    await Private.setupConfig(config, _ctx);
+    return Private.notImplemented();
+  },
+
+  /**
    * put password
    * config: { serviceName }
    * objInfo: { oldPassword, newPassword }

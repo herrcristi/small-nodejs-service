@@ -288,6 +288,19 @@ const Public = {
   },
 
   /**
+   * enum all: go through all the logins, some of them each time (DbOpsUtils.enumAll)
+   * config: { serviceName }
+   * returns { status, value: [{ id, userID }] } or { status, error }
+   */
+  enumAll: async (config, iterator, _ctx, options) => {
+    // { serviceName, collection, notifications.projection }
+    await Private.setupConfig(config, _ctx);
+
+    const filter = { filter: {}, projection: { _id: 0, id: 1, userID: 1 } };
+    return await DbOpsUtils.enumAll(config, filter, iterator, _ctx, options);
+  },
+
+  /**
    * post
    * config: { serviceName }
    * objInfo: { username, password, userID }
@@ -327,6 +340,18 @@ const Public = {
 
     // success
     return BaseServiceUtils.getProjectedResponse(r, projection, _ctx);
+  },
+
+  /**
+   * delete the logins of some users
+   * config: { serviceName }
+   * returns { status, value: count } or { status, error }
+   */
+  deleteAllOfUsers: async (config, usersIDs, _ctx) => {
+    // { serviceName, collection, notifications.projection }
+    await Private.setupConfig(config, _ctx);
+
+    return await DbOpsUtils.deleteAll(config, { filter: { userID: { $in: usersIDs } } }, _ctx);
   },
 
   /**

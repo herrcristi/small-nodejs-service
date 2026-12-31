@@ -84,11 +84,11 @@ describe('Resync Targets Service', function () {
   }).timeout(10000);
 
   /**
-   * the Portal School: only the users (the other services have nothing there)
+   * the Portal School: only the users and their logins (the other services have nothing there)
    */
-  it('should call only the users service in the Portal School', async () => {
+  it('should call only the users and users-auth services in the Portal School', async () => {
     const portalCtx = { ..._ctx, tenantID: SchoolsRest.getPortalSchoolID() };
-    chai.expect(ResyncTargetsService.getTargetServicesNames(portalCtx)).to.deep.equal(['users']);
+    chai.expect(ResyncTargetsService.getTargetServicesNames(portalCtx)).to.deep.equal(['users', 'users-auth']);
 
     // without a Portal School in the configuration no tenant is the Portal School
     sinon.stub(process, 'env').value({ ...process.env, SMALL_API_PORTAL_SCHOOL_ID: '' });
@@ -157,7 +157,12 @@ describe('Resync Targets Service', function () {
    * each inner job has a text
    */
   it('should have the texts of the inner jobs', async () => {
-    const names = ['notifications', ...ResyncTargetsService.getTargetServicesNames('school1')];
+    const portalCtx = { ..._ctx, tenantID: SchoolsRest.getPortalSchoolID() };
+    const names = [
+      'notifications',
+      ...ResyncTargetsService.getTargetServicesNames(_ctx),
+      ...ResyncTargetsService.getTargetServicesNames(portalCtx),
+    ];
     for (const lang of ['en', 'ro']) {
       const strings = require(`../../../translations/${lang}.json`);
       for (const name of names) {

@@ -122,15 +122,19 @@ const Public = {
   },
 
   /**
-   * the services that are called to update all the references of a school (the tenant of _ctx): the ones that have
-   * references
-   * returns their names, in their order: ['users', 'admins', 'professors', 'students', 'groups', 'schedules']
-   *   for the Portal School only ['users']: it has no students, no classes, ... of its own
+   * the services that are called to update all the references of a school (the tenant of _ctx)
+   * returns their names, in their order:
+   *   a school: the ones that have references: ['users', 'admins', 'professors', 'students', 'groups', 'schedules']
+   *   the Portal School: ['users', 'users-auth']
    */
   getTargetServicesNames: (_ctx) => {
-    const isPortalTenant = SchoolsRest.isPortalTenant(_ctx);
-    const servicesNames = isPortalTenant ? [UsersRest.Constants.ServiceName] : Public.getServicesNames();
-    return servicesNames.filter((serviceName) => Private.References[serviceName]?.length);
+    // the Portal School has no students, no classes, ... of its own; it does what is in no school: the users that still
+    // have a deleted school, and the logins of the deleted users
+    if (SchoolsRest.isPortalTenant(_ctx)) {
+      return [UsersRest.Constants.ServiceName, UsersAuthRest.Constants.ServiceName];
+    }
+
+    return Public.getServicesNames().filter((serviceName) => Private.References[serviceName]?.length);
   },
 
   /**
