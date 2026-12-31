@@ -39,6 +39,29 @@ describe('Events Functional', function () {
   after(async function () {});
 
   /**
+   * the columns of the list that can be sorted (a school can have very many events): a page is read from an index
+   */
+  it('should read the pages of the list from an index', async () => {
+    for (const ctx of [_ctx, schoolCtx]) {
+      const collection = await EventsDatabase.collection(ctx);
+      for (const field of ['createdTimestamp', 'severity']) {
+        for (const direction of [1, -1]) {
+          const read = collection
+            .find({})
+            .sort({ [field]: direction })
+            .limit(50);
+          const { queryPlanner } = await read.explain('queryPlanner');
+
+          // SORT: the events are sorted in the memory, COLLSCAN: all of them are read
+          const plan = JSON.stringify(queryPlanner.winningPlan);
+          chai.expect(plan, field).to.include('IXSCAN');
+          chai.expect(plan, field).to.not.match(/"SORT"|COLLSCAN/);
+        }
+      }
+    }
+  }).timeout(10000);
+
+  /**
    * the events older than their expiry (5 years by default) are removed, in the global log and in the log of a
    * school (from the list of the schools); the newer ones are kept
    */
