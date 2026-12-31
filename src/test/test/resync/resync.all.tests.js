@@ -26,5 +26,6 @@ require('./resync.subscribers.test.js');
 require('./resync.schools.test.js');
 require('./resync.classes.test.js');
 require('./resync.locations.test.js');
+require('./resync.groups.test.js');
 require('./resync.schedules.test.js');
 require('./resync.schedules.lists.test.js');

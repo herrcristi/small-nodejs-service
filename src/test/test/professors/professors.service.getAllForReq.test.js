@@ -210,11 +210,8 @@ describe('Professors Service', function () {
 
     // check: the list and its count, without the emails
     const seen = { id: { $in: ['user2'] } };
-    chai
-      .expect(stubStudents.firstCall.args.slice(0, 2))
-      .to.deep.equal(['user1', { 'schedules.id': 1, 'groups.id': 1 }]);
-    const search =
-      'filter={"$or":[{"id":{"$in":["schedule1"]}},{"groups.id":{"$in":["group1"]}}]}&projection=professors.id';
+    chai.expect(stubStudents.firstCall.args.slice(0, 2)).to.deep.equal(['user1', { 'groups.id': 1 }]);
+    const search = 'filter={"$or":[{"students.id":"user1"},{"groups.id":{"$in":["group1"]}}]}&projection=professors.id';
     chai.expect(decodeURIComponent(stubSchedules.firstCall.args[0])).to.equal(search);
     chai.expect(stubGetAll.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);
     chai.expect(stubCount.firstCall.args[1].filter.$and[1]).to.deep.equal(seen);

@@ -16,14 +16,18 @@ const StudentsService = require('./students.service.js');
 const Private = {
   Notification: NotificationsUtils.Constants.Notification,
 
+  // a resync keeps the modifiedCount of the students: the groups and the schedules reference them too, and with a
+  // higher one the next resync would update these groups and schedules again
+  ResyncOptions: { keepModifiedCount: true },
+
   /**
    * update the students of some groups, for a resync: a student gets the groups that it joined, loses the ones that it
    * left, and its older ones are updated
    * groups: [{ id, modifiedCount, ..., students: [{ id }] }] the groups with the ids of all their students
-   * readTimestamp: the time just before the groups were read
+   * a group that changes after it was read is not a problem: its change is saved, and it is done after this one
    * returns { status, value: count of the changes } or { status, error }
    */
-  updateStudentsOfGroups: async (groups, readTimestamp, _ctx) => {
+  updateStudentsOfGroups: async (groups, _ctx) => {
     const config = await StudentsService.getConfig(_ctx);
     const [, , groupsRef] = config.references; // groups[]
 
@@ -32,11 +36,7 @@ const Private = {
       targetsIDs: (group.students || []).map((student) => student.id),
     }));
 
-    // a student that was changed after the groups were read keeps its groups: a notification may have just set them
-    // example: the group A was read with john, then john left it: its notification deleted A from john, and A must not
-    // be added back
-    const filter = { lastModifiedTimestamp: { $not: { $gte: readTimestamp } } };
-    return await DbOpsUtils.putManyReferences(config, groupsRef, referencedGroups, _ctx, { filter });
+    return await DbOpsUtils.putManyReferences(config, groupsRef, referencedGroups, _ctx);
   },
 
   /**
@@ -80,7 +80,9 @@ const Private = {
 
 const Public = {
   /**
-   * groups notification: a group is in the groups of its students (the students it lists)
+   * groups notification: a group is in the groups of its students
+   * it is called only when the resync service could not be called (GroupsRest.raiseNotification), else onGroupsResync
+   * the notification does not have the students of the group, they can be very many: their ids are read
    * - added, modified: the group is added to its students (the ones that do not have it yet), removed from the
    *   students that are not in it anymore (a student removed from it keeps its other groups), and where it is
    *   referenced it is updated (only the older ones, modifiedCount)
@@ -98,35 +100,47 @@ const Public = {
 
     const addedGroups = notification[Private.Notification.Added] || [];
     const modifiedGroups = notification[Private.Notification.Modified] || [];
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
     let failure = null; // the first failure (the next groups are still done)
     for (const group of [...addedGroups, ...modifiedGroups]) {
       const referencedGroup = CommonUtils.getProjectedObj(group, groupsRef.projection);
 
-      // the students of the group (a notification without them changes only where it is referenced)
-      if (Array.isArray(group.students)) {
-        const groupStudentsIDs = group.students.map((student) => student.id);
-
-        // added to its students
-        const rAdd = await DbOpsUtils.addManyReferences(config, groupStudentsIDs, groupsRef, referencedGroup, _ctx);
-        if (rAdd.error) {
-          console.log(`\n${StudentsConstants.ServiceName}: failed to add the group ${group.id}: ${rAdd.error.message}`);
-          failure ??= rAdd;
-          continue;
-        }
-
-        // removed from the students that are not in it anymore
-        const otherStudents = { filter: { id: { $nin: groupStudentsIDs } } };
-        const rRemove = await DbOpsUtils.deleteManyReferences(config, groupsRef, { id: group.id }, _ctx, otherStudents);
-        if (rRemove.error) {
-          console.log(
-            `\n${StudentsConstants.ServiceName}: failed to remove the group ${group.id}: ${rRemove.error.message}`
-          );
-          failure ??= rRemove;
-          continue;
-        }
+      // 1. the ids of its students, as they are now
+      const rGroups = await GroupsRest.getAllByIDs([group.id], { _id: 0, 'students.id': 1 }, _ctx, readOptions);
+      if (rGroups.error) {
+        console.log(
+          `\n${StudentsConstants.ServiceName}: failed to read the students of the group ${group.id}: ${rGroups.error.message}`
+        );
+        failure ??= rGroups;
+        continue;
       }
 
-      // where it is referenced
+      if (!rGroups.value.length) {
+        console.log(`\n${StudentsConstants.ServiceName}: the group ${group.id} was deleted meanwhile`);
+        continue; // its delete is notified too
+      }
+      const groupStudentsIDs = (rGroups.value[0].students || []).map((student) => student.id);
+
+      // 2. added to its students
+      const rAdd = await DbOpsUtils.addManyReferences(config, groupStudentsIDs, groupsRef, referencedGroup, _ctx);
+      if (rAdd.error) {
+        console.log(`\n${StudentsConstants.ServiceName}: failed to add the group ${group.id}: ${rAdd.error.message}`);
+        failure ??= rAdd;
+        continue;
+      }
+
+      // 3. removed from the students that are not in it anymore
+      const otherStudents = { filter: { id: { $nin: groupStudentsIDs } } };
+      const rRemove = await DbOpsUtils.deleteManyReferences(config, groupsRef, { id: group.id }, _ctx, otherStudents);
+      if (rRemove.error) {
+        console.log(
+          `\n${StudentsConstants.ServiceName}: failed to remove the group ${group.id}: ${rRemove.error.message}`
+        );
+        failure ??= rRemove;
+        continue;
+      }
+
+      // 4. where it is referenced
       const rUpdate = await DbOpsUtils.updateManyReferences(config, groupsRef, referencedGroup, _ctx);
       if (rUpdate.error) {
         console.log(
@@ -167,14 +181,13 @@ const Public = {
     const chunks = CommonUtils.getChunks(groupsIDs, StudentsConstants.ResyncGroupsChunkSize);
     for (const ids of chunks) {
       // 1. the groups with the ids of their students, as they are now
-      const readTimestamp = new Date().toISOString();
       const rGroups = await GroupsRest.getAllByIDs(ids, projection, _ctx, readOptions);
       if (rGroups.error) {
         return rGroups;
       }
 
       // 2. update their students
-      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, readTimestamp, _ctx);
+      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, _ctx);
       if (rStudents.error) {
         return rStudents;
       }
@@ -184,7 +197,7 @@ const Public = {
       const foundIDs = new Set(rGroups.value.map((group) => group.id));
       const deletedIDs = ids.filter((id) => !foundIDs.has(id));
       for (const id of deletedIDs) {
-        const rDeleted = await DbOpsUtils.deleteManyReferences(config, groupsRef, { id }, _ctx);
+        const rDeleted = await DbOpsUtils.deleteManyReferences(config, groupsRef, { id }, _ctx, Private.ResyncOptions);
         if (rDeleted.error) {
           return rDeleted;
         }
@@ -220,7 +233,6 @@ const Public = {
     const iterator = {};
     for (;;) {
       // 1. the next 100 groups with the ids of their students, as they are now
-      const readTimestamp = new Date().toISOString();
       const rGroups = await GroupsRest.enumAll(query, iterator, _ctx, options);
       if (rGroups.error) {
         return rGroups;
@@ -231,7 +243,7 @@ const Public = {
       }
 
       // 2. update their students
-      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, readTimestamp, _ctx);
+      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, _ctx);
       if (rStudents.error) {
         return rStudents;
       }

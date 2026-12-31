@@ -47,10 +47,6 @@ describe('Resync Rest', function () {
       ],
     };
     chai.expect(stub.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
-
-    // the subscriber is called again now
-    await ResyncRest.post([{ subscriber: 'students', notification }], _ctx, { startResync: true });
-    chai.expect(stub.lastCall.args).to.deep.equal(['resync-internal', { ...objInfo, startResync: true }, _ctx]);
   }).timeout(10000);
 
   /**
@@ -85,13 +81,12 @@ describe('Resync Rest', function () {
       const r = { ...fail, failed };
       const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves(r);
       const stubPost = sinon.stub(ResyncRest, 'post').resolves({ status: 201, value: true });
-      // the schools and the classes
+      // the schools, the classes and the groups
       sinon.stub(ResyncRest, 'startResync').callsFake(async (serviceName, subscribers) => subscribers);
 
       chai.expect(await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx), name).to.equal(r);
       chai.expect(stubRaise.firstCall.args[0].serviceName).to.equal(name);
-      const options = name === 'schools' ? [{ startResync: true }] : []; // a school can have very many users
-      chai.expect(stubPost.args, name).to.deep.equal([[failed, _ctx, ...options]]);
+      chai.expect(stubPost.args, name).to.deep.equal([[failed, _ctx]]);
 
       stubRaise.resolves({ status: 200, value: true });
       await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx);
@@ -118,12 +113,7 @@ describe('Resync Rest', function () {
     // check: only the id is sent
     chai.expect(res.map(({ serviceName }) => serviceName)).to.deep.equal(['professors', 'groups', undefined, 'resync']);
     chai.expect(stub.args.map(([, { targetServiceName }]) => targetServiceName)).to.deep.equal(names.slice(0, 4));
-    const objInfo = {
-      serviceName: 'classes',
-      targetServiceName: 'students',
-      startResync: true,
-      objs: [{ id: 'math' }],
-    };
+    const objInfo = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
     chai.expect(stub.firstCall.args).to.deep.equal(['resync-internal', objInfo, _ctx]);
   }).timeout(10000);
 
@@ -161,6 +151,38 @@ describe('Resync Rest', function () {
       }
       sinon.restore();
     }
+  }).timeout(10000);
+
+  /**
+   * a new, changed or deleted group: its students are given to the resync service, they can be very many, and the
+   * schedules are notified; when the resync service does not call the students service, it is notified too
+   */
+  it('should resync the students of a changed group', async () => {
+    // stub: a wrapper of its own, so its subscribers do not stay for the other tests
+    const wrapperPath = require.resolve('../../../services/rest/groups.rest.js');
+    const wrapper = require.cache[wrapperPath];
+    delete require.cache[wrapperPath];
+    const GroupsRest = require('../../../services/rest/groups.rest.js');
+    require.cache[wrapperPath] = wrapper;
+    const students = { serviceName: 'students', projection: { id: 1 } };
+    const schedules = { serviceName: 'schedules', projection: { id: 1 } };
+    await GroupsRest.subscribe(students);
+    await GroupsRest.subscribe(schedules);
+    const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves({ status: 200, value: true });
+    const stubStart = sinon.stub(ResyncRest, 'startResync').resolves([]);
+
+    const chess = { id: 'chess' };
+    for (const type of ['added', 'modified', 'removed']) {
+      await GroupsRest.raiseNotification(type, [chess], _ctx);
+      chai.expect(stubStart.lastCall.args, type).to.deep.equal(['groups', [students], [chess], _ctx]);
+      const config = { serviceName: 'groups', subscribers: [schedules] };
+      chai.expect(stubRaise.lastCall.args, type).to.deep.equal([config, type, [chess], _ctx]);
+    }
+
+    // the resync service can not be called
+    stubStart.resolves([students]);
+    await GroupsRest.raiseNotification('modified', [chess], _ctx);
+    chai.expect(stubRaise.lastCall.args[0].subscribers).to.deep.equal([schedules, students]);
   }).timeout(10000);
 
   /**
@@ -209,7 +231,7 @@ describe('Resync Rest', function () {
     // call
     const school = { id: 'A', name: 'South', status: 'active' };
     await SchoolsRest.raiseNotification('modified', [school], _ctx);
-    const objInfo = { serviceName: 'schools', targetServiceName: 'users', startResync: true, objs: [{ id: 'A' }] };
+    const objInfo = { serviceName: 'schools', targetServiceName: 'users', objs: [{ id: 'A' }] };
     chai.expect(stubPost.args).to.deep.equal([['resync-internal', objInfo, _ctx]]);
     chai.expect(getNotified()).to.include('jobs').and.not.include('users');
 

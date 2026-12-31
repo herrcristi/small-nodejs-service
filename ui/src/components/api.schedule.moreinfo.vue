@@ -116,7 +116,7 @@
           -->
           <ApiRefStudents
             ref="fieldDetailsGroupsStudentsComponent"
-            place="schedules.groups.students"
+            place="groups.students"
             title="schedules.groups.students"
             :titleAdd="itemDetails.name"
             :items="fieldGroupsStudents"
@@ -125,7 +125,7 @@
             :read="read"
             :write="false"
             :loading="loading"
-            :nodatatext="nodatatext"
+            :nodatatext="groupsStudentsText || nodatatext"
           >
           </ApiRefStudents>
         </v-col>
@@ -168,6 +168,7 @@ import ApiRefGroups from './api.references.groups.vue';
 import ApiRefStudents from './api.references.students.vue';
 import ApiRefProfessors from './api.references.professors.vue';
 import ApiRefInnerSchedules from './api.references.innerschedules.vue';
+import ComponentsUtils from './components.utils.js';
 import Api from '../api/api.js';
 import { useAppStore } from '../stores/stores.js';
 import { useI18n } from 'vue-i18n';
@@ -207,6 +208,8 @@ const fieldProfessors = ref([]);
 
 const fieldDetailsGroupsStudentsComponent = ref();
 const fieldGroupsStudents = ref([]);
+const groupsStudentsText = ref(''); // why they could not be read
+const groupsStudentsCalls = ComponentsUtils.useLatestCall(); // only the answer of the latest call is shown
 
 const fieldDetailsExtraStudentsComponent = ref();
 const fieldExtraStudents = ref([]);
@@ -223,8 +226,41 @@ async function onItemDetails(data) {
   fieldInnerSchedules.value = itemDetails.value.schedules || [];
 
   fieldGroups.value = itemDetails.value.groups || [];
-  fieldGroupsStudents.value = getGroupsStudents(fieldGroups.value);
   fieldExtraStudents.value = itemDetails.value.students || [];
+
+  // the schedule does not have the students of its groups
+  await fetchGroupsStudents();
+}
+
+/**
+ * get the students of the groups of the schedule: they are read with the groups
+ */
+async function fetchGroupsStudents() {
+  const callNumber = groupsStudentsCalls.next();
+  fieldGroupsStudents.value = [];
+  groupsStudentsText.value = '';
+
+  const groupsIDs = fieldGroups.value.map((group) => group.id);
+  if (!groupsIDs.length) {
+    return;
+  }
+
+  try {
+    // example: id=group1,group2&projection=id,students
+    const params = new URLSearchParams({ id: groupsIDs.join(','), projection: 'id,students' });
+    const resp = await Api.getGroups(params.toString());
+
+    // an older request (another schedule was opened, or its groups were changed): dropped
+    if (groupsStudentsCalls.isLatest(callNumber)) {
+      fieldGroupsStudents.value = getGroupsStudents(resp.data?.data || []);
+    }
+  } catch (e) {
+    console.error('Error fetching the students of the groups:', e);
+
+    if (groupsStudentsCalls.isLatest(callNumber)) {
+      groupsStudentsText.value = ComponentsUtils.getErrorText(e, t);
+    }
+  }
 }
 
 function getGroupsStudents(groups) {
@@ -280,7 +316,7 @@ async function deleteFieldGroup(groupID) {
 
   // no need for server call
   fieldGroups.value = fieldGroups.value.filter((item) => item.id !== groupID);
-  fieldGroupsStudents.value = getGroupsStudents(fieldGroups.value);
+  await fetchGroupsStudents();
 }
 
 async function updateFieldGroups(newIDs, removeIDs) {

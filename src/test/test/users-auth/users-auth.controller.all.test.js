@@ -322,7 +322,6 @@ describe('Users Auth Controller', function () {
             'groups.students': ['user.email'],
             'schedules.professors': ['user.email'],
             'schedules.students': ['user.email'],
-            'schedules.groups.students': ['user.email'],
           },
         },
         { ...testUser.schools[1], hideFields: {} },

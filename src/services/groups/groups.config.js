@@ -35,17 +35,23 @@ const Public = {
   /**
    * the services that keep referenced groups are notified of their changes: students, schedules
    * (in the process of the groups: their service raises the notifications)
+   * the students of the group are not in the notification: they can be very many
    */
   initNotifications: async () => {
-    // the fields they keep
-    const projection = { ...BaseServiceUtils.Constants.DefaultProjection, students: 1 };
-    for (const rest of [StudentsRest, SchedulesRest]) {
-      await GroupsRest.subscribe({
-        serviceName: rest.Constants.ServiceName,
-        callback: rest.notification,
-        projection: { ...projection },
-      });
-    }
+    // the fields that the students keep
+    // (they are updated by the resync service, this notification is only for when it can not be called)
+    await GroupsRest.subscribe({
+      serviceName: StudentsRest.Constants.ServiceName,
+      callback: StudentsRest.notification,
+      projection: { ...BaseServiceUtils.Constants.DefaultProjection, schedules: 1 },
+    });
+
+    // the fields that the schedules keep
+    await GroupsRest.subscribe({
+      serviceName: SchedulesRest.Constants.ServiceName,
+      callback: SchedulesRest.notification,
+      projection: { ...BaseServiceUtils.Constants.DefaultProjection },
+    });
   },
 
   /**

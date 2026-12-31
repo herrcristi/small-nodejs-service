@@ -36,10 +36,14 @@ const Public = {
   // updates what it was about
   ExpiresIn: 7 * 24 * 60 * 60,
 
+  // the entries of the execution queue that are executed at the same time (each process has its queue); the next ones
+  // wait: too many at once would load the database too much
+  MaxRunningEntries: 10,
+
   // all the times below are in ms
 
-  // the regular works run every minute (notifyAllSchools, resyncAllSchools); when something fails, the next time is in
-  // 3 minutes, and it is done again then
+  // the regular works are put in the execution queue every minute (notifyAllSchools, resyncAllSchools); when something
+  // fails, the next time is in 3 minutes, and it is done again then
   TimerInterval: 60 * 1000,
   TimerRetryInterval: 3 * 60 * 1000,
 

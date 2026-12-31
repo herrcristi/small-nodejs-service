@@ -39,6 +39,17 @@ describe('Groups Functional', function () {
   after(async function () {});
 
   /**
+   * the student has this many groups; a changed group is updated in its students after the answer, by the resync service
+   */
+  const expectGroupsCount = async (studentID, count) => {
+    const students = await StudentsDatabase.collection(_ctx);
+    await TestsUtils.waitUntil(async () => {
+      const { groups } = await students.findOne({ id: studentID });
+      chai.expect(groups).to.have.length(count);
+    });
+  };
+
+  /**
    * getAll with success
    */
   it('should getAll with success', async () => {
@@ -162,9 +173,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
     // check students after
-    let studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(2);
+    await expectGroupsCount(testGroup.students[0].id, 2);
 
     // do a get
     testGroup.id = res.body.id;
@@ -217,9 +226,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
     // check students after
-    let studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(0);
+    await expectGroupsCount(testGroup.students[0].id, 0);
 
     // do a get
     testGroup.id = res.body.id;
@@ -279,9 +286,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
     // check students after
-    let studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(1);
+    await expectGroupsCount(testGroup.students[0].id, 1);
 
     // do a get
     res = await supertest(TestConstants.WebServer)
@@ -339,9 +344,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
     // check students after
-    let studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(0);
+    await expectGroupsCount(testGroup.students[0].id, 0);
 
     // call again and add student
     res = await supertest(TestConstants.WebServer)
@@ -365,9 +368,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 2);
 
     // check students after
-    studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(1);
+    await expectGroupsCount(testGroup.students[0].id, 1);
 
     // do a get
     res = await supertest(TestConstants.WebServer)
@@ -381,8 +382,8 @@ describe('Groups Functional', function () {
   }).timeout(10000);
 
   /**
-   * the students removed from a group (as the UI does it): the group stays in its schedules, the schedules keep the
-   * group without them; the students leave the group
+   * the students removed from a group (as the UI does it): the group stays in its schedules, and the students leave the
+   * group
    */
   it('should keep the group in its schedules when its students are removed', async () => {
     // stub: group1 has the student user1 and is in schedule1 (the test data)
@@ -398,18 +399,16 @@ describe('Groups Functional', function () {
       .send({ add: { students: [] }, remove: { students: [{ id: 'user1' }] } });
     chai.expect(res.status).to.equal(200);
 
-    // check: the group has no student, it is still in schedule1 (referenced there without the student) and in its
-    // schedules
+    // check: the group has no student, it is still in schedule1, which does not have the students of its groups
     const group = await (await GroupsDatabase.collection(_ctx)).findOne({ id: 'group1' });
     chai.expect(group.students).to.deep.equal([]);
     chai.expect(group.schedules.map((schedule) => schedule.id)).to.deep.equal(['schedule1']);
     const scheduleAfter = await schedules.findOne({ id: 'schedule1' });
     chai.expect(scheduleAfter.groups.map((item) => item.id)).to.deep.equal(['group1']);
-    chai.expect(scheduleAfter.groups[0].students).to.deep.equal([]);
+    chai.expect(scheduleAfter.groups[0]).to.not.have.property('students');
 
     // check: the student left the group
-    const student = await (await StudentsDatabase.collection(_ctx)).findOne({ id: 'user1' });
-    chai.expect(student.groups).to.deep.equal([]);
+    await expectGroupsCount('user1', 0);
   }).timeout(10000);
 
   /**
@@ -459,9 +458,7 @@ describe('Groups Functional', function () {
     chai.expect(eventsCountAfter).to.equal(eventsCountBefore + 1);
 
     // check students after
-    let studentsAfter = await (await StudentsDatabase.collection(_ctx)).findOne({ id: testGroup.students[0].id });
-    console.log(`\nStudents after: ${JSON.stringify(studentsAfter, null, 2)}\n`);
-    chai.expect(studentsAfter.groups.length).to.equal(1);
+    await expectGroupsCount(testGroup.students[0].id, 1);
 
     // do a get
     res = await supertest(TestConstants.WebServer)

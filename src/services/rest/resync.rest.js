@@ -1,8 +1,9 @@
 /**
  * Resync service
  *
- * a service calls it from its own wrapper (raiseNotification), when a subscriber did not get its notification (post),
- * or for a change that is not notified because very many objects can reference it (startResync); see resync.service.js
+ * a service calls it when a subscriber did not get its notification (post), or for a change that is not notified because
+ * very many objects can reference it (startResync); see resync.service.js
+ * both save the ids of the changed objects, and the resync service calls the subscribers right after its answer
  */
 const RestCommsUtils = require('../../core/utils/rest-communications.utils.js');
 
@@ -56,10 +57,9 @@ const Public = {
    * it never throws: the change of the service is done, and it is not refused because its notification can not be saved
    * (it is logged, and the regular resync of the school updates the references)
    * failed: [{ subscriber, notification }] (NotificationsUtils.raiseNotification)
-   * options: { startResync? } true: the subscribers are called again now, not the next time of the timer
    * returns { status, value } or { status, error } (the first failure, the next ones are still saved)
    */
-  post: async (failed, _ctx, options = null) => {
+  post: async (failed, _ctx) => {
     let failure = null; // the first failure (the next subscribers are still done)
     for (const { subscriber, notification } of failed) {
       if (!Private.isTargetService(subscriber)) {
@@ -68,10 +68,6 @@ const Public = {
 
       // only the ids are saved
       const resyncInfo = Private.getResyncInfo(subscriber, notification);
-      if (options?.startResync) {
-        resyncInfo.startResync = true;
-      }
-
       let r = null;
       try {
         r = await RestCommsUtils.post(ResyncConstants.ServiceNameInternal, resyncInfo, _ctx);
@@ -112,7 +108,6 @@ const Public = {
       const resyncInfo = {
         serviceName,
         targetServiceName: subscriber.serviceName,
-        startResync: true,
         objs: objs.map(({ id }) => ({ id })),
       };
       let r = null;
@@ -124,7 +119,7 @@ const Public = {
       }
       if (r.error) {
         console.log(
-          `\n${serviceName}: the resync of ${subscriber.serviceName} was not started, it is notified: ${r.error.message}`
+          `\n${serviceName}: the resync of ${subscriber.serviceName} was not started: ${r.status} ${r.error.message}`
         );
         notStarted.push(subscriber);
       }

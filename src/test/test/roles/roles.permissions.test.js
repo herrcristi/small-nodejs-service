@@ -27,7 +27,8 @@ describe('Roles Permissions', function () {
   // the reads of the schedules of the current user (user1), by their exact search (decoded; another search finds none)
   const professorSearch = 'professors.id=string(user1)&projection=id,groups.id';
   const professorGroupsSearch = 'professors.id=string(user1)&projection=groups.id';
-  const studentSearch = 'filter={"$or":[{"id":{"$in":["s4"]}},{"groups.id":{"$in":["g3"]}}]}&projection=professors.id';
+  const studentSearch =
+    'filter={"$or":[{"students.id":"user1"},{"groups.id":{"$in":["g3"]}}]}&projection=professors.id';
   const getSchedules = () => ({
     // where it is a professor: s1 and s2 have groups, s3 does not
     [professorSearch]: [
@@ -36,7 +37,7 @@ describe('Roles Permissions', function () {
       { id: 's3' },
     ],
     [professorGroupsSearch]: [{ groups: [{ id: 'g1' }, { id: 'g2' }] }, { groups: [{ id: 'g1' }] }, {}],
-    // where it is a student (added to s4, its group g3): the professors user3 (in two of them) and user4
+    // where it is a student (added to a schedule, or its group g3): the professors user3 (in two of them) and user4
     [studentSearch]: [{ professors: [{ id: 'user3' }] }, { professors: [{ id: 'user3' }, { id: 'user4' }] }],
   });
 
@@ -45,7 +46,7 @@ describe('Roles Permissions', function () {
     stubSchedules = sinon
       .stub(SchedulesRest, 'getAll')
       .callsFake(async (search) => ({ status: 200, value: schedules[decodeURIComponent(search)] ?? [] }));
-    const student = { id: 'user1', schedules: [{ id: 's4' }], groups: [{ id: 'g3' }] };
+    const student = { id: 'user1', groups: [{ id: 'g3' }] };
     stubStudents = sinon.stub(StudentsRest, 'getOne').resolves({ status: 200, value: student });
     stubSettings = sinon.stub(SchoolsRest, 'getSettings').resolves({ status: 200, value: { classmates: 'show' } });
   });
@@ -133,56 +134,51 @@ describe('Roles Permissions', function () {
   /**
    * a student: itself, the professors of its schedules (its own record, then one read of the schedules: the ones where it
    * is added, or one of its groups is), the groups where it is a student, the schedules where it is a student or one of
-   * its groups is
+   * its groups is (its own record has its groups)
    */
   it('should restrict the lists of a student', async () => {
-    for (const [serviceName, listFilter, reads] of [
-      ['students', { $or: [{ id: 'user1' }] }, 0],
-      ['professors', { id: { $in: ['user3', 'user4'] } }, 1],
-      ['groups', { $or: [{ 'students.id': 'user1' }] }, 0],
-      ['schedules', { $or: [{ 'students.id': 'user1' }, { 'groups.students.id': 'user1' }] }, 0],
+    const ofGroups = { 'groups.id': { $in: ['g3'] } };
+    for (const [serviceName, listFilter, reads, readsOfItself] of [
+      ['students', { $or: [{ id: 'user1' }] }, 0, 0],
+      ['professors', { id: { $in: ['user3', 'user4'] } }, 1, 1],
+      ['groups', { $or: [{ 'students.id': 'user1' }] }, 0, 0],
+      ['schedules', { $or: [{ 'students.id': 'user1' }, ofGroups] }, 0, 1],
     ]) {
       stubSchedules.resetHistory();
       stubStudents.resetHistory();
       const res = await restrict(['student'], serviceName);
       chai.expect(res.filter, serviceName).to.deep.equal(getSeen(listFilter));
       chai.expect(stubSchedules.callCount, serviceName).to.equal(reads);
-      chai.expect(stubStudents.callCount, serviceName).to.equal(reads);
+      chai.expect(stubStudents.callCount, serviceName).to.equal(readsOfItself);
     }
 
-    // its own record (the schedules where it is added, its groups), then the schedules: only the ids of their professors
+    // its own record (its groups), then the schedules: only the ids of their professors
     await restrict(['student'], 'professors');
-    chai.expect(stubStudents.lastCall.args.slice(0, 2)).to.deep.equal(['user1', { 'schedules.id': 1, 'groups.id': 1 }]);
+    chai.expect(stubStudents.lastCall.args.slice(0, 2)).to.deep.equal(['user1', { 'groups.id': 1 }]);
     chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(studentSearch);
 
-    // only added to schedules, or only in groups
-    const getSearch = (schedulesIDs, groupsIDs) => {
-      const filter = { $or: [{ id: { $in: schedulesIDs } }, { 'groups.id': { $in: groupsIDs } }] };
-      return `filter=${JSON.stringify(filter)}&projection=professors.id`;
-    };
-    stubStudents.resolves({ status: 200, value: { id: 'user1', schedules: [{ id: 's4' }, { id: 's5' }] } });
-    await restrict(['student'], 'professors');
-    chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(getSearch(['s4', 's5'], []));
-    stubStudents.resolves({ status: 200, value: { id: 'user1', groups: [{ id: 'g3' }], schedules: [] } });
-    await restrict(['student'], 'professors');
-    chai.expect(decodeURIComponent(stubSchedules.lastCall.args[0])).to.equal(getSearch([], ['g3']));
+    // in no group: only the schedules where it is added
+    for (const student of [{ id: 'user1', groups: [] }, { id: 'user1' }]) {
+      stubStudents.resolves({ status: 200, value: student });
+      const resAdded = await restrict(['student'], 'schedules');
+      const onlyAdded = { $or: [{ 'students.id': 'user1' }, { 'groups.id': { $in: [] } }] };
+      chai.expect(resAdded.filter).to.deep.equal(getSeen(onlyAdded));
+    }
 
-    // none: no schedule and no group, or no record (the schedules are not read)
+    // no record: none, the schedules are not read
     stubSchedules.resetHistory();
-    for (const answer of [
-      { status: 200, value: { id: 'user1', groups: [], schedules: [] } },
-      { status: 200, value: { id: 'user1' } },
-      { status: 404, error: { message: 'Not found user1' } },
-    ]) {
-      stubStudents.resolves(answer);
-      const resNone = await restrict(['student'], 'professors');
-      chai.expect(resNone.filter).to.deep.equal(getSeen(nothing));
+    stubStudents.resolves({ status: 404, error: { message: 'Not found user1' } });
+    for (const serviceName of ['professors', 'schedules']) {
+      const resNone = await restrict(['student'], serviceName);
+      const expected = serviceName === 'professors' ? { id: { $in: [] } } : nothing;
+      chai.expect(resNone.filter, serviceName).to.deep.equal(getSeen(expected));
     }
     chai.expect(stubSchedules.callCount).to.equal(0);
 
     // its record or its schedules can not be read
     stubStudents.resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await restrict(['student'], 'professors')).status).to.equal(500);
+    chai.expect((await restrict(['student'], 'schedules')).status).to.equal(500);
     stubStudents.resolves({ status: 200, value: { id: 'user1', groups: [{ id: 'g3' }] } });
     stubSchedules.resolves({ status: 503, error: { message: 'Database failure' } });
     chai.expect((await restrict(['student'], 'professors')).status).to.equal(503);
@@ -242,7 +238,7 @@ describe('Roles Permissions', function () {
         ['groups', { $or: [{ 'students.id': 'user1' }, { id: { $in: ['g1', 'g2'] } }] }, 1],
         [
           'schedules',
-          { $or: [{ 'professors.id': 'user1' }, { 'students.id': 'user1' }, { 'groups.students.id': 'user1' }] },
+          { $or: [{ 'professors.id': 'user1' }, { 'students.id': 'user1' }, { 'groups.id': { $in: ['g3'] } }] },
           0,
         ],
       ]) {
@@ -257,7 +253,7 @@ describe('Roles Permissions', function () {
 
   /**
    * a student sees no email but its own: of the professors (in their list and in its schedules), of the other students
-   * (in its groups, its schedules and their groups); the class, the locations and the groups of its schedules are seen
+   * (in its groups and its schedules); the class, the locations and the groups of its schedules are seen
    */
   it('should hide the emails from a student', async () => {
     const getStudents = () => [getPerson('user1'), getPerson('user2')];
@@ -268,7 +264,7 @@ describe('Roles Permissions', function () {
       schedules: [{ location: { id: 'l1', name: 'Room' } }],
       professors: [getPerson('user3')],
       students: getStudents(),
-      groups: [{ id: 'g2', students: getStudents() }, { id: 'g5' }],
+      groups: [{ id: 'g2', name: 'G2' }],
     };
 
     // call
@@ -287,7 +283,7 @@ describe('Roles Permissions', function () {
       schedules: [{ location: { id: 'l1', name: 'Room' } }],
       professors: [getPersonNoEmail('user3')],
       students,
-      groups: [{ id: 'g2', students }, { id: 'g5' }],
+      groups: [{ id: 'g2', name: 'G2' }],
     });
     chai.expect(resStudents.value).to.deep.equal([getPerson('user1')]);
 
@@ -313,7 +309,7 @@ describe('Roles Permissions', function () {
     chai.expect(stubSettings.callCount).to.equal(1);
     chai.expect(stubSettings.firstCall.args[0]).to.equal('school1');
 
-    // hide, or a value that is not known: only itself, also in the groups of a schedule; the professors are seen
+    // hide, or a value that is not known: only itself, also in a schedule; the professors are seen
     for (const classmates of ['hide', undefined]) {
       stubSettings.resolves({ status: 200, value: { classmates } });
       const resHide = await filterValues(['student'], 'groups', getGroups());
@@ -322,38 +318,28 @@ describe('Roles Permissions', function () {
         { id: 'g2', students: [{ id: 'user1' }] },
       ]);
       const resSchedule = await filterValues(['student'], 'schedules', [
-        { id: 's1', students: [{ id: 'user2' }], groups: getGroups(), professors: [{ id: 'user3' }] },
+        { id: 's1', students: [{ id: 'user1' }, { id: 'user2' }], professors: [{ id: 'user3' }] },
       ]);
-      chai.expect(resSchedule.value).to.deep.equal([
-        {
-          id: 's1',
-          students: [],
-          groups: [
-            { id: 'g1', students: [{ id: 'user1' }] },
-            { id: 'g2', students: [{ id: 'user1' }] },
-          ],
-          professors: [{ id: 'user3' }],
-        },
-      ]);
+      chai
+        .expect(resSchedule.value)
+        .to.deep.equal([{ id: 's1', students: [{ id: 'user1' }], professors: [{ id: 'user3' }] }]);
     }
 
-    // the students only in the groups of a schedule: the setting is read once; without students, a professor: it is not
+    // several schedules with students: the setting is read once; without students, a professor: it is not
     stubSettings.resetHistory();
-    await filterValues(['student'], 'schedules', [
-      { id: 's1', groups: getGroups() },
-      { id: 's2', groups: getGroups() },
-    ]);
+    const getSchedule = (id) => ({ id, students: [{ id: 'user2' }] });
+    await filterValues(['student'], 'schedules', [getSchedule('s1'), getSchedule('s2')]);
     chai.expect(stubSettings.callCount).to.equal(1);
     await filterValues(['student'], 'groups', [{ id: 'g1' }, { id: 'g2', students: [] }]);
-    await filterValues(['student'], 'schedules', [{ id: 's1', students: [], groups: [{ id: 'g1', students: [] }] }]);
+    await filterValues(['student'], 'schedules', [{ id: 's1', students: [], groups: [{ id: 'g1' }] }]);
     await filterValues(['student'], 'schedules', [{ id: 's1', professors: [{ id: 'user3' }] }]);
-    await filterValues(['professor'], 'schedules', [{ id: 's1', groups: getGroups() }]);
+    await filterValues(['professor'], 'schedules', [getSchedule('s1')]);
     chai.expect(stubSettings.callCount).to.equal(1);
 
     // it can not be read
     stubSettings.resolves({ status: 500, error: { message: 'Database failure' } });
     chai.expect((await filterValues(['student'], 'groups', getGroups())).status).to.equal(500);
-    const resFailed = await filterValues(['student'], 'schedules', [{ id: 's1', groups: getGroups() }]);
+    const resFailed = await filterValues(['student'], 'schedules', [getSchedule('s1')]);
     chai.expect(resFailed.status).to.equal(500);
   });
 
@@ -366,15 +352,15 @@ describe('Roles Permissions', function () {
     const getSchedule = () => ({
       id: 's1',
       students: [getPerson('user2')],
-      groups: [{ id: 'g1', students: [getPerson('user2'), getPerson('user3')] }],
       professors: [getPerson('user1'), getPerson('user4')],
     });
+    const getGroup = () => ({ id: 'g1', students: [getPerson('user2'), getPerson('user3')] });
 
     // call
     const res = await filterValues(['professor'], 'schedules', [getSchedule()]);
     chai.expect(res.value).to.deep.equal([getSchedule()]);
-    const resGroups = await filterValues(['professor'], 'groups', getSchedule().groups);
-    chai.expect(resGroups.value).to.deep.equal(getSchedule().groups);
+    const resGroups = await filterValues(['professor'], 'groups', [getGroup()]);
+    chai.expect(resGroups.value).to.deep.equal([getGroup()]);
     for (const serviceName of ['students', 'professors']) {
       const resPeople = await filterValues(['professor'], serviceName, [getPerson('user2')]);
       chai.expect(resPeople.value).to.deep.equal([getPerson('user2')]);
@@ -445,8 +431,9 @@ describe('Roles Permissions', function () {
   });
 
   /**
-   * every place of people in the groups and in the schedules (the references of their getConfig, also the students of the
-   * groups of a schedule) is filtered: a place that is added and forgotten would show the emails of the other students
+   * every place of people in the groups and in the schedules (the references of their getConfig) is filtered: a place that
+   * is added and forgotten would show the emails of the other students; a schedule does not have the students of its
+   * groups
    */
   it('should filter every place of people of the services', async () => {
     const peopleServices = [StudentsRest, ProfessorsRest];
@@ -463,7 +450,8 @@ describe('Roles Permissions', function () {
       references[serviceName] = stubGetAll.lastCall.args[0].references;
     }
 
-    // an object with another person (with its email) in every list of people, also inside a referenced group
+    // an object with another person (with its email) in every list of people, also inside a referenced group (if it had
+    // some)
     const getObj = (serviceName) => {
       const obj = { id: 'x1' };
       for (const { fieldName, service, projection } of references[serviceName]) {
@@ -483,8 +471,7 @@ describe('Roles Permissions', function () {
       return obj;
     };
     const schedule = getObj('schedules');
-    chai.expect(Object.keys(schedule)).to.have.members(['id', 'professors', 'groups', 'students']);
-    chai.expect(Object.keys(schedule.groups[0])).to.have.members(['id', 'students']);
+    chai.expect(Object.keys(schedule)).to.have.members(['id', 'professors', 'students']);
 
     // a student, the setting show: the other people are seen without their emails
     for (const serviceName of ['groups', 'schedules']) {
@@ -499,7 +486,6 @@ describe('Roles Permissions', function () {
     const hidden = getObj('schedules');
     await filterValues(['student'], 'schedules', [hidden]);
     chai.expect(hidden.students).to.deep.equal([]);
-    chai.expect(hidden.groups[0].students).to.deep.equal([]);
     chai.expect(hidden.professors).to.deep.equal([getPersonNoEmail('user2')]);
   });
 
@@ -520,14 +506,11 @@ describe('Roles Permissions', function () {
     for (const roles of [['student'], ['student', 'professor'], ['professor', 'student']]) {
       chai.expect(await search(roles, 'groups', { 'students.user.name': /a/i })).to.equal(400);
       chai.expect(await search(roles, 'groups', { $or: [{ name: 'a' }, { 'students.id': 'user2' }] })).to.equal(400);
-      chai.expect(await search(roles, 'schedules', { 'groups.students.id': 'user2' })).to.equal(400);
+      chai.expect(await search(roles, 'schedules', { 'students.id': 'user2' })).to.equal(400);
       for (const field of [
         'students',
         'students.0.user.email',
         '_lang_en.students.id',
-        'groups.students.id',
-        'groups.0.students.1.id',
-        'groups',
         'professors.user.email',
         'professors',
       ]) {
@@ -569,7 +552,6 @@ describe('Roles Permissions', function () {
       'groups.students': email,
       'schedules.professors': email,
       'schedules.students': email,
-      'schedules.groups.students': email,
     };
     for (const [roles, hideFields] of [
       [['student'], ofStudent],

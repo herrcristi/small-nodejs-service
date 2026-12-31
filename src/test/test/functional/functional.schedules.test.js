@@ -213,27 +213,7 @@ describe('Schedules Functional', function () {
 
     // check
     chai.expect(res.status).to.equal(200);
-    chai.expect(res.body).to.deep.include({
-      ...testSchedule,
-      groups: [
-        {
-          ...testSchedule.groups[0],
-          students: [
-            {
-              id: 'user1',
-              user: {
-                id: 'user1',
-                name: 'Big Ben',
-                type: 'user',
-                status: 'active',
-                email: 'big.ben@testdomain.test',
-              },
-              type: 'student',
-            },
-          ],
-        },
-      ],
-    });
+    chai.expect(res.body).to.deep.include(testSchedule); // its groups are without their students
     chai.expect(res.body._lang_en).to.exist;
     chai.expect(res.body._lang_ro).to.exist;
   }).timeout(10000);
@@ -492,7 +472,7 @@ describe('Schedules Functional', function () {
   }).timeout(10000);
 
   /**
-   * the students that a professor sees follow the schedules and the groups, at once: the ones that are in its schedules,
+   * the students that a professor sees follow the schedules and the groups: the ones that are in its schedules,
    * or in a group of them (the student user1 is in group1, and extra in schedule1; the professor user2 is in schedule1)
    */
   it('should show to a professor the students of its schedules', async () => {
@@ -547,10 +527,11 @@ describe('Schedules Functional', function () {
     chai.expect(await getSeen()).to.deep.equal(seen);
 
     // not in the group, then in it again
+    // (a changed group is updated in its students after the answer, by the resync service)
     await change(groupPath, { remove: student });
-    chai.expect(await getSeen()).to.deep.equal(none);
+    await TestsUtils.waitUntil(async () => chai.expect(await getSeen()).to.deep.equal(none));
     await change(groupPath, { add: student });
-    chai.expect(await getSeen()).to.deep.equal(seen);
+    await TestsUtils.waitUntil(async () => chai.expect(await getSeen()).to.deep.equal(seen));
 
     // only in the schedule (extra)
     await change(schedulePath, { remove: group, add: student });
