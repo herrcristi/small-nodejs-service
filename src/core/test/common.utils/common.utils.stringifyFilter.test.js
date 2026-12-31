@@ -34,9 +34,9 @@ describe('Common Utils', function () {
   }).timeout(10000);
 
   /**
-   * stringify only the first items of a long list (a log does not grow with the objects of a school)
+   * stringify only the ids of the first items of a long list (a log does not grow with the objects of a school)
    */
-  it('should stringify the first items of a long list', async () => {
+  it('should stringify the first ids of a long list', async () => {
     const ids = Array.from({ length: 21 }, (value, index) => `id${index}`);
     const short = ids.slice(0, 20);
     const long = [...short, '... and 1 more'];
@@ -51,7 +51,18 @@ describe('Common Utils', function () {
       .expect(JSON.stringify(filter, CommonUtils.stringifyFilter))
       .to.equal(JSON.stringify({ search: '/name/i', id: { $in: long } }));
 
+    // a long list of objects: only their ids; a short one: the objects; an item without an id stays as it is
+    const students = ids.map((id) => ({ id, user: { email: `${id}@testdomain.test` } }));
+    const names = ids.map((name) => ({ name }));
+    const group = { id: 'chess', students, schedules: [{ id: 'algebra', name: 'Algebra' }], names };
+    chai.expect(JSON.parse(JSON.stringify(group, CommonUtils.stringifyList))).to.deep.equal({
+      ...group,
+      students: long,
+      names: [...names.slice(0, 20), '... and 1 more'],
+    });
+
     // the list itself is not changed
     chai.expect(ids).to.have.length(21);
+    chai.expect(students[0]).to.have.property('user');
   }).timeout(10000);
 });

@@ -31,7 +31,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Signup called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Signup called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // signup (is a separate service)
@@ -66,7 +70,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // invite (is a separate service)

@@ -566,7 +566,7 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} getOne for ${objID} returned: ${JSON.stringify(
           CommonUtils.protectData(value),
-          null,
+          CommonUtils.stringifyList,
           2
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -607,7 +607,7 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} post for ${JSON.stringify(
           CommonUtils.protectData(objInfo),
-          null,
+          CommonUtils.stringifyList,
           2
         )} returned ${JSON.stringify(value, null, 2)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -622,7 +622,7 @@ const Public = {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} post for ${JSON.stringify(
           CommonUtils.protectData(objInfo),
-          null,
+          CommonUtils.stringifyList,
           2
         )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -662,7 +662,8 @@ const Public = {
     } catch (e) {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} postAll for ids ${JSON.stringify(
-          ids
+          ids,
+          CommonUtils.stringifyList
         )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
@@ -688,7 +689,7 @@ const Public = {
       console.log(
         `\nDB Calling: ${config.serviceName} delete for ${objID} returned ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },
-          null,
+          CommonUtils.stringifyList,
           2
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -778,12 +779,13 @@ const Public = {
 
       console.log(
         `\nDB Calling: ${config.serviceName} put for ${objID} with ${JSON.stringify(
-          CommonUtils.protectData(objInfo)
+          CommonUtils.protectData(objInfo),
+          CommonUtils.stringifyList
         )}, max ${JSON.stringify(options?.max || {})} with filter ${JSON.stringify(
           CommonUtils.protectData(extraFilter) || {}
         )} returned document ${returnDocument} ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },
-          null,
+          CommonUtils.stringifyList,
           2
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -923,6 +925,7 @@ const Public = {
    */
   patch: async (config, objID, patchInfo, projection, _ctx) => {
     const time = CommonUtils.getStartTime();
+    const logPatch = JSON.stringify(CommonUtils.protectData(patchInfo), CommonUtils.stringifyList);
 
     // create operation
     let bulkOperations = [];
@@ -973,9 +976,9 @@ const Public = {
         // do a bulk write operation followed by a get
         let r = await config.collection.bulkWrite(bulkOperations, { ordered: true, maxTimeMS: config.maxTimeMS });
         console.log(
-          `\nDB Calling: ${config.serviceName} patch for ${objID} with ops: ${JSON.stringify(
-            bulkOperations
-          )} returned ${JSON.stringify(r, null, 2)}`
+          `\nDB Calling: ${config.serviceName} patch for ${objID} with ${logPatch}, ${
+            bulkOperations.length
+          } operations, returned ${JSON.stringify(r, null, 2)}`
         );
 
         if (!r?.matchedCount) {
@@ -1000,7 +1003,7 @@ const Public = {
           CommonUtils.protectData(changesUpdate)
         )} returned document after ${JSON.stringify(
           { ...r, value: CommonUtils.protectData(r.value) },
-          null,
+          CommonUtils.stringifyList,
           2
         )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
@@ -1013,9 +1016,11 @@ const Public = {
       return { status: 200, value: r.value, time: CommonUtils.getDuration(time) };
     } catch (e) {
       console.log(
-        `\nDB Calling Failed: ${config.serviceName} patch for ${objID} with operation ${JSON.stringify(
-          bulkOperations
-        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
+        `\nDB Calling Failed: ${
+          config.serviceName
+        } patch for ${objID} with ${logPatch}. Error ${CommonUtils.getLogError(
+          e
+        )}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }
@@ -1112,9 +1117,9 @@ const Public = {
       console.log(
         `\nDB Calling Failed: ${config.serviceName} addManyReferences for field '${
           ref.fieldName
-        }' for ids ${JSON.stringify(targetsIDs)} with info ${JSON.stringify(objInfo)}. Error ${CommonUtils.getLogError(
-          e
-        )}. Finished in ${CommonUtils.getDuration(time)} ms`
+        }' for ids ${JSON.stringify(targetsIDs, CommonUtils.stringifyList)} with info ${JSON.stringify(
+          objInfo
+        )}. Error ${CommonUtils.getLogError(e)}. Finished in ${CommonUtils.getDuration(time)} ms`
       );
       return Utils.exception(e, time, _ctx);
     }

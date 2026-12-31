@@ -127,7 +127,8 @@ const Public = {
 
   /**
    * validate and build filter from request
-   * config?: { fields, sort, search }
+   * config?: { filter, sort, projection? }
+   *   projection: the fields when the request does not ask for some, e.g. { schedules: 0 } all of them without schedules
    * return { status, value: { filter, projection, limit, skip, sort } }
    */
   buildFilterFromReq: async (req, config, _ctx) => {
@@ -138,7 +139,7 @@ const Public = {
       });
 
       // _id: 0
-      filter.projection ??= {};
+      filter.projection ??= { ...config?.projection };
       filter.projection['_id'] = 0;
 
       // the projection: fields to include (1) or not (0) only, it can be written as json and have expressions otherwise

@@ -276,7 +276,7 @@ const Public = {
         console.log(
           `\n${config.serviceName}: Failed to populate references for: ${JSON.stringify(
             objs.map((item) => CommonUtils.protectData(item)),
-            null,
+            CommonUtils.stringifyList,
             2
           )}. Error: ${JSON.stringify(r.error, null, 2)}`
         );

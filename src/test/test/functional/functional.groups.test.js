@@ -54,6 +54,7 @@ describe('Groups Functional', function () {
    */
   it('should getAll with success', async () => {
     const testGroups = _.cloneDeep(TestConstants.Groups);
+    testGroups.forEach((group) => delete group.schedules); // not in a list by default
 
     // call
     let res = await supertest(TestConstants.WebServer)
@@ -76,6 +77,32 @@ describe('Groups Functional', function () {
         },
       },
     });
+  }).timeout(10000);
+
+  /**
+   * the list does not have the schedules of the groups, only when they are asked for; the details have them
+   */
+  it('should getAll without the schedules of the groups by default', async () => {
+    const [testGroup] = _.cloneDeep(TestConstants.Groups);
+    const getGroups = async (path) => {
+      const res = await supertest(TestConstants.WebServer)
+        .get(`${GroupsConstants.ApiPath}${path}`)
+        .set('x-tenant-id', _ctx.tenantID)
+        .set('Origin', TestConstants.WebServer);
+      chai.expect(res.status, path).to.equal(200);
+      return res.body;
+    };
+    chai.expect(testGroup.schedules).to.have.length.above(0);
+
+    // call + check
+    const { data: groups } = await getGroups('');
+    chai.expect(groups.map(({ id }) => id)).to.include(testGroup.id);
+    groups.forEach((group) => chai.expect(group).to.have.property('students'));
+    groups.forEach((group) => chai.expect(group).to.not.have.property('schedules'));
+
+    const { data: asked } = await getGroups(`?id=${testGroup.id}&projection=id,schedules`);
+    chai.expect(asked).to.deep.equal([{ id: testGroup.id, schedules: testGroup.schedules }]);
+    chai.expect((await getGroups(`/${testGroup.id}`)).schedules).to.deep.equal(testGroup.schedules);
   }).timeout(10000);
 
   /**

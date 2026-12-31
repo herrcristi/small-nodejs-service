@@ -356,6 +356,23 @@ describe('Rest Api Utils', function () {
   }).timeout(10000);
 
   /**
+   * the default projection of a service: only when the request does not ask for some fields
+   */
+  it('should use the default projection of the service', async () => {
+    const config = { filter: ['name'], projection: { schedules: 0 } };
+    const getProjection = async (query, usedConfig) =>
+      (await RestApiUtils.buildFilterFromReq({ query }, usedConfig, _ctx)).value.projection;
+
+    chai.expect(await getProjection({ name: 'Chess' }, config)).to.deep.equal({ schedules: 0, _id: 0 });
+    const asked = { projection: 'id,schedules' };
+    chai.expect(await getProjection(asked, config)).to.deep.equal({ id: 1, schedules: 1, _id: 0 });
+    chai.expect(await getProjection({}, { filter: ['name'] })).to.deep.equal({ _id: 0 });
+
+    // the one of the service is not changed
+    chai.expect(config.projection).to.deep.equal({ schedules: 0 });
+  }).timeout(10000);
+
+  /**
    * buildFilterFromReq fail req
    */
   it('should buildFilterFromReq fail req', async () => {

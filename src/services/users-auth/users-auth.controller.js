@@ -69,7 +69,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Login called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Login called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post
@@ -104,7 +108,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Logout called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Logout called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post
@@ -188,7 +196,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Validate called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Validate called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // get token from cookie
@@ -282,7 +294,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Reset password called, body ${JSON.stringify(
           CommonUtils.protectData(req.body),
-          null,
+          CommonUtils.stringifyList,
           2
         )}`
       );
@@ -464,7 +476,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // put
@@ -537,7 +549,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )} body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )} body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // patch
@@ -575,7 +587,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )} body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )} body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
       const userID = req.params.uid;
 
@@ -604,7 +616,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post
@@ -633,7 +649,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Resync called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Resync called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // resync

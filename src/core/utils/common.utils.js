@@ -8,7 +8,7 @@ const _ = require('lodash');
 const ValidationUtils = require('./validation.utils.js');
 
 const Constants = {
-  // the most items of a list that are logged (stringifyList)
+  // the most items of a list that are logged, a longer one is logged only with ids (stringifyList)
   MaxLoggedItems: 20,
 };
 
@@ -215,10 +215,11 @@ const Public = {
   },
 
   /**
-   * stringify only the first items of a long list, at any depth, and how many more there are (the replacer of
-   * JSON.stringify, for a log): a change can have thousands of objects, a log does not grow with them
-   * example: a list of 1000 ids, with MaxLoggedItems 20
-   *   returns ['id1', ..., 'id20', '... and 980 more']
+   * stringify a long list only with the ids of its first items and how many more there are, at any depth (the replacer
+   * of JSON.stringify, for a log): an object can have thousands of others in it, a log does not grow with them
+   * example: a group with 1000 students, with MaxLoggedItems 20
+   *   { id: 'chess', students: [{ id: 'jane', user: { ... } }, ...] }
+   *   returns { id: 'chess', students: ['jane', ..., '... and 980 more'] }
    */
   stringifyList: (key, value) => {
     const { MaxLoggedItems } = Constants;
@@ -226,7 +227,8 @@ const Public = {
       return value;
     }
 
-    return [...value.slice(0, MaxLoggedItems), `... and ${value.length - MaxLoggedItems} more`];
+    const ids = value.slice(0, MaxLoggedItems).map((item) => item?.id || item); // an item without an id stays as it is
+    return [...ids, `... and ${value.length - MaxLoggedItems} more`];
   },
 
   /**

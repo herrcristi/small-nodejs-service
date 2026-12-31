@@ -729,4 +729,45 @@ describe('Groups Controller', function () {
     chai.expect(res.body.message).to.include('An unknown error has occured');
     chai.expect(res.body.error).to.include('Test error message');
   }).timeout(10000);
+
+  /**
+   * the logs of a request do not grow with its body: a long list is logged with ids and a count
+   */
+  it('should log only ids and counts of a large body', async () => {
+    const students = Array.from({ length: 1000 }, (_value, i) => ({ id: `student${i}` }));
+    const added = students.map(({ id }) => ({ id, user: { email: `${id}@testdomain.test` } }));
+    const requests = [
+      { method: 'post', path: GroupsConstants.ApiPath, body: { name: 'Chess', students } },
+      { method: 'put', path: `${GroupsConstants.ApiPath}/chess`, body: { students } },
+      { method: 'patch', path: `${GroupsConstants.ApiPath}/chess`, body: { add: { students } } },
+      {
+        method: 'post',
+        path: `${GroupsConstants.ApiPathInternal}/notifications`,
+        body: { serviceName: 'students', modified: added },
+      },
+    ];
+
+    // stub
+    const answer = { status: 200, value: { id: 'chess' } };
+    ['post', 'put', 'patch'].forEach((name) => sinon.stub(GroupsService, name).resolves(answer));
+    sinon.stub(GroupsReferencesService, 'notification').resolves(answer);
+
+    for (const { method, path, body } of requests) {
+      // call
+      const spyLog = sinon.spy(console, 'log');
+      const res = await supertest(TestConstants.WebServer)
+        [method](path)
+        .set('x-tenant-id', _ctx.tenantID)
+        .set('Origin', TestConstants.WebServer)
+        .send(body);
+      const logs = spyLog.args.map(([text]) => `${text}`);
+      spyLog.restore();
+
+      // check
+      chai.expect(res.status, path).to.be.oneOf([200, 201]);
+      chai.expect(logs.filter((text) => text.includes('... and 980 more')).length, `${method} ${path}`).to.equal(1);
+      logs.forEach((text) => chai.expect(text.length, `${method} ${path}`).to.be.below(3000));
+      chai.expect(logs.join(), path).to.not.include('@testdomain.test');
+    }
+  }).timeout(10000);
 });

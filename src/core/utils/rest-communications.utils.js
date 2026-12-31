@@ -326,7 +326,7 @@ const Private = {
       logConfig.body = `${config.body.ids.length} ids`; // there can be thousands of them
     }
 
-    console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(logConfig), null, 2)}`);
+    console.log(`\nRest api call: ${JSON.stringify(CommonUtils.protectData(logConfig), CommonUtils.stringifyList, 2)}`);
 
     let srvConfigUri = Private.Config.rest[config.serviceName];
     if (!srvConfigUri) {
