@@ -229,11 +229,18 @@ const Private = {
   },
 
   /**
-   * the filter of the jobs that did not end and have no activity for too long
+   * the filter of the jobs that did not end and have no activity for too long; the ones that have not started wait for
+   * their turn, so they have more time
    */
   getInactiveFilter: () => {
     const inactiveSince = new Date(Date.now() - JobsConstants.InactivityTimeout).toISOString();
-    return { state: { $in: NotEndedStates }, lastModifiedTimestamp: { $lt: inactiveSince } };
+    const notStartedSince = new Date(Date.now() - JobsConstants.NotStartedTimeout).toISOString();
+    return {
+      $or: [
+        { state: { $in: [State.Started, State.InProgress] }, lastModifiedTimestamp: { $lt: inactiveSince } },
+        { state: State.NotStarted, lastModifiedTimestamp: { $lt: notStartedSince } },
+      ],
+    };
   },
 
   /**
@@ -395,9 +402,10 @@ const Public = {
     }
 
     // without activity: cancelled, then read again on the primary (also when its caller went on meanwhile)
-    const inactive = Private.getInactiveFilter();
-    const isOld = r.value.lastModifiedTimestamp < inactive.lastModifiedTimestamp.$lt;
-    if (isOld && !JobsUtils.isEnded(r.value.state)) {
+    const { state, lastModifiedTimestamp } = r.value;
+    const timeout = state === State.NotStarted ? JobsConstants.NotStartedTimeout : JobsConstants.InactivityTimeout;
+    const isInactive = Date.now() - new Date(lastModifiedTimestamp).getTime() > timeout;
+    if (isInactive && !JobsUtils.isEnded(state)) {
       const rCancel = await Private.cancelInactive(jobs, objID, _ctx);
       if (rCancel.error) {
         return rCancel;

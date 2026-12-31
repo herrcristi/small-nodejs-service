@@ -44,9 +44,13 @@ const Public = {
   // a job without any activity for this long is cancelled when it is read, in ms: its caller has stopped (each update of
   // one of its inner jobs is an activity, also one that changes nothing; an update that comes later, before anybody read
   // the job, goes on with it)
-  // it is longer than ResyncConstants.InactivityTimeout: the resync service finds first that a service has stopped, and
-  // does its work again later
-  InactivityTimeout: 6 * 60 * 1000,
+  // it is longer than what the resync service needs to go on with a job whose process has stopped: LockTime and
+  // TimerRetryInterval, 8 minutes (ResyncConstants)
+  InactivityTimeout: 10 * 60 * 1000,
+
+  // a job that has not started waits for its turn, it can not have any activity: it is cancelled only after this time,
+  // in ms (the resync of all the schools can take hours, and its next parts wait)
+  NotStartedTimeout: 24 * 60 * 60 * 1000,
 
   // how long a job and its inner jobs stay in the database after their creation, in seconds (as the sessions: the
   // database removes them, a TTL index)

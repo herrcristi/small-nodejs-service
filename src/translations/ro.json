@@ -42,7 +42,6 @@
   "jobs.resync.schedules": "Orarele",
   "jobs.resync.school": "Școala '{school}'",
   "jobs.resync.school.deleted": "Școala a fost ștearsă",
-  "jobs.resync.school.locked": "O altă resincronizare a școlii este în curs",
   "jobs.resync.students": "Studenții",
   "jobs.resync.users": "Utilizatorii",
   "locations.delete": "Locația '{target}' a fost eliminată",

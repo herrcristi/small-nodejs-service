@@ -88,11 +88,13 @@ describe('Jobs Service getOne', function () {
   }).timeout(10000);
 
   /**
-   * a job without activity for 6 minutes is cancelled, and read again on the primary; an ended one is never cancelled
+   * a job without activity for 10 minutes is cancelled, and read again on the primary; an ended one is never cancelled,
+   * and one that has not started waits for its turn (a day)
    */
   it('should getOne cancel a job without activity', async () => {
-    const old = new Date(Date.now() - 7 * 60 * 1000).toISOString();
-    const recent = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const old = new Date(Date.now() - 11 * 60 * 1000).toISOString();
+    const recent = new Date(Date.now() - 9 * 60 * 1000).toISOString();
+    const veryOld = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
     const stubPut = sinon.stub(DbOpsUtils, 'put').resolves({ status: 200, value: { id: 'job1' } });
     sinon.stub(DbOpsUtils, 'putAll').resolves({ status: 200, value: 1 });
@@ -100,7 +102,7 @@ describe('Jobs Service getOne', function () {
     stubGetAll.onFirstCall().resolves({ status: 200, value: [] }); // no inner job has inner jobs
     stubGetAll.onSecondCall().resolves({ status: 200, value: [{ state: 'success' }, { state: 'cancelled' }] });
 
-    // case: 7 minutes without activity
+    // case: 11 minutes without activity
     const job = { id: 'job1', type: 'job', state: 'inprogress', percentage: 50, lastModifiedTimestamp: old };
     stubGetOne.onCall(0).resolves({ status: 200, value: job });
     stubGetOne.onCall(1).resolves({ status: 200, value: { ...job, state: 'cancelled' } });
@@ -108,25 +110,35 @@ describe('Jobs Service getOne', function () {
 
     // check: the change that claims it has the time in its filter, then the job ends
     const { filter } = stubPut.firstCall.args[5];
-    chai.expect(filter.lastModifiedTimestamp.$lt).to.be.a('string');
+    chai.expect(filter.$or[0].lastModifiedTimestamp.$lt).to.be.a('string');
     chai.expect(stubPut.secondCall.args[2].state).to.equal('cancelled');
     chai.expect(stubGetOne.secondCall.args[4]).to.deep.equal({ readPreference: 'primary' });
     chai.expect(res.value).to.deep.equal({ state: 'cancelled' });
 
-    // case: 5 minutes without activity, or ended long ago: nothing changes
+    // case: 9 minutes without activity, ended long ago, or not started for 11 minutes: nothing changes
     stubPut.resetHistory();
     stubGetOne.onCall(2).resolves({ status: 200, value: { ...job, lastModifiedTimestamp: recent } });
     stubGetOne.onCall(3).resolves({ status: 200, value: { ...job, state: 'success' } });
     chai.expect((await JobsService.getOne('job1', { state: 1 }, _ctx)).value.state).to.equal('inprogress');
     chai.expect((await JobsService.getOne('job1', { state: 1 }, _ctx)).value.state).to.equal('success');
+    const notStarted = { ...job, state: 'notstarted' };
+    stubGetOne.onCall(4).resolves({ status: 200, value: notStarted });
+    chai.expect((await JobsService.getOne('job1', { state: 1 }, _ctx)).value.state).to.equal('notstarted');
     chai.expect(stubPut.callCount).to.equal(0);
+
+    // case: not started for more than a day
+    stubGetOne.onCall(5).resolves({ status: 200, value: { ...notStarted, lastModifiedTimestamp: veryOld } });
+    stubGetOne.onCall(6).resolves({ status: 200, value: { ...notStarted, state: 'cancelled' } });
+    stubGetAll.onCall(2).resolves({ status: 200, value: [] });
+    stubGetAll.onCall(3).resolves({ status: 200, value: [{ state: 'cancelled' }] });
+    chai.expect((await JobsService.getOne('job1', { state: 1 }, _ctx)).value.state).to.equal('cancelled');
   }).timeout(10000);
 
   /**
    * a request without a school, a job that is not found, a read or a cancel that fails
    */
   it('should answer the failures', async () => {
-    const old = new Date(Date.now() - 7 * 60 * 1000).toISOString();
+    const old = new Date(Date.now() - 11 * 60 * 1000).toISOString();
     const inactive = { status: 200, value: { id: 'job1', state: 'started', lastModifiedTimestamp: old } };
     const ended = { status: 200, value: { id: 'job1', state: 'success', lastModifiedTimestamp: old } };
     const stubGetOne = sinon.stub(DbOpsUtils, 'getOne');
