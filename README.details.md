@@ -649,7 +649,16 @@ A subscriber can be stopped, or its database can fail, for longer than the retri
 { referenceServiceName: 'classes', targetServiceName: 'schedules', referenceID: 'math', expiresAt: ... }
 ```
 
-As soon as it is saved, the resync service puts the school in its **execution queue**. The queue is only a signal, with the id of the school: when its turn comes, everything that is saved for the school at that moment is done together, so many changes that come quickly need only a few calls. The target services are called with the ids: a service that was stopped only for a moment has the change right after it. Every minute a timer puts the schools that still have saved notifications in the same queue (`hasNotifications` in the record of the school): their service was still stopped, or the process of the resync service was. It creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
+Each target service is then done by itself, at the same time as the others, so one that is stopped does not stop them:
+
+```text
+the class math was renamed: saved for the students and for the schedules
+
+students:   queue -> lock -> the next 5000 saved ids -> call -> stopped: they stay saved, called again later
+schedules:  queue -> lock -> the next 5000 saved ids -> call -> done: they are deleted -> again, until none is left -> unlock
+```
+
+As soon as a change is saved, its target service is put in its **execution queue**: each target service has its own. The queue is only a signal, with the id of the school: when its turn comes, everything that is saved for this target service in the school at that moment is done together, so many changes that come quickly need only a few calls. A service that was stopped only for a moment has the change right after it. Every minute a timer puts the target services that still have saved notifications in their queues: they were still stopped, or the process of the resync service was. The resync service creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
 
 ```js
 // POST /api/internal_v1/schedules/resync
@@ -659,7 +668,7 @@ As soon as it is saved, the resync service puts the school in its **execution qu
 
 The resync service reads the inner job of this work until its end (after 0.2 s, then less and less often, every 5 s at most), and removes the notification only after the job ended with success. A target service that fails, or whose job did not change for 5 minutes, keeps its notifications and is called again by the timer, every 3 minutes, until it succeeds; the other ones are still done. A notification is kept 7 days at most. The admins do not see these small jobs, and each try has a new one. A school that was deleted is notified again to the services that have a collection for each school, and they drop it.
 
-The service that has the change is answered before this work. When another change of the same school is saved during it, it is done right after it.
+The service that has the change is answered before this work. When another change for the same target service is saved during it, it is done right after it.
 
 **2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. This resync is saved too, before it is done, with an entry for each service in the same collection:
 
@@ -667,9 +676,18 @@ The service that has the change is answered before this work. When another chang
 { targetServiceName: 'students', job: { id: 'J2', jobID: 'J1', tenantID: 'school1' }, isRegular: true, expiresAt: ... }
 ```
 
+Then the target services are done one after the other, because each of them reads all its objects. The saved notifications are not read for it, and the ones of the other target services are still sent meanwhile:
+
+```text
+users:      queue -> lock -> call without ids -> done: its entry and its older notifications are deleted -> unlock
+admins:     the same, after the users
+...
+schedules:  the last one
+```
+
 The entry is deleted when its service is done, so another process can go on from there. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
 
-- When a service is done, its notifications that were saved before are deleted too, because all its references are updated. The ones that were saved meanwhile are done right after it.
+- When a service is done, its notifications that were saved before its start are deleted too, because all its references are updated. The ones that were saved meanwhile are sent right after it. The time of the start is saved in the entry: when the process of the resync service stops, the target service still ends its work, and the process that goes on later does not delete what was saved after this start.
 - The entry of a service that failed stays saved, and only this service is called again 3 minutes later, until it succeeds: the other ones do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
 
 The students, for example, go through all the groups of the school, 100 at a time, with the ids of their students, and update all the students of these groups with one database call:
@@ -708,7 +726,7 @@ The users keep their schools (the memberships), and the resync of a school updat
 
 The references of a service come from several services, and one of them can be stopped: the references from the other ones are still updated, then the job is failed and the service is called again.
 
-Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It is saved, then it answers `202` with the id of its job before the work, or `409` when a resync of the school already waits or is in progress. A small change of the school that is done at that moment does not refuse it: the resync waits for its end. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
+Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It is saved, then it answers `202` with the id of its job before the work, or `409` when a resync of the school already waits or is in progress. The notifications of a service that are sent at that moment do not refuse it: the resync of this service waits for their end. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
 
 The button in the header of the same list resyncs all the schools, also the pending and the disabled ones. They are done one after the other, so it can take long, with one job for all of them. The job has an inner job for each school, and this one has the same details as the job of only one school: an inner job for each service. A school that fails is failed in the job, and the next ones are still done. A job has at most 100 inner jobs (`JobsConstants.MaxInnerJobs`), so more than 100 schools have several jobs ("Part 2 of 3"), and the next parts wait as "Not started". Cancelling a job stops the school in progress, and the next ones of this job are not done. Only one such resync is done at a time (`409`).
 
@@ -722,10 +740,10 @@ curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_
 curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync"
 ```
 
-- **One queue:** everything goes through it, and each process of the resync service has one. It does 10 schools at the same time (`MaxRunningQueueEntries`), so the long resync of a school does not stop the other ones. The queue is only in memory: what there is to do is saved before, so nothing is lost when the process stops.
-- **The resync of several schools is given to the queue one school after the other** (`resyncAllSchools`: the regular ones, all the schools, the ones that failed), because it reads all the objects of a school. The resync of only one school, that a portal admin asked for, is put in the queue at once. A change that is received while its school waits is done at once too, but it does not start the resync of the school before its turn.
-- **One timer:** every minute, or 3 minutes after a failure (`TimerInterval`, `TimerRetryInterval`), it puts in the queue the schools that still have saved notifications. Then it saves the resyncs whose time has come, and does the schools that wait; the next notifications do not wait for them.
-- **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on, with what is still saved and with the same job.
+- **A queue for each target service** (`ResyncQueueService`): every call goes through one, and each process of the resync service has its own. A queue does 5 schools at the same time (`MaxRunningQueueEntries`), so the long work of a school does not stop the other ones, and a target service that hangs fills only its own queue. The queues are only in memory: what there is to do is saved before, so nothing is lost when the process stops.
+- **The resync of several schools is done one school after the other** (`resyncAllSchools`: the regular ones, all the schools, the ones that failed), because it reads all the objects of a school. The resync of only one school, that a portal admin asked for, starts at once. A change that is received while its school waits is sent at once too, but it does not start the resync of the school before its turn.
+- **One timer:** every minute, or 3 minutes after a failure (`Timer.Interval`, `Timer.RetryInterval`), it puts in their queues the target services that still have saved notifications. Then it saves the resyncs whose time has come, and does the schools that wait; the next notifications do not wait for them.
+- **Several processes or pods:** a target service of a school is called by one of them at a time (`ResyncLocksService`). The process locks it (the global `resync` collection: a record for each school, and one for each of its target services) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on, with what is still saved and with the same job.
 - **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of a portal admin has only the id of the school.
 
 #### Changes that very many objects reference
@@ -737,12 +755,12 @@ PUT /classes/math  -> the class is saved, the resync service has its id -> 200 (
                       then: the students, professors and schedules read math again and update it (14 s for 128,000 students)
 ```
 
-- It is done for each changed or deleted class, for each new, changed or deleted group (only for its students, its schedules are notified), for each changed school (only for its users, the other services keep nothing of it), and for more than 100 schedules changed together (`ResyncConstants.MaxNotifiedObjs`), for example the 200 schedules of a renamed class. A new class is notified like before: nothing references it yet. A deleted school is notified too: its users lose it before the other services drop their collections. A single schedule is notified too, because few objects reference it; only the students of its groups are updated after the answer (see below).
+- It is done for each changed or deleted class, for each new, changed or deleted group (only for its students, its schedules are notified), for each changed school (only for its users, the other services keep nothing of it), and for more than 100 schedules changed together (`ResyncConstants.Limits.MaxNotifiedObjs`), for example the 200 schedules of a renamed class. A new class is notified like before: nothing references it yet. A deleted school is notified too: its users lose it before the other services drop their collections. A single schedule is notified too, because few objects reference it; only the students of its groups are updated after the answer (see below).
 - So the references of a class are updated a moment after the answer: one or two seconds for a class with 20 or with 1,300 students. A list that is read meanwhile still shows the old name.
 - The same for a group: the students that joined it get it, the ones that left it lose it, a moment after the answer. For a group of 20,000 students the answer comes after 0.1 to 0.3 s, and the students are updated after about 2 s.
 - The same for a renamed school: the answer comes after 0.1 to 0.3 s, and its users are updated after about 2 s for 20,000 users, 10 s for 128,000. With 1,000,000 users in one school it takes about 140 s, in one step: this is why the resync service waits 5 minutes for a job without activity. A school that is disabled refuses its users from that moment on, not from the answer.
 - When the resync service can not be called (it is stopped), the subscribers are notified in the request, like before, so the change is not lost. For a group, the students service then reads the ids of its students from the groups service.
-- One process works on a school at a time: a change that is made during the regular resync of the same school waits for its end.
+- Only one work at a time calls a service of a school: a change that is made while the students of the school are resynced waits for their end, and the professors and the schedules have it at once.
 
 #### The schedules of a group, in its students
 

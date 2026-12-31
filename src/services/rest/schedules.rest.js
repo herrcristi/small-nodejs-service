@@ -132,7 +132,7 @@ const Public = {
     // 1. many schedules changed together are not notified, because the subscribers would update them one by one: the
     // resync service calls the subscribers after this request, which does not wait for them
     // example: a class with 200 schedules was renamed
-    if (objs.length > ResyncRest.Constants.MaxNotifiedObjs) {
+    if (objs.length > ResyncRest.Constants.Limits.MaxNotifiedObjs) {
       const rResync = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
 
       // when the resync service can not be called, all the subscribers are notified

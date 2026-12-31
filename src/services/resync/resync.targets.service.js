@@ -135,14 +135,14 @@ const Public = {
 
   /**
    * call a target service to update its objects as their references are now, and wait for the end of its work
-   * lockedSchool: the school, locked by this work (ResyncSchoolsService)
+   * lockedTargetService: the target service of the school, locked by this work (ResyncLocksService)
    * innerJob: { id, jobID, targetServiceName, _ctx } the job of the work (ResyncJobsService)
    * referencesInfo: { referenceServiceName, referenceIDs, previousIDs? } only the objects that reference these ones, or
    *   {} for all the objects of the target service
    * returns { status, value: count of the changed objects } or { status, error }: 410 when its job was cancelled (see
    *   ResyncJobsService.waitForEnd)
    */
-  resyncTargetService: async (lockedSchool, innerJob, referencesInfo, _ctx) => {
+  resyncTargetService: async (lockedTargetService, innerJob, referencesInfo, _ctx) => {
     const { targetServiceName } = innerJob;
 
     // 1. call it
@@ -175,7 +175,7 @@ const Public = {
     }
 
     // 3. wait for the end of the work
-    return await ResyncJobsService.waitForEnd(lockedSchool, innerJob, _ctx);
+    return await ResyncJobsService.waitForEnd(lockedTargetService, innerJob, _ctx);
   },
 
   /**

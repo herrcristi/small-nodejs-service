@@ -20,7 +20,7 @@ const CommonUtils = require('../../core/utils/common.utils.js');
 
 const JobsRest = require('../rest/jobs.rest.js');
 const ResyncConstants = require('./resync.constants.js');
-const ResyncSchoolsService = require('./resync.schools.service.js');
+const ResyncLocksService = require('./resync.locks.service.js');
 
 const { State } = JobsRest.Constants;
 
@@ -228,7 +228,7 @@ const Public = {
    */
   end: async (innerJob, state) => {
     const isSchoolDeleted = state === State.Success;
-    const messageID = isSchoolDeleted ? ResyncConstants.SchoolDeletedMessageID : ResyncConstants.JobMessages.failed;
+    const messageID = isSchoolDeleted ? ResyncConstants.JobMessages.schoolDeleted : ResyncConstants.JobMessages.failed;
     await Private.endJob(innerJob.id, { state, messageID }, innerJob._ctx);
   },
 
@@ -243,24 +243,24 @@ const Public = {
 
   /**
    * wait until the target service ends its work
-   * lockedSchool: the school, locked by this work (ResyncSchoolsService)
+   * lockedTargetService: the target service of the school, locked by this work (ResyncLocksService)
    * returns { status, value: count of the changed objects } or { status, error }
-   *   410: its job was cancelled, 409: another process has the school now
+   *   410: its job was cancelled, 409: another process calls the target service now
    *   500: the work failed, 504: the target service does not update the job anymore, 404: the job or the school was
    *   deleted
    */
-  waitForEnd: async (lockedSchool, innerJob, _ctx) => {
-    const { PollInterval, MaxPollInterval, InactivityTimeout } = ResyncConstants;
+  waitForEnd: async (lockedTargetService, innerJob, _ctx) => {
+    const { Interval, MaxInterval, InactivityTimeout } = ResyncConstants.JobPoll;
     const { targetServiceName } = innerJob;
     let lastModifiedCount = null; // the modifiedCount of the job, when it was different the last time
     let lastModifiedAt = Date.now(); // and when that was, by the clock of this process
 
     for (let readCount = 1; ; readCount++) {
       // 1. wait 0.2 s, then 0.4 s, 0.6 s, ..., and 5 s from then on
-      await CommonUtils.sleep(Math.min(readCount * PollInterval, MaxPollInterval));
+      await CommonUtils.sleep(Math.min(readCount * Interval, MaxInterval));
 
-      // 2. keep the school locked; another process has it now: it goes on with the same job
-      const rLock = await ResyncSchoolsService.extendSchoolLock(lockedSchool, _ctx);
+      // 2. keep it locked; another process has it now: it goes on with the same job
+      const rLock = await ResyncLocksService.extendLock(lockedTargetService, _ctx);
       if (rLock.error) {
         return rLock;
       }
