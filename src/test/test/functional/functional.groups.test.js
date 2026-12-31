@@ -54,7 +54,7 @@ describe('Groups Functional', function () {
    */
   it('should getAll with success', async () => {
     const testGroups = _.cloneDeep(TestConstants.Groups);
-    testGroups.forEach((group) => delete group.schedules); // not in a list by default
+    testGroups.forEach((group) => ['students', 'schedules'].forEach((field) => delete group[field])); // not in a list
 
     // call
     let res = await supertest(TestConstants.WebServer)
@@ -80,9 +80,10 @@ describe('Groups Functional', function () {
   }).timeout(10000);
 
   /**
-   * the list does not have the schedules of the groups, only when they are asked for; the details have them
+   * the list does not have the students and the schedules of the groups, only when they are asked for; the details have
+   * them
    */
-  it('should getAll without the schedules of the groups by default', async () => {
+  it('should getAll without the students and the schedules of the groups by default', async () => {
     const [testGroup] = _.cloneDeep(TestConstants.Groups);
     const getGroups = async (path) => {
       const res = await supertest(TestConstants.WebServer)
@@ -92,17 +93,21 @@ describe('Groups Functional', function () {
       chai.expect(res.status, path).to.equal(200);
       return res.body;
     };
+    chai.expect(testGroup.students).to.have.length.above(0);
     chai.expect(testGroup.schedules).to.have.length.above(0);
 
     // call + check
     const { data: groups } = await getGroups('');
     chai.expect(groups.map(({ id }) => id)).to.include(testGroup.id);
-    groups.forEach((group) => chai.expect(group).to.have.property('students'));
-    groups.forEach((group) => chai.expect(group).to.not.have.property('schedules'));
+    groups.forEach((group) => chai.expect(group).to.not.have.any.keys('students', 'schedules'));
+    chai.expect(groups[0]).to.include.keys('id', 'name', 'status', 'description');
 
-    const { data: asked } = await getGroups(`?id=${testGroup.id}&projection=id,schedules`);
-    chai.expect(asked).to.deep.equal([{ id: testGroup.id, schedules: testGroup.schedules }]);
-    chai.expect((await getGroups(`/${testGroup.id}`)).schedules).to.deep.equal(testGroup.schedules);
+    const { id, students, schedules } = testGroup;
+    const { data: withSchedules } = await getGroups(`?id=${id}&projection=id,schedules`);
+    chai.expect(withSchedules).to.deep.equal([{ id, schedules }]);
+    const { data: withStudents } = await getGroups(`?id=${id}&projection=id,students`);
+    chai.expect(withStudents).to.deep.equal([{ id, students }]);
+    chai.expect(await getGroups(`/${id}`)).to.deep.include({ students, schedules });
   }).timeout(10000);
 
   /**

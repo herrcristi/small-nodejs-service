@@ -55,7 +55,7 @@ const Validators = {
       'schedules.name',
     ], // some have index
     sort: { name: 1 },
-    projection: { schedules: 0 }, // a group can have many: they are returned only when they are asked for
+    projection: { students: 0, schedules: 0 }, // a group can have many: they are returned only when they are asked for
   },
 
   Post: Schema.Group.fork(['name', 'students'], (x) => x.required() /*make required */).keys({
