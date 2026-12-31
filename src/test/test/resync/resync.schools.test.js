@@ -48,7 +48,7 @@ describe('Resync Schools', function () {
 
     // the users: each write changes 10 of them, and a deleted school has 2 pending ones
     stubUsers = sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
-    stubUpdate = sinon.stub(DbOpsUtils, 'updateManyReferences').resolves({ status: 200, value: 10, ids: [] });
+    stubUpdate = sinon.stub(DbOpsUtils, 'updateManyReferences').resolves({ status: 200, value: 10 });
     stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 10 });
     stubPending = sinon.stub(UsersService, 'deletePendingOfSchool').resolves({ status: 200, value: ['U1', 'U2'] });
   });
@@ -79,6 +79,10 @@ describe('Resync Schools', function () {
     chai.expect(getWrites(stubUpdate)).to.deep.equal([['users', 'schools[]', schoolA]]);
     chai.expect(getWrites(stubRemove)).to.deep.equal([['users', 'schools[]', { id: 'gone' }]]);
     chai.expect(stubPending.args.map(([, id]) => id)).to.deep.equal(['gone']);
+
+    // a school can have very many users: their ids are not asked
+    const writeOptions = [...stubUpdate.args, ...stubRemove.args].map((args) => args[4]);
+    chai.expect(writeOptions).to.deep.equal([{ withoutIDs: true }, { withoutIDs: true }]);
   }).timeout(10000);
 
   /**

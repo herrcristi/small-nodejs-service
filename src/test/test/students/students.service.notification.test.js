@@ -371,6 +371,10 @@ describe('Students Service', function () {
     chai.expect(stubRemove.firstCall.args[1].fieldName).to.equal('classes[]');
     chai.expect(stubRemove.firstCall.args[2]).to.deep.equal({ id: 'class2' });
 
+    // check: a class can have very many students, their ids are not asked
+    chai.expect(stubUpdateReferences.firstCall.args[4]).to.deep.equal({ withoutIDs: true });
+    chai.expect(stubRemove.firstCall.args[4]).to.deep.equal({ withoutIDs: true });
+
     // case: only one kind of change
     const resRemoved = await StudentsReferencesService.notification(
       { serviceName: 'classes', removed: [physics] },

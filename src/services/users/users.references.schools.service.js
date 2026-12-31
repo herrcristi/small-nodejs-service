@@ -16,6 +16,9 @@ const UsersService = require('./users.service.js');
 const Private = {
   Notification: NotificationsUtils.Constants.Notification,
 
+  // a school can have very many users: their ids are not needed, only how many were changed
+  WithoutIDs: { withoutIDs: true },
+
   /**
    * remove a deleted school from its users, for a resync
    * returns { status, value: count of the changed users } or { status, error }
@@ -31,7 +34,13 @@ const Private = {
     }
 
     // 2. the other users lose their membership
-    const rRemove = await DbOpsUtils.deleteManyReferences(config, schoolsRef, { id: schoolID }, _ctx);
+    const rRemove = await DbOpsUtils.deleteManyReferences(
+      config,
+      schoolsRef,
+      { id: schoolID },
+      _ctx,
+      Private.WithoutIDs
+    );
     if (rRemove.error) {
       return rRemove;
     }
@@ -99,21 +108,24 @@ const Public = {
   onSchoolsNotification: async (notification, _ctx) => {
     const config = await UsersService.getConfig(_ctx);
     const [schoolsRef] = config.references; // the referenced schools (schools[]): the only references of the users
-    const changedUsersIDs = new Set();
     let failure = null; // the first failure (the next schools are still done)
 
     // the modified schools, where they are referenced
     for (const school of notification[Private.Notification.Modified] || []) {
       const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, schoolsRef, referencedSchool, _ctx);
+      const rUpdate = await DbOpsUtils.updateManyReferences(
+        config,
+        schoolsRef,
+        referencedSchool,
+        _ctx,
+        Private.WithoutIDs
+      );
       if (rUpdate.error) {
         console.log(
           `\n${UsersConstants.ServiceName}: failed to update the referenced school ${school.id}: ${rUpdate.error.message}`
         );
         failure ??= rUpdate;
-        continue;
       }
-      rUpdate.ids.forEach((id) => changedUsersIDs.add(id));
     }
 
     // the deleted schools
@@ -127,7 +139,13 @@ const Public = {
       console.log(`\n${UsersConstants.ServiceName}: remove the deleted school ${school.id} from the users`);
 
       const referencedSchool = CommonUtils.getProjectedObj(school, schoolsRef.projection);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, schoolsRef, referencedSchool, _ctx);
+      const rRemove = await DbOpsUtils.deleteManyReferences(
+        config,
+        schoolsRef,
+        referencedSchool,
+        _ctx,
+        Private.WithoutIDs
+      );
       if (rRemove.error) {
         console.log(
           `\n${UsersConstants.ServiceName}: failed to remove the school ${school.id}: ${rRemove.error.message}`
@@ -136,7 +154,7 @@ const Public = {
       }
     }
 
-    return failure || { status: 200, value: [...changedUsersIDs] };
+    return failure || { status: 200, value: true };
   },
 
   /**
@@ -167,7 +185,7 @@ const Public = {
       // 2. update its users; a school that was not found was deleted
       const school = schools.get(schoolID);
       const rUsers = school
-        ? await DbOpsUtils.updateManyReferences(config, schoolsRef, school, _ctx)
+        ? await DbOpsUtils.updateManyReferences(config, schoolsRef, school, _ctx, Private.WithoutIDs)
         : await Private.removeDeletedSchool(schoolID, _ctx);
       if (rUsers.error) {
         return rUsers;

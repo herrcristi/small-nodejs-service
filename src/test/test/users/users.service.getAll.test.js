@@ -51,4 +51,47 @@ describe('Users Service', function () {
     await UsersService.getAll({}, _ctx, options);
     chai.expect(stubBase.secondCall.args[3]).to.deep.equal(options);
   }).timeout(10000);
+
+  /**
+   * a school and a role are one condition: the users that have the role in this school, also for their count
+   */
+  it('should get the users that have a role in a school', async () => {
+    // stub
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] });
+    const stubGetAllCount = sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 0 });
+
+    const school = { 'schools.id': 'school1' };
+    const role = { 'schools.roles': 'admin' };
+    const nextIDs = { id: { $gt: 'jane' } };
+    const hasRole = { schools: { $elemMatch: { id: 'school1', roles: 'admin' } } };
+    const cases = [
+      { conditions: [school, role], expected: [hasRole] },
+      { conditions: [role, nextIDs, school], expected: [hasRole, nextIDs] },
+
+      // the other filters stay as they are
+      { conditions: [school, nextIDs], expected: [school, nextIDs] },
+      { conditions: [role], expected: [role] },
+      { conditions: [school, { 'schools.roles': { $ne: 'admin' } }] },
+      { conditions: [{ 'schools.id': { $in: ['school1', 'school2'] } }, role] },
+      { conditions: [{ $or: [school, role] }] },
+    ];
+    for (const { conditions, expected = conditions } of cases) {
+      // call
+      const filter = { filter: { $and: conditions }, projection: { _id: 0, id: 1 }, sort: { id: 1 } };
+      await UsersService.getAll(filter, _ctx);
+      await UsersService.getAllCount(filter, _ctx);
+
+      // check
+      const expectedFilter = { ...filter, filter: { $and: expected } };
+      chai.expect(stubGetAll.lastCall.args[1]).to.deep.equal(expectedFilter);
+      chai.expect(stubGetAllCount.lastCall.args[1]).to.deep.equal(expectedFilter);
+      chai.expect(filter.filter.$and).to.deep.equal(conditions); // the one of the caller is not changed
+    }
+
+    // no filter
+    for (const filter of [{ filter: {} }, {}, null]) {
+      await UsersService.getAll(filter, _ctx);
+      chai.expect(stubGetAll.lastCall.args[1]).to.deep.equal(filter);
+    }
+  }).timeout(10000);
 });

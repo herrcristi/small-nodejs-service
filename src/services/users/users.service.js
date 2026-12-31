@@ -331,6 +331,32 @@ const Private = {
   },
 
   /**
+   * the filter of a list of users that asks for a school and for a role: the users that have this role in this school
+   * the two conditions become one, for the same school of a user: apart, they also find a user that has the role only in
+   * another school, and the database reads all the users of the school to find the ones with the role
+   * filter: { filter?, projection?, limit?, skip?, sort? }; one without the two conditions is returned as it is
+   * example: schools.id=A&schools.roles=admin
+   *   { $and: [{ 'schools.id': 'A' }, { 'schools.roles': 'admin' }] }
+   *   -> { $and: [{ schools: { $elemMatch: { id: 'A', roles: 'admin' } } }] }
+   */
+  getSchoolRoleFilter: (filter) => {
+    // 1. the two conditions, each one with a simple value
+    const conditions = filter?.filter?.$and || [];
+    const schoolCondition = conditions.find((condition) => typeof condition['schools.id'] === 'string');
+    const roleCondition = conditions.find((condition) => typeof condition['schools.roles'] === 'string');
+    if (!schoolCondition || !roleCondition) {
+      return filter;
+    }
+
+    // 2. one condition instead of them, the others stay (the page starts after an id: { id: { $gt: 'jane' } })
+    const id = schoolCondition['schools.id'];
+    const roles = roleCondition['schools.roles'];
+    const others = conditions.filter((condition) => condition !== schoolCondition && condition !== roleCondition);
+
+    return { ...filter, filter: { $and: [{ schools: { $elemMatch: { id, roles } } }, ...others] } };
+  },
+
+  /**
    * get all for a request with a schema of the allowed filters and an optional restriction set by the caller
    * req: { query }
    * restrictFilter: (filter) => {} the restriction of the caller, optional
@@ -686,25 +712,27 @@ const Public = {
 
   /**
    * get all
-   * filter: { filter?, projection?, limit?, skip?, sort? }
+   * filter: { filter?, projection?, limit?, skip?, sort? } (a school and a role: see getSchoolRoleFilter)
    * options: { readPreference? } the options of the read (DbOpsUtils.getAll; the user of a login, of an invite: the
    *   primary, { readPreference: DbOpsUtils.Constants.ReadPrimary })
    * returns { status, value } or { status, error }
    */
   getAll: async (filter, _ctx, options) => {
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
-    return await DbOpsUtils.getAll(config, filter, _ctx, options);
+    const usersFilter = Private.getSchoolRoleFilter(filter);
+    return await DbOpsUtils.getAll(config, usersFilter, _ctx, options);
   },
 
   /**
    * get all count
-   * filter: { filter? }
+   * filter: { filter? } (a school and a role: see getSchoolRoleFilter)
    * options: { readPreference? } the options of the read (DbOpsUtils.getAllCount)
    * returns { status, value } or { status, error }
    */
   getAllCount: async (filter, _ctx, options) => {
     const config = await Public.getConfig(_ctx); // { serviceName, collection }
-    return await DbOpsUtils.getAllCount(config, filter, _ctx, options);
+    const usersFilter = Private.getSchoolRoleFilter(filter);
+    return await DbOpsUtils.getAllCount(config, usersFilter, _ctx, options);
   },
 
   /**

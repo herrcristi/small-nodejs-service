@@ -210,7 +210,7 @@ const Private = {
 
     const iterator = {};
     for (;;) {
-      // 1. the next users of the school that have the role (also the ones that have it only in another school)
+      // 1. the next users that have the role in this school
       const rUsers = await UsersRest.enumAll(query, iterator, _ctx, options);
       if (rUsers.error) {
         return rUsers;
@@ -230,7 +230,7 @@ const Private = {
       const adminsIDs = new Set(rAdmins.value.map((admin) => admin.id));
       const missingIDs = usersIDs.filter((id) => !adminsIDs.has(id));
 
-      // 3. create their admins, when they have the role in this school
+      // 3. create their admins, from the users as they are now
       const rCreated = await Private.updateAdminsOfUsers(missingIDs, _ctx);
       if (rCreated.error) {
         return rCreated;

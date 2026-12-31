@@ -30,9 +30,7 @@ describe('Users Service', function () {
    */
   it('should do notification with success', async () => {
     // stub: user1 references an older school1
-    const stubUpdateReferences = sinon
-      .stub(DbOpsUtils, 'updateManyReferences')
-      .resolves({ status: 200, value: 1, ids: ['user1'] });
+    const stubUpdateReferences = sinon.stub(DbOpsUtils, 'updateManyReferences').resolves({ status: 200, value: 1 });
     const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
     sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] }); // no pending user of the deleted school
 
@@ -43,7 +41,7 @@ describe('Users Service', function () {
     const res = await UsersReferencesService.notification(notification, _ctx);
 
     // check: the referenced school (only its fields), the removed school, nothing notified
-    chai.expect(res).to.deep.equal({ status: 200, value: ['user1'] });
+    chai.expect(res).to.deep.equal({ status: 200, value: true });
     chai.expect(stubUpdateReferences.firstCall.args[1].fieldName).to.equal('schools[]');
     chai
       .expect(stubUpdateReferences.firstCall.args[2])
@@ -52,17 +50,21 @@ describe('Users Service', function () {
     chai.expect(stubRemove.firstCall.args[2].id).to.equal('school2');
     chai.expect(UsersRest.raiseNotification.callCount).to.equal(0);
 
+    // check: a school can have very many users, their ids are not asked
+    chai.expect(stubUpdateReferences.firstCall.args[4]).to.deep.equal({ withoutIDs: true });
+    chai.expect(stubRemove.firstCall.args[4]).to.deep.equal({ withoutIDs: true });
+
     // case: only one kind of change
     const resRemoved = await UsersReferencesService.notification(
       { serviceName: 'schools', removed: [southSchool] },
       _ctx
     );
-    chai.expect(resRemoved).to.deep.equal({ status: 200, value: [] });
+    chai.expect(resRemoved).to.deep.equal({ status: 200, value: true });
     const resModified = await UsersReferencesService.notification(
       { serviceName: 'schools', modified: [northSchool] },
       _ctx
     );
-    chai.expect(resModified).to.deep.equal({ status: 200, value: ['user1'] });
+    chai.expect(resModified).to.deep.equal({ status: 200, value: true });
 
     // case: failures
     stubRemove.resolves(fail);
@@ -79,7 +81,7 @@ describe('Users Service', function () {
     // stub: the referenced school1 can not be updated
     const stubUpdateReferences = sinon.stub(DbOpsUtils, 'updateManyReferences');
     stubUpdateReferences.onFirstCall().resolves(fail);
-    stubUpdateReferences.onSecondCall().resolves({ status: 200, value: 1, ids: ['user1'] });
+    stubUpdateReferences.onSecondCall().resolves({ status: 200, value: 1 });
     const stubRemove = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1 });
     sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] }); // no pending user of the deleted school
 
@@ -112,7 +114,7 @@ describe('Users Service', function () {
     const res = await UsersReferencesService.notification(notification, _ctx);
 
     // check: the pending users of only this school (read on the primary) lose it and are removed, then the memberships
-    chai.expect(res).to.deep.equal({ status: 200, value: [] });
+    chai.expect(res).to.deep.equal({ status: 200, value: true });
     const [, filter, , options] = stubGet.firstCall.args;
     chai.expect(filter.filter).to.deep.equal({ status: 'pending', 'schools.id': 'school2', schools: { $size: 1 } });
     chai.expect(options.readPreference).to.equal(DbOpsUtils.Constants.ReadPrimary);

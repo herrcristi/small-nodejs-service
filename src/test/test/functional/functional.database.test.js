@@ -15,6 +15,7 @@ const ProfessorsService = require('../../../services/professors/professors.servi
 const SchedulesService = require('../../../services/schedules/schedules.service.js');
 const StudentsService = require('../../../services/students/students.service.js');
 const UsersService = require('../../../services/users/users.service.js');
+const UsersRest = require('../../../services/rest/users.rest.js');
 
 const TestsUtils = require('../../tests.utils.js');
 
@@ -1809,5 +1810,61 @@ describe('Database Functional', function () {
         chai.expect(plan, serviceName).to.not.match(/"SORT"|COLLSCAN/);
       }
     }
+  }).timeout(10000);
+
+  /**
+   * the users that have a role in a school: not the ones that have it only in another school, and the database reads only
+   * the users that it returns, not all the users of the school
+   */
+  it('should read only the users that have a role in a school', async () => {
+    const { collection } = await UsersService.getConfig(_ctx);
+    const getUser = (id, schools) => {
+      return { id, name: 'Jane Smith', email: `${id}@testdomain.test`, schools };
+    };
+
+    // 3 admins of north, 20 students of north; one more is a student of north and an admin of south
+    const north = 'north-school';
+    const students = Array.from({ length: 20 }, (_, i) => getUser(`U${i + 10}`, [{ id: north, roles: ['student'] }]));
+    const admins = ['U1', 'U2', 'U3'].map((id) => getUser(id, [{ id: north, roles: ['student', 'admin'] }]));
+    const adminOfSouth = getUser('U4', [
+      { id: north, roles: ['student'] },
+      { id: 'south-school', roles: ['admin'] },
+    ]);
+    await collection.insertMany([...students, ...admins, adminOfSouth]);
+
+    // read them, as the resync of the admins does it (in one process, then in several), 2 at a time
+    const spyGetAll = sinon.spy(DBOpsUtils, 'getAll');
+    const query = `schools.id=${north}&schools.roles=admin&projection=id`;
+    const options = { chunkSize: 2, readPreference: DBOpsUtils.Constants.ReadPrimary };
+    const iterator = {};
+    const chunks = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await UsersRest.enumAll(query, iterator, _ctx, options);
+      chai.expect(r.status).to.equal(200);
+      chunks.push(r.value.map(({ id }) => id));
+    }
+    const req = { query: `${query}&sort=id` };
+    const rInternal = await UsersService.getAllInternalForReq(req, _ctx, options);
+    const filters = spyGetAll.args.map(([, filter]) => filter);
+
+    // how the database reads them
+    const reads = [];
+    for (const { filter, projection, sort, limit } of filters) {
+      const read = collection.find(filter).project(projection).sort(sort).limit(limit);
+      const { executionStats } = await read.explain('executionStats');
+      reads.push([executionStats.nReturned, executionStats.totalDocsExamined]);
+    }
+    await collection.deleteMany({ 'schools.id': north });
+
+    // check: the found users, and the users that were read
+    chai.expect(chunks).to.deep.equal([['U1', 'U2'], ['U3'], []]);
+    chai.expect(rInternal.value.data).to.deep.equal([{ id: 'U1' }, { id: 'U2' }, { id: 'U3' }]);
+    chai.expect(rInternal.value.meta.count).to.equal(3);
+    chai.expect(reads).to.deep.equal([
+      [2, 2],
+      [1, 1],
+      [0, 0],
+      [3, 3],
+    ]);
   }).timeout(10000);
 });

@@ -127,15 +127,17 @@ const Utils = {
    * command of the database has 16 MB at most, about 340000 ids)
    * config: { collection, maxTimeMS }
    * filter: the objects to change, update, arrayFilters: the change (updateMany of the database)
-   * returns { value: count of the changed objects, ids: the objects of the filter }
+   * options: { withoutIDs? } the ids of the objects are not returned: the ones of 1 million objects take 56 MB
+   * returns { value: count of the changed objects, foundCount: count of the objects of the filter, ids: their ids }
    * it throws what the database throws
    */
-  updateManyInChunks: async (config, filter, update, arrayFilters) => {
+  updateManyInChunks: async (config, filter, update, arrayFilters, options = null) => {
     // on the primary: the objects written just before in the same request are found
     const { maxTimeMS } = config;
     const readOptions = { readPreference: Constants.ReadPrimary, maxTimeMS };
 
     let value = 0;
+    let foundCount = 0;
     const allIDs = [];
     let nextIDs = [];
     do {
@@ -150,13 +152,18 @@ const Utils = {
         const idsFilter = { $and: [filter, { id: { $in: ids } }] };
         const r = await config.collection.updateMany(idsFilter, update, { arrayFilters, maxTimeMS });
         value += r.modifiedCount;
-        ids.forEach((id) => allIDs.push(id));
       }
 
-      // 3. fewer than MaxIDs were read: they were the last ones
+      // 3. keep the ids only for a caller that needs them
+      foundCount += nextIDs.length;
+      if (!options?.withoutIDs) {
+        nextIDs.forEach((id) => allIDs.push(id));
+      }
+
+      // 4. fewer than MaxIDs were read: they were the last ones
     } while (nextIDs.length === Constants.MaxIDs);
 
-    return { value, ids: allIDs };
+    return options?.withoutIDs ? { value, foundCount } : { value, foundCount, ids: allIDs };
   },
 
   /**
@@ -1121,8 +1128,11 @@ const Public = {
    * ref: { fieldName, translations? } (translations: the translated fields of the referenced object, written with it,
    *   see TranslationsUtils.addReferenceTranslations)
    * objInfo: { id, name, modifiedCount, createdTimestamp, ... } the object (projected)
-   * options: { filter? } only the objects of this filter ({ id: { $in: ids } })
-   * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
+   * options: { filter?, withoutIDs? }
+   *   filter: only the objects of this filter ({ id: { $in: ids } })
+   *   withoutIDs: the ids are not returned, when the caller does not need them and very many objects can have the
+   *     reference (the school of all its users)
+   * return: { status, value: updated count, ids?: [ the ids of the updated objects ] } or { status, error }
    */
   updateManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
@@ -1155,17 +1165,18 @@ const Public = {
         $set: { ...setObj, lastModifiedTimestamp: new Date().toISOString() },
         $inc: { modifiedCount: 1 },
       };
-      const { value, ids } = await Utils.updateManyInChunks(
+      const { value, foundCount, ids } = await Utils.updateManyInChunks(
         config,
         { ...extraFilter, ...filter },
         update,
-        updateArrayFilters // [{ schedules.location.id: '...', $or: [ schedules.location.modifiedCount... ] }]
+        updateArrayFilters, // [{ schedules.location.id: '...', $or: [ schedules.location.modifiedCount... ] }]
+        options
       );
 
       console.log(
         `\nDB Calling: ${config.serviceName} updateManyReferences for '${ref.fieldName}' with info ${JSON.stringify(
           objInfo
-        )} changed ${value} objs, of ${ids.length} with an older one. Finished in ${CommonUtils.getDuration(time)} ms`
+        )} changed ${value} objs, of ${foundCount} with an older one. Finished in ${CommonUtils.getDuration(time)} ms`
       );
 
       return { status: 200, value, ids, time: CommonUtils.getDuration(time) };
@@ -1352,10 +1363,11 @@ const Public = {
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
    * objInfo: { id }
-   * options: { filter?, keepModifiedCount? }
+   * options: { filter?, keepModifiedCount?, withoutIDs? }
    *   filter: only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
    *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)
-   * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
+   *   withoutIDs: the ids are not returned (see updateManyReferences)
+   * return: { status, value: updated count, ids?: [ the ids of the updated objects ] } or { status, error }
    */
   deleteManyReferences: async (config, ref, objInfo, _ctx, options = null) => {
     const time = CommonUtils.getStartTime();
@@ -1400,7 +1412,8 @@ const Public = {
         config,
         { ...extraFilter, [filterField]: objInfo.id }, // schedules.location.id: ...
         update,
-        arrayFilters // [{ schedules.location.id: '...' }]
+        arrayFilters, // [{ schedules.location.id: '...' }]
+        options
       );
 
       console.log(

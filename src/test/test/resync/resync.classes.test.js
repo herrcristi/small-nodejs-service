@@ -141,6 +141,12 @@ describe('Resync Classes', function () {
         chai.expect(stubs.delete.args.map(([, , { id }]) => id)).to.deep.equal(deletedIDs);
       }
 
+      // a class can have very many students: their ids are not asked
+      if (name === 'students') {
+        const writeOptions = [stubs.update.firstCall.args[4], stubs.delete.firstCall.args[4]];
+        chai.expect(writeOptions).to.deep.equal([{ withoutIDs: true }, { withoutIDs: true }]);
+      }
+
       restore([stubByIDs, ...Object.values(stubs)]);
     }
   }).timeout(10000);
