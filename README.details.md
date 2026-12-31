@@ -1507,7 +1507,7 @@ await JobsRest.put(students.id, { state: 'success' }, _ctx);
 **A work for another service.** A call between services has 30 seconds, so a longer work is not done inside the call. The service that asks creates the job, calls the other service with the id of an inner job, and reads the job until its end. The other service uses `JobsUtils` (`src/core/utils/base-service.jobs.utils.js`):
 
 1. `startJob`, then it answers the call. When the job has already ended (the call arrived too late) the work is not started;
-2. `updateJob` after each step of the work. An error means that the job has ended: an admin cancelled it, or the service that asked does not wait anymore and ended it. The work stops there;
+2. `updateJob` after each step of the work. It updates the job only when its last update was 2 seconds ago or more, because a work can have hundreds of short steps; so a cancelled job stops its work after at most 2 seconds and the step in progress. An error means that the job has ended: an admin cancelled it, or the service that asked does not wait anymore and ended it. The work stops there;
 3. `finishJob` with the result of the work: the count of the changed objects, or the failure.
 
 A job that only the services need has `isInternal: true`: it is not in the lists of the jobs (`GET /jobs`, the Jobs page), and it is read by its id. An inner job is read by its id too (`JobsRest.getOne`), without the other ones of its job: the service that waits for the end of a work reads only its inner job.

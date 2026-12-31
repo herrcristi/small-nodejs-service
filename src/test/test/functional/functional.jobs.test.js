@@ -465,6 +465,7 @@ describe('Jobs Functional', function () {
    * (an admin cancelled it, or the service that waits does not wait anymore) the work stops
    */
   it('should follow a work done for another service', async () => {
+    sinon.stub(JobsUtils.Constants, 'UpdateInterval').value(0); // the job is updated after every step
     const config = { service: JobsRest, messages: { success: '{count} students were changed', failed: 'It failed' } };
     const jobInfo = { jobType: 'resync', titleID: 'students', isInternal: true, innerJobs: [{ titleID: 'students' }] };
 
