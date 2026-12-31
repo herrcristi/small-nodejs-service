@@ -612,7 +612,7 @@ describe('Schedules Functional', function () {
     const getGroups = async () => {
       setCaller('user2', 'professor');
       const res = await supertest(TestConstants.WebServer)
-        .get('/api/v1/groups')
+        .get('/api/v1/groups?projection=id,students') // the list has the students only when they are asked for
         .set('x-tenant-id', _ctx.tenantID)
         .set('Origin', TestConstants.WebServer);
       chai.expect(res.status).to.equal(200);

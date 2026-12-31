@@ -183,4 +183,23 @@ describe('Groups Service', function () {
       },
     });
   }).timeout(10000);
+
+  /**
+   * the students and the schedules of the groups are read only when the request asks for them
+   */
+  it('should getAllForReq without the students and the schedules by default', async () => {
+    // stub
+    const stubGetAll = sinon.stub(DbOpsUtils, 'getAll').resolves({ status: 200, value: [] });
+    sinon.stub(DbOpsUtils, 'getAllCount').resolves({ status: 200, value: 0 });
+    const getProjection = async (query) => {
+      const res = await GroupsService.getAllForReq({ query }, _ctx);
+      chai.expect(res.status).to.equal(200);
+      return stubGetAll.lastCall.args[1].projection;
+    };
+
+    // call + check
+    chai.expect(await getProjection({})).to.deep.equal({ students: 0, schedules: 0, _id: 0 });
+    const asked = { projection: 'id,students' };
+    chai.expect(await getProjection(asked)).to.deep.equal({ id: 1, students: 1, _id: 0 });
+  }).timeout(10000);
 });
