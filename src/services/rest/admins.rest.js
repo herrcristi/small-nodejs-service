@@ -47,6 +47,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: {} (an admin has no fields that can be changed here)
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(AdminsConstants.ServiceName, objID, objInfo, _ctx);

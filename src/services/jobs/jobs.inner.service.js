@@ -39,6 +39,7 @@ const Private = {
 
   /**
    * set a change of an inner job, only when it matches the filter; its percentage never goes back (max)
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * example: names is at 20, { state: 'inprogress', percentage: 60 } -> names is at 60
    * example: names is at 60, { state: 'inprogress', percentage: 50 } -> names is still at 60
    * returns { status, value: the inner job as it is now } or { status, error }: 409 when it does not match the filter
@@ -83,6 +84,7 @@ const Private = {
 
   /**
    * a change that was not set (step 1): why, from the inner job as it is now
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * returns { status, value: the inner job } when there is nothing to change (the same end again, or a progress after a
    *   success), or { status, error }: 400 when its progress comes from its inner jobs, 410 when it was cancelled, 409 when
    *   it has ended otherwise (JobsUtils.getEndedStatus)

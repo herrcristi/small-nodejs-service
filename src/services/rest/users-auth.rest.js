@@ -18,6 +18,7 @@ const Private = {
 const Public = {
   /**
    * validate (internal) called from middleware
+   * objInfo: { token, method, route }
    */
   validate: async (objInfo, _ctx) => {
     return await RestCommsUtils.validate(

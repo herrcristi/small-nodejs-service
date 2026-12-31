@@ -118,6 +118,7 @@ const Public = {
 
   /**
    * a change of an inner job, with the state and the percentage that go together
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * example: { percentage: 60 } -> { state: 'inprogress', percentage: 60 }
    * example: { state: 'success' } -> { state: 'success', percentage: 100 }
    * example: { state: 'started', percentage: 5 } -> { state: 'inprogress', percentage: 5 } (more than started)
@@ -156,6 +157,7 @@ const Public = {
   /**
    * add the translations of what is shown: the state, the title and the message (with the params of the same change);
    * a title or a message that is not in src/translations is shown as it is
+   * objInfo: { state?, percentage?, titleID?, messageID?, params? }
    * example: { state: 'inprogress', messageID: 'jobs.resync.names', params: { done: 5 } } ->
    *   { ..., '_lang_en.state': 'In progress', '_lang_en.message': '5 names checked', '_lang_ro.state': ... }
    */

@@ -57,6 +57,7 @@ const Public = {
 
   /**
    * post (internal) called only from signup
+   * objInfo: { id?, name, description?, status? }
    */
   post: async (objInfo, _ctx) => {
     return await RestCommsUtils.post(SchoolsConstants.ServiceNameInternal, objInfo, _ctx);
@@ -71,6 +72,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, description?, status?, password? }
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(SchoolsConstants.ServiceName, objID, objInfo, _ctx);

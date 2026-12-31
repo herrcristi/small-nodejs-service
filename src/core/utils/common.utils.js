@@ -231,6 +231,7 @@ const Public = {
 
   /**
    * get validation error
+   * objInfo: { ... } the object that is not valid
    */
   getSchemaValidationError: (v, objInfo, _ctx) => {
     const error = `Failed to validate schema. Error: ${_.get(v, 'error.details[0].message')}`;

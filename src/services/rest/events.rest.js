@@ -41,6 +41,7 @@ const Public = {
 
   /**
    * post (is internal)
+   * objInfo: { severity, messageID, target: { id, name, type }, args?, user: { id, username } }
    */
   post: async (objInfo, _ctx) => {
     return await RestCommsUtils.post(EventsConstants.ServiceNameInternal, objInfo, _ctx);

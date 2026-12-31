@@ -49,6 +49,10 @@ const Public = {
 
   /**
    * post
+   * objInfo: {
+   *   name, class, status?, schedules: [{ timestamp, frequency, location, status? }],
+   *   professors: [{ id }], groups: [{ id }], students: [{ id }]
+   * }
    */
   post: async (objInfo, _ctx) => {
     return await RestCommsUtils.post(SchedulesConstants.ServiceName, objInfo, _ctx);
@@ -63,6 +67,10 @@ const Public = {
 
   /**
    * put
+   * objInfo: {
+   *   name?, status?, schedules?: [{ timestamp, frequency, location, status? }],
+   *   professors?: [{ id }], groups?: [{ id }], students?: [{ id }]
+   * }
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(SchedulesConstants.ServiceName, objID, objInfo, _ctx);

@@ -49,6 +49,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { name, status?, description?, credits?, required? }
    */
   post: async (objInfo, _ctx) => {
     return await RestCommsUtils.post(ClassesConstants.ServiceName, objInfo, _ctx);
@@ -63,6 +64,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, status?, description?, credits?, required? }
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(ClassesConstants.ServiceName, objID, objInfo, _ctx);

@@ -738,6 +738,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { id?, email, name?, language?, schools: [{ id, roles }] }
    */
   post: async (objInfo, _ctx) => {
     objInfo.type = UsersConstants.Type;
@@ -872,6 +873,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, birthday?, phoneNumber?, address?, language? }, { status }, { email } or { agreements }
    * options: { filter? } a conditional update (see DbOpsUtils.put): 409 when the user does not match the filter
    */
   putInternal: async (objID, objInfo, validator, action, _ctx, options = null) => {
@@ -930,6 +932,7 @@ const Public = {
 
   /**
    * put for a request: the user itself or a member of the current school (profile fields), or a portal admin (the name)
+   * objInfo: { name?, birthday?, phoneNumber?, address?, language? }
    */
   put: async (objID, objInfo, _ctx) => {
     const config = await Public.getConfig(_ctx);
@@ -947,6 +950,7 @@ const Public = {
   /**
    * put status: only a portal admin (on the portal school), for any user
    * active <-> disabled, pending -> active | disabled, never back to pending; a portal admin can not disable itself
+   * objInfo: { status }
    */
   putStatus: async (objID, objInfo, _ctx, action = Private.Action.PutStatus) => {
     if (!SchoolsRest.isPortalTenant(_ctx)) {
@@ -1017,6 +1021,10 @@ const Public = {
     return { status: 200, value: removedIDs };
   },
 
+  /**
+   * put email (internal) called from users-auth
+   * objInfo: { email }
+   */
   putEmail: async (objID, objInfo, _ctx) => {
     // called from users-auth
     return await Public.putInternal(objID, objInfo, Validators.PutEmail, Private.Action.PutEmail, _ctx);

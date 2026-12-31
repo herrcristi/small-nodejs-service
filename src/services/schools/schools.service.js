@@ -142,6 +142,7 @@ const Private = {
 
   /**
    * put a school (the change of a request, or an internal change with its own validator and event)
+   * objInfo: { name?, description?, status?, password? }
    * options: { filter? } a conditional update (see DbOpsUtils.put): 409 when the school does not match the filter
    */
   putInternal: async (objID, objInfo, validator, action, _ctx, options = null) => {
@@ -361,6 +362,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { id?, name, description?, status? }
    */
   post: async (objInfo, _ctx) => {
     objInfo.type = SchoolsConstants.Type;
@@ -436,6 +438,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, description?, status?, password? }
    */
   put: async (objID, objInfo, _ctx) => {
     return await Private.putInternal(objID, objInfo, Validators.Put, Private.Action.Put, _ctx);

@@ -182,6 +182,7 @@ const Utils = {
 
   /**
    * get references fields (filter and update) to be used in updateMany
+   * objInfo: { id, ... } the referenced object
    */
   getReferencesUpdateMany: (referenceFieldName, objInfo, _ctx) => {
     // examples of fieldName:
@@ -226,7 +227,7 @@ const Utils = {
    * created again (another createdTimestamp, or none); only these objects are updated, so a change that comes back
    * through a cycle of notifications, or a late notification of an older change, changes nothing
    * prefix: '' (the object itself, inside $elemMatch) or its path ('user', 'schools', 'schedules.location')
-   * objInfo: the object, with its modifiedCount
+   * objInfo: { id, modifiedCount, createdTimestamp?, ... } the notified object
    */
   getFilterForOneObjectToUpdate: (prefix, objInfo) => {
     const field = (name) => (prefix ? `${prefix}.${name}` : name);
@@ -263,6 +264,7 @@ const Utils = {
    * user -> { 'user.id': id, $or: [ { 'user.createdTimestamp': c, 'user.modifiedCount': older }, ... ] }
    * students[] -> { students: { $elemMatch: { id, $or: [...] } } }
    * schedules[].location -> { schedules: { $elemMatch: { 'location.id': id, $or: [ ...'location.' fields ] } } }
+   * objInfo: { id, modifiedCount, createdTimestamp?, ... } the notified object
    */
   getFilterForObjectsToUpdate: (fieldName, objInfo) => {
     // from the notified object to the object that holds it
@@ -341,6 +343,7 @@ const Utils = {
    * the array filters of the objects to update in arrays (see getReferencesUpdateMany): only the older versions of the
    * notified object
    * [ { 'schedules.location.id': id } ] -> [ { 'schedules.location.id': id, $or: [ ...'schedules.location.' fields ] } ]
+   * objInfo: { id, modifiedCount, createdTimestamp?, ... } the notified object
    */
   getArrayFiltersForObjectsToUpdate: (arrayFilters, objInfo) => {
     return arrayFilters.map((arrayFilter) => {
@@ -580,6 +583,7 @@ const Public = {
   /**
    * post
    * config: { serviceName, collection, maxTimeMS }
+   * objInfo: { id?, name, status, ... } the fields of the object
    * return: { status, value } or { status, error: { message, error } }
    */
   post: async (config, objInfo, _ctx) => {
@@ -736,6 +740,7 @@ const Public = {
   /**
    * put
    * config: { serviceName, collection, maxTimeMS, returnDocument? }
+   * objInfo: { name, status, 'user.name', ... } the fields that change
    * options: { filter?, max? }
    *   filter: the object is changed only when it also matches this filter (a conditional update, done in one database
    *     call: { status: 'pending' }); otherwise nothing is changed and the answer is 409 (or 404)
@@ -797,6 +802,7 @@ const Public = {
    * collection)
    * config: { serviceName, collection, maxTimeMS }
    * filter: { filter }
+   * objInfo: { status, ... } the fields that change
    * return: { status, value: changed count } or { status, error: { message, error } }
    */
   putAll: async (config, filter, objInfo, _ctx) => {
@@ -1012,6 +1018,7 @@ const Public = {
    * references add many
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
+   * objInfo: { id, name, modifiedCount, ... } the object that is added
    * return: { status, value } or { status, error: { message, error } }
    */
   addManyReferences: async (config, targetsIDs, ref, objInfo, _ctx) => {
@@ -1113,7 +1120,7 @@ const Public = {
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName, translations? } (translations: the translated fields of the referenced object, written with it,
    *   see TranslationsUtils.addReferenceTranslations)
-   * objInfo: the object (projected), with its modifiedCount
+   * objInfo: { id, name, modifiedCount, createdTimestamp, ... } the object (projected)
    * options: { filter? } only the objects of this filter ({ id: { $in: ids } })
    * return: { status, value: updated count, ids: [ the ids of the updated objects ] } or { status, error }
    */
@@ -1344,6 +1351,7 @@ const Public = {
    * references delete many
    * config: { serviceName, collection, maxTimeMS }
    * ref: { fieldName }
+   * objInfo: { id }
    * options: { filter?, keepModifiedCount? }
    *   filter: only the objects that also match this filter ({ id: { $nin: ids } }: all but these)
    *   keepModifiedCount: the modifiedCount of the objects that have the reference is not increased (a resync)

@@ -63,6 +63,7 @@ const Private = {
    * the context of another school where a portal admin invites an admin (school.id), like the first admin at signup
    * an invite is for the selected school (a school admin invites into its own school, any role of that school);
    * only a portal admin (on the portal school) names another school, and only for the admin role
+   * objInfo: { email, language?, school: { id, role } }
    * returns { status, value: _ctx of the school } or { status, error }
    */
   getSchoolCtxForPortalInvite: async (objInfo, _ctx) => {
@@ -108,6 +109,7 @@ const Private = {
   /**
    * the language of an invitation: the one chosen, otherwise the one of the person who invites (its UI: the language of
    * the request), when the application has it (none: the user has the default of the UI)
+   * objInfo: { email, language?, school: { id?, role } }
    */
   getInviteLanguage: (objInfo, _ctx) => {
     if (objInfo.language) {
@@ -237,6 +239,7 @@ const Private = {
 const Public = {
   /**
    * signup a school and invite its first admin
+   * objInfo: { email, language?, school: { name, description? } }
    */
   signup: async (objInfo, _ctx) => {
     // validate

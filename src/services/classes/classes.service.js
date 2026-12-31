@@ -203,6 +203,7 @@ const Public = {
 
   /**
    * post
+   * objInfo: { name, status?, description?, credits?, required? }
    */
   post: async (objInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -281,6 +282,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, status?, description?, credits?, required? }
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {

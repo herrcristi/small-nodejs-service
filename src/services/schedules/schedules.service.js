@@ -415,6 +415,10 @@ const Public = {
 
   /**
    * post
+   * objInfo: {
+   *   name, class, status?, schedules: [{ timestamp, frequency, location, status? }],
+   *   professors: [{ id }], groups: [{ id }], students: [{ id }]
+   * }
    */
   post: async (objInfo, _ctx) => {
     if (!_ctx.tenantID) {
@@ -494,6 +498,10 @@ const Public = {
 
   /**
    * put
+   * objInfo: {
+   *   name?, status?, schedules?: [{ timestamp, frequency, location, status? }],
+   *   professors?: [{ id }], groups?: [{ id }], students?: [{ id }]
+   * }
    */
   put: async (objID, objInfo, _ctx) => {
     if (!_ctx.tenantID) {

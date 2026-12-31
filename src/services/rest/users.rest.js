@@ -106,6 +106,7 @@ const Public = {
 
   /**
    * post (internal) called from signup / invite
+   * objInfo: { id?, email, name?, language?, schools: [{ id, roles }] }
    */
   post: async (objInfo, _ctx) => {
     return await RestCommsUtils.post(UsersConstants.ServiceNameInternal, objInfo, _ctx);
@@ -120,6 +121,7 @@ const Public = {
 
   /**
    * put
+   * objInfo: { name?, birthday?, phoneNumber?, address?, language? }
    */
   put: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(UsersConstants.ServiceName, objID, objInfo, _ctx);
@@ -142,13 +144,15 @@ const Public = {
 
   /**
    * put email (internal) called from users-auth
+   * objInfo: { email }
    */
   putEmail: async (objID, objInfo, _ctx) => {
     return await RestCommsUtils.put(UsersConstants.ServiceNameInternal, objID, objInfo, _ctx, 'email');
   },
 
   /**
-   * the user accepts the agreements (users-auth, at the setup of the account): { eula: version, terms, privacy }
+   * the user accepts the agreements (users-auth, at the setup of the account)
+   * objInfo: { eula: version, terms: version, privacy: version }
    */
   postAgreements: async (objID, objInfo, _ctx) => {
     const config = {
