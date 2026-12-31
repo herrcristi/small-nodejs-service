@@ -649,7 +649,7 @@ A subscriber can be stopped, or its database can fail, for longer than the retri
 { referenceServiceName: 'classes', targetServiceName: 'schedules', referenceID: 'math', expiresAt: ... }
 ```
 
-As soon as it is saved, the resync service puts the school in its **execution queue**, and the queue calls the target services with the ids: a service that was stopped only for a moment has the change right after it. Every minute a timer puts the schools that still have saved notifications in the same queue (`hasNotifications` in the record of the school, 5000 schools at a time): their service was still stopped, or the process of the resync service was. It creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
+As soon as it is saved, the resync service puts the school in its **execution queue**. The queue is only a signal, with the id of the school: when its turn comes, everything that is saved for the school at that moment is done together, so many changes that come quickly need only a few calls. The target services are called with the ids: a service that was stopped only for a moment has the change right after it. Every minute a timer puts the schools that still have saved notifications in the same queue (`hasNotifications` in the record of the school): their service was still stopped, or the process of the resync service was. It creates a job first, and the target service answers before its work, so the work can take longer than a call between services is allowed to (30 s):
 
 ```js
 // POST /api/internal_v1/schedules/resync
@@ -661,10 +661,16 @@ The resync service reads the inner job of this work until its end (after 0.2 s, 
 
 The service that has the change is answered before this work. When another change of the same school is saved during it, it is done right after it.
 
-**2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
+**2. All the references are resynced regularly.** Saving can fail too, so every 7 days the services that have references are called for each school without ids: all their references. It is one job, with an inner job for each of these services. This resync is saved too, before it is done, with an entry for each service in the same collection:
 
-- When it is done, the saved notifications from before its start are deleted, because their references are updated. The ones that were saved meanwhile are done right after it.
-- The services that failed (`failedTargetServicesNames` in the record of the school) are called again 3 minutes later, until they succeed; the other ones are not, so they do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
+```js
+{ targetServiceName: 'students', job: { id: 'J2', jobID: 'J1', tenantID: 'school1' }, isRegular: true, expiresAt: ... }
+```
+
+The entry is deleted when its service is done, so another process can go on from there. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
+
+- When a service is done, its notifications that were saved before are deleted too, because all its references are updated. The ones that were saved meanwhile are done right after it.
+- The entry of a service that failed stays saved, and only this service is called again 3 minutes later, until it succeeds: the other ones do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
 
 The students, for example, go through all the groups of the school, 100 at a time, with the ids of their students, and update all the students of these groups with one database call:
 
@@ -702,9 +708,11 @@ The users keep their schools (the memberships), and the resync of a school updat
 
 The references of a service come from several services, and one of them can be stopped: the references from the other ones are still updated, then the job is failed and the service is called again.
 
-Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It answers `202` with the id of its job before the work, or `409` when a resync of the school is already in progress. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
+Only a portal admin starts it, at any time, on the list of the schools; a school admin can not. It is saved, then it answers `202` with the id of its job before the work, or `409` when a resync of the school already waits or is in progress. A small change of the school that is done at that moment does not refuse it: the resync waits for its end. The job is on the Jobs page of the Portal School, and cancelling it stops the resync. When it fails it is not done again: the portal admin sees it in the job and can start another one, and the regular resync of the school keeps its time.
 
-The button in the header of the same list resyncs all the schools, also the pending and the disabled ones. They are done one after the other, so it can take long, with one job for all of them. The job has an inner job for each school, and this one has the same details as the job of only one school: an inner job for each service. A school that fails, or that another work has locked, is failed in the job, with the reason, and the next ones are still done. A job has at most 100 inner jobs (`JobsConstants.MaxInnerJobs`), so more than 100 schools have several jobs ("Part 2 of 3"), each one created when the previous one is done. Cancelling the job stops the school in progress, and the next ones are not done. Only one such resync is done at a time (`409`). When its process stops, the job is cancelled after 5 minutes without activity, and the portal admin starts it again.
+The button in the header of the same list resyncs all the schools, also the pending and the disabled ones. They are done one after the other, so it can take long, with one job for all of them. The job has an inner job for each school, and this one has the same details as the job of only one school: an inner job for each service. A school that fails is failed in the job, and the next ones are still done. A job has at most 100 inner jobs (`JobsConstants.MaxInnerJobs`), so more than 100 schools have several jobs ("Part 2 of 3"), and the next parts wait as "Not started". Cancelling a job stops the school in progress, and the next ones of this job are not done. Only one such resync is done at a time (`409`).
+
+All the schools are saved right after the answer, before the first one is done (300 schools: 3 s, or 19 s the first time, when their collections are created). So several processes share them, and when a process stops, the others, or the same one after its restart, go on with the same job: the school that was in progress goes on after its lock expired (5 minutes). A school that is deleted while it waits is shown in the job ("The school was deleted").
 
 A resync never makes a school or a user active, or changes their status in any other way: it writes only the references, with the status that their objects have now. A pending school or user is made active only by a login.
 
@@ -714,9 +722,10 @@ curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_
 curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync"
 ```
 
-- **One queue:** each process of the resync service has one, and does 10 schools at the same time (`MaxRunningQueueEntries`), so the long resync of a school does not stop the other ones. The queue is only in memory: what there is to do is saved before (the notifications, the time of the last resync), so nothing is lost when the process stops. A resync that a portal admin asked for does not wait in the queue.
-- **One timer:** it puts the regular works in the queue, the saved notifications and then the resyncs whose time has come, a minute after they were done the last time, or 3 minutes after when something failed (`TimerInterval`, `TimerRetryInterval`).
-- **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
+- **One queue:** everything goes through it, and each process of the resync service has one. It does 10 schools at the same time (`MaxRunningQueueEntries`), so the long resync of a school does not stop the other ones. The queue is only in memory: what there is to do is saved before, so nothing is lost when the process stops.
+- **The resync of several schools is given to the queue one school after the other** (`resyncAllSchools`: the regular ones, all the schools, the ones that failed), because it reads all the objects of a school. The resync of only one school, that a portal admin asked for, is put in the queue at once. A change that is received while its school waits is done at once too, but it does not start the resync of the school before its turn.
+- **One timer:** every minute, or 3 minutes after a failure (`TimerInterval`, `TimerRetryInterval`), it puts in the queue the schools that still have saved notifications. Then it saves the resyncs whose time has come, and does the schools that wait; the next notifications do not wait for them.
+- **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on, with what is still saved and with the same job.
 - **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of a portal admin has only the id of the school.
 
 #### Changes that very many objects reference
@@ -1431,7 +1440,7 @@ await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups:
   | `200`  | Nothing to change: the same end sent again, or a progress that arrives after the success   | Goes on                    |
   | `409`  | A conflict: another end, a new message, or a progress after a failure                      | Goes on; it is not a cancel |
 
-- **Without activity for 6 minutes a job is cancelled**, with everything in it that did not end: its caller has stopped. The resync service waits 5 minutes for a service, so it finds first that this one has stopped, and does its work again later (a cancelled resync is not done again). It is done when the job, or the list of the jobs, is next read, not by a timer: each school has its own collection, and a timer would ask every one of them each minute.
+- **Without activity for 10 minutes a job is cancelled**, with everything in it that did not end: its caller has stopped. The resync service waits 5 minutes for a service, and goes on with the job of a process that has stopped after 6 to 8 minutes (later only when it is busy with another school), so both come first (a cancelled resync is not done again). A job that has not started waits for its turn, so it is cancelled only after a day (`NotStartedTimeout`). It is done when the job, or the list of the jobs, is next read, not by a timer: each school has its own collection, and a timer would ask every one of them each minute.
 - **A caller ends a job early** with `JobsRest.put(jobID, { state: 'failed' }, _ctx)` (or `cancelled`), with the id of the job. Everything in it that did not end gets the same end. The job is `failed` if one of its inner jobs failed before.
 - **A parent is set from its inner jobs**, never incremented: after each update its percentage (their average, each with its `parentQuota`) and its state are computed from all of them as they are at that moment. So several callers at the same time give the right percentage, and when the process stops in the middle of an update, the next one repairs the parents.
 - **The cost of an update** is one write for the inner job, then one read (its inner jobs, 100 at most, by an index) and one write for each of its parents: three database calls in all for one level, five for two.
@@ -1439,7 +1448,7 @@ await JobsRest.put(names.id, { state: 'success' }, _ctx); // names: 100, groups:
 
 **Cancelling a job.** A school admin cancels a job on the Jobs page (`PUT` or `PATCH /jobs/:id/state`, only `{ "state": "cancelled" }`). The job and everything in it that did not end are cancelled at once, and the event `jobs.cancel` names who did it. The work itself is done by another service, and nothing calls that service: **it finds out from its next update, which answers `410`, and it must stop there.** So every caller:
 
-1. does its work in small steps, and updates its inner job before each step, at least once a minute (a job without activity for 6 minutes is cancelled too);
+1. does its work in small steps, and updates its inner job before each step, at least once a minute (a job without activity for 10 minutes is cancelled too);
 2. at a `410` stops at once: no other step, no other update. What is already done stays done;
 3. after any other answer goes on with its work, also after an error: the job only shows the work, and the next update tells.
 

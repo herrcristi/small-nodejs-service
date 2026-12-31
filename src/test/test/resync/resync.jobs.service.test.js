@@ -61,10 +61,6 @@ describe('Resync Jobs Service', function () {
       innerJobs: [{ titleID: 'jobs.resync.users' }, { titleID: 'jobs.resync.students' }],
     };
     chai.expect(JobsRest.post.args).to.deep.equal([[job, jobCtx]]);
-
-    // the services that failed, again: the admins do not see it
-    await ResyncJobsService.post(school, ['users', 'students'], jobCtx, { isInternal: true });
-    chai.expect(JobsRest.post.lastCall.args[0]).to.deep.equal({ ...job, isInternal: true });
   }).timeout(10000);
 
   /**
@@ -96,12 +92,8 @@ describe('Resync Jobs Service', function () {
 
     // check: each inner job with its school and its target service
     const getInnerJob = (id, targetServiceName) => ({ id, jobID: 'job1', targetServiceName, _ctx: jobCtx });
-    const north = {
-      id: 'J1',
-      schoolID: 'north',
-      innerJobs: [getInnerJob('J2', 'users'), getInnerJob('J3', 'students')],
-    };
-    const portal = { id: 'J4', schoolID: 'portal', innerJobs: [getInnerJob('J5', 'users')] };
+    const north = { schoolID: 'north', innerJobs: [getInnerJob('J2', 'users'), getInnerJob('J3', 'students')] };
+    const portal = { schoolID: 'portal', innerJobs: [getInnerJob('J5', 'users')] };
     chai.expect(res).to.deep.equal({ status: 201, value: { id: 'job1', schoolsJobs: [north, portal] } });
 
     // a part of very many schools: the job tells which one it is
@@ -129,33 +121,30 @@ describe('Resync Jobs Service', function () {
   }).timeout(10000);
 
   /**
-   * a school that could not be resynced, in the job of all the schools: why is written on the school, then all its inner
-   * jobs end, so the job of all the schools can end too
+   * the inner jobs of a work that is not done: failed, or a success when the school was deleted (there is nothing to
+   * do)
    */
-  it('should end the job of a school that could not be resynced', async () => {
-    const schoolJob = { id: 'J1', schoolID: 'north', innerJobs: [innerJob, { ...innerJob, id: 'J3' }] };
-    const end = async (status) => {
-      JobsRest.put.resetHistory();
-      await ResyncJobsService.endSchoolJob(schoolJob, status);
-      return JobsRest.put.args.map(([id, jobInfo]) => [id, jobInfo]);
-    };
-
-    // another resync of it is in progress
+  it('should end the inner jobs of a work that is not done', async () => {
+    const innerJobs = [innerJob, { ...innerJob, id: 'J3' }];
     const failed = { state: 'failed', messageID: 'jobs.resync.failed' };
-    const locked = ['J1', { messageID: 'jobs.resync.school.locked' }];
-    chai.expect(await end(409)).to.deep.equal([locked, ['J2', failed], ['J3', failed]]);
+    const deleted = { state: 'success', messageID: 'jobs.resync.school.deleted' };
+    for (const [state, jobInfo] of [
+      ['failed', failed],
+      ['success', deleted],
+    ]) {
+      JobsRest.put.resetHistory();
+      await ResyncJobsService.endAll(innerJobs, state);
+      chai.expect(JobsRest.put.args).to.deep.equal([
+        ['J2', jobInfo, jobCtx],
+        ['J3', jobInfo, jobCtx],
+      ]);
+    }
 
-    // it was deleted: there is nothing to do
-    const success = { state: 'success', messageID: 'jobs.resync.changed', params: { count: 0 } };
-    const deleted = ['J1', { messageID: 'jobs.resync.school.deleted' }];
-    chai.expect(await end(404)).to.deep.equal([deleted, ['J2', success], ['J3', success]]);
-
-    // another failure; it never throws
+    // it never throws, and the next ones are still ended
+    JobsRest.put.resetHistory();
     JobsRest.put.rejects(new Error('Stopped'));
-    chai.expect(await end(500)).to.deep.equal([
-      ['J2', failed],
-      ['J3', failed],
-    ]);
+    await ResyncJobsService.endAll(innerJobs, 'failed');
+    chai.expect(JobsRest.put.callCount).to.equal(2);
   }).timeout(10000);
 
   /**
@@ -232,6 +221,10 @@ describe('Resync Jobs Service', function () {
     chai.expect(ResyncConstants.InactivityTimeout).to.equal(5 * 60 * 1000);
     chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(ResyncConstants.InactivityTimeout + 60 * 1000);
 
+    // and after another process went on with the job of one that has stopped: its lock expires, then the timer
+    const { LockTime, TimerRetryInterval } = ResyncConstants;
+    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(LockTime + TimerRetryInterval + 60 * 1000);
+
     sinon.stub(ResyncConstants, 'InactivityTimeout').value(60);
     JobsRest.getOne.resolves({ status: 200, value: { state: 'inprogress', modifiedCount: 5 } });
     chai.expect((await waitForEnd()).status).to.equal(504);
@@ -248,18 +241,13 @@ describe('Resync Jobs Service', function () {
   }).timeout(10000);
 
   /**
-   * another process has the school (the lock expired): the whole job is cancelled, also the services that are not
-   * called anymore
+   * another process has the school (the lock expired): it goes on with the same job, so the job does not end
    */
   it('should stop the work when another process has the school', async () => {
     setReads('inprogress', 'inprogress');
-    ResyncSchoolsService.extendSchoolLock.onSecondCall().resolves({ status: 409, error: { message: 'Taken' } });
-    chai.expect((await waitForEnd()).status).to.equal(410);
-    chai.expect(JobsRest.put.args.map(([id, { state }]) => [id, state])).to.deep.equal([['job1', 'cancelled']]);
-
-    // the job can not be ended: only logged
-    ResyncSchoolsService.extendSchoolLock.resolves({ status: 409, error: { message: 'Taken' } });
-    JobsRest.put.rejects(new Error('Stopped'));
-    chai.expect((await waitForEnd()).status).to.equal(410);
+    const taken = { status: 409, error: { message: 'Taken' } };
+    ResyncSchoolsService.extendSchoolLock.onSecondCall().resolves(taken);
+    chai.expect(await waitForEnd()).to.deep.equal(taken);
+    chai.expect(JobsRest.put.callCount).to.equal(0);
   }).timeout(10000);
 });

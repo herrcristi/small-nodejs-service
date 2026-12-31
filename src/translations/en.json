@@ -42,7 +42,6 @@
   "jobs.resync.schedules": "Schedules",
   "jobs.resync.school": "School '{school}'",
   "jobs.resync.school.deleted": "The school was deleted",
-  "jobs.resync.school.locked": "Another resync of the school is in progress",
   "jobs.resync.students": "Students",
   "jobs.resync.users": "Users",
   "locations.delete": "Location '{target}' removed",

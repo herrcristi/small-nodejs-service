@@ -19,9 +19,11 @@ const Public = {
   // the texts of a job at its end, for the services that do the work (JobsUtils.finishJob)
   JobMessages: { success: 'jobs.resync.changed', failed: 'jobs.resync.failed' },
 
-  // the job of the resync of all the schools: its title, and why a school in it was not resynced, by the status
+  // the job of the resync of all the schools: its title
   AllSchoolsTitleID: 'jobs.resync.all',
-  SchoolMessages: { 404: 'jobs.resync.school.deleted', 409: 'jobs.resync.school.locked' },
+
+  // the text of a job whose school was deleted before its turn
+  SchoolDeletedMessageID: 'jobs.resync.school.deleted',
 
   // a service that changed more objects than this at once does not notify them: a subscriber updates them one by one,
   // about 20 ms for each. The resync service calls the subscribers, that update them together
@@ -32,17 +34,18 @@ const Public = {
   // once (with 10 calls of 1000 ids an object that references 10 of them can be written 10 times)
   ChunkSize: 5000,
 
-  // how long a failed notification is kept, in seconds (a TTL index of the database); the regular resync of the school
-  // updates what it was about
+  // how long a failed notification, or a resync that still fails, is kept, in seconds (a TTL index of the database);
+  // the next regular resync of the school updates what it was about
   ExpiresIn: 7 * 24 * 60 * 60,
 
-  // the entries of the execution queue that are executed at the same time (each process has its queue); the next ones
-  // wait: too many at once would load the database too much
+  // the schools of the execution queue that are done at the same time (each process has its queue); the next ones wait:
+  // too many at once would load the database too much (the resync of all the references of several schools is given to
+  // the queue one school after the other, see resyncAllSchools)
   MaxRunningQueueEntries: 10,
 
   // all the times below are in ms
 
-  // the regular works are put in the execution queue every minute (notifyAllSchools, resyncAllSchools); when something
+  // what is still saved is put in the execution queue every minute (notifyAllSchools, resyncAllSchools); when something
   // fails, the next time is in 3 minutes, and it is done again then
   TimerInterval: 60 * 1000,
   TimerRetryInterval: 3 * 60 * 1000,
@@ -62,8 +65,12 @@ const Public = {
   InactivityTimeout: 5 * 60 * 1000,
 
   // only one process works on a school at a time: it locks the school for this long, and longer at each step; when the
-  // process stops in the middle, the lock expires after this time
+  // process stops in the middle, the lock expires after this time, and the timer of a process does the rest (at most
+  // TimerRetryInterval later); the jobs service cancels a job without activity only after both of them
   LockTime: 5 * 60 * 1000,
+
+  // the resync of a school that is locked, because its notifications are done now, tries again after this time
+  LockRetryInterval: 1000,
 };
 
 module.exports = { ...Public };

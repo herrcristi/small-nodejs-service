@@ -178,25 +178,6 @@ describe('Resync Notifications Service', function () {
   }).timeout(10000);
 
   /**
-   * after a resync of all the references: the ones of its services that were saved before it; the ones saved after its
-   * start stay, and the changes of the schools too (they are for the users of all the schools)
-   */
-  it('should delete the notifications that are not needed anymore', async () => {
-    DbOpsUtils.deleteAll.resetBehavior();
-    DbOpsUtils.deleteAll.resolves({ status: 200, value: 2 });
-    const startedAt = '2026-12-28T10:00:00.000Z';
-    const res = await ResyncNotificationsService.deleteAll(['users', 'students'], startedAt, _ctx);
-    chai.expect(res).to.deep.equal({ status: 200, value: 2 });
-    chai.expect(DbOpsUtils.deleteAll.firstCall.args[1]).to.deep.equal({
-      filter: {
-        targetServiceName: { $in: ['users', 'students'] },
-        referenceServiceName: { $ne: 'schools' },
-        createdTimestamp: { $lt: startedAt },
-      },
-    });
-  }).timeout(10000);
-
-  /**
    * a notification that can not be removed, or read: the work ends (it is done again the next time)
    */
   it('should keep the notifications after a failure of the database', async () => {

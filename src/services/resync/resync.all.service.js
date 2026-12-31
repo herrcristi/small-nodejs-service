@@ -1,56 +1,267 @@
 /**
  * Resync all service: updates all the references of a school, so also the ones whose failed notification was not saved
  *
+ * a resync is saved first, with an entry for each target service (post), and it is done later, when the execution queue
+ * takes its school (resyncAll):
+ *   { id: 'R1', targetServiceName: 'users', job: { id: 'J2', jobID: 'J1', tenantID: 'portal' }, isRegular: false }
+ *   { id: 'R2', targetServiceName: 'students', job: { id: 'J3', jobID: 'J1', tenantID: 'portal' }, isRegular: false }
+ * - job: the inner job of the service, in the job of the resync, and the school where the job is
+ * - isRegular: true for the one of every 7 days, false when a portal admin asked for it
+ * they are in the collection of the school, together with its failed notifications (ResyncNotificationsService)
+ *
  * no ids are sent: each target service finds its own references that are different
  * example: the groups of the students
- * 1. the resync service calls the students service (ResyncTargetsService.resyncTargetService)
+ * 1. the resync service takes the entry R2, and calls the students service (ResyncTargetsService.resyncTargetService)
  * 2. the students service reads all the groups from the groups service, some at a time, with the ids of their students
  * 3. the students service updates the students whose groups are different
- * 4. the resync service sees the end of the work in its job, and calls the next service
+ * 4. the resync service sees the end of the work in the job J3, deletes R2, and takes the next entry
  */
+const DatabaseManagerUtils = require('../../core/utils/database-manager.utils.js');
+const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
+
+const JobsRest = require('../rest/jobs.rest.js');
+const SchoolsRest = require('../rest/schools.rest.js');
 const ResyncConstants = require('./resync.constants.js');
-const ResyncNotificationsService = require('./resync.notifications.service.js');
+const ResyncDatabase = require('./resync.database.js');
+const ResyncJobsService = require('./resync.jobs.service.js');
+const ResyncSchoolsService = require('./resync.schools.service.js');
 const ResyncTargetsService = require('./resync.targets.service.js');
+
+const Private = {
+  /**
+   * config
+   * returns { serviceName, collection, maxTimeMS }
+   */
+  getConfig: async (_ctx) => {
+    return {
+      serviceName: ResyncConstants.ServiceName,
+      collection: await ResyncDatabase.collection(_ctx),
+      maxTimeMS: DatabaseManagerUtils.getMaxTimeMS(), // the time limit of each database call (DbOpsUtils)
+    };
+  },
+
+  /**
+   * read the saved entries of the resyncs, in the order they were saved
+   * filter: which ones, limit: at most this many (0: all)
+   * returns { status, value: [{ id, targetServiceName, job, isRegular }] } or { status, error }
+   */
+  getAll: async (config, filter, limit, _ctx) => {
+    const entriesFilter = {
+      filter: {
+        referenceServiceName: null, // the failed notifications have one
+        targetServiceName: { $in: ResyncTargetsService.getServicesNames() }, // a service can be renamed or removed
+        ...filter,
+      },
+      projection: { _id: 0, id: 1, targetServiceName: 1, job: 1, isRegular: 1 },
+      sort: { _id: 1 },
+      limit,
+    };
+    return await DbOpsUtils.getAll(config, entriesFilter, _ctx, {
+      readPreference: DbOpsUtils.Constants.ReadPrimary,
+    });
+  },
+
+  /**
+   * the inner job of an entry, as ResyncJobsService has it
+   * example: { targetServiceName: 'users', job: { id: 'J2', jobID: 'J1', tenantID: 'portal' } }
+   *   returns { id: 'J2', jobID: 'J1', targetServiceName: 'users', _ctx: { tenantID: 'portal', ... } }
+   */
+  getInnerJob: (entry, _ctx) => {
+    const { id, jobID, tenantID } = entry.job;
+    return { id, jobID, targetServiceName: entry.targetServiceName, _ctx: { ..._ctx, tenantID } };
+  },
+
+  /**
+   * call the target service of an entry, and wait for the end of its work
+   * returns { status, value: count of the changed objects } or { status, error }
+   */
+  resyncTargetService: async (lockedSchool, entry, _ctx) => {
+    if (entry.job) {
+      return await ResyncTargetsService.resyncTargetService(lockedSchool, Private.getInnerJob(entry, _ctx), {}, _ctx);
+    }
+
+    // it failed the last time, and its job has ended then: a new one, that the admins do not see
+    const rJob = await ResyncJobsService.postInternal(entry.targetServiceName, _ctx);
+    return rJob.error ? rJob : await ResyncTargetsService.resyncTargetService(lockedSchool, rJob.value, {}, _ctx);
+  },
+
+  /**
+   * delete an entry that is done, and what was saved for the same target service before its work has started: all its
+   * references are updated now
+   * startedAt: when the work has started; what was saved after it stays, it can be about newer changes
+   * example: the students service is done
+   *   deleted: its entry, the changed class math that it was not notified of, its regular resync that had failed
+   * returns { status, value: deleted count } or { status, error }
+   */
+  deleteDone: async (config, entry, startedAt, _ctx) => {
+    const savedBefore = {
+      job: null, // an entry with a job is done by itself: somebody can look at its job
+      referenceServiceName: { $ne: SchoolsRest.Constants.ServiceName }, // they are for the users of every school
+      createdTimestamp: { $lt: startedAt },
+    };
+    const filter = { targetServiceName: entry.targetServiceName, $or: [{ id: entry.id }, savedBefore] };
+    return await DbOpsUtils.deleteAll(config, { filter }, _ctx);
+  },
+
+  /**
+   * change what is saved for an entry whose work has failed
+   * failedStatus: why; 410: its job was cancelled
+   * returns { status, value: true when it is done again later, false when it was deleted } or { status, error }
+   */
+  putFailed: async (config, entry, failedStatus, _ctx) => {
+    const { id, job, isRegular } = entry;
+
+    // 1. an admin has cancelled the job: the other services of this job are not called either
+    if (job && failedStatus === 410) {
+      const rCancelled = await DbOpsUtils.deleteAll(config, { filter: { 'job.jobID': job.jobID } }, _ctx);
+      return rCancelled.error ? rCancelled : { status: 200, value: false };
+    }
+
+    // 2. an admin asked for it: the failure is in the job
+    if (!isRegular) {
+      const rDelete = await DbOpsUtils.deleteAll(config, { filter: { id } }, _ctx);
+      return rDelete.error ? rDelete : { status: 200, value: false };
+    }
+
+    // 3. a regular one stays saved; its job has ended, so the next time it gets a new one
+    const rPut = await DbOpsUtils.put(config, id, { job: null }, { _id: 0, id: 1 }, _ctx);
+    return rPut.error ? rPut : { status: 200, value: true };
+  },
+};
 
 const Public = {
   /**
-   * update all the references of a school (the tenant of _ctx)
-   * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lockSchool)
-   * job: { id, innerJobs } the job of the resync, with an inner job for each target service (ResyncJobsService.post)
-   * returns { status, value: { startedAt, isCancelled, failedTargetServicesNames } }
-   *   startedAt: when it started
-   *   isCancelled: an admin cancelled the job, or another process has the school now: it stopped there
-   *   failedTargetServicesNames: the services that failed, [] when all of them are done
+   * post: save the resync of all the references of a school (the tenant of _ctx)
+   * innerJobs: [innerJob] one for each target service, in their order (ResyncJobsService.post)
+   * options: { isRegular } true: the services that fail are called again until they succeed
+   *   false: an admin asked for it, they see the failure in the job, and it is not done again
+   * returns { status, value: count } or { status, error }
    */
-  resyncAll: async (lockedSchool, job, _ctx) => {
-    const startedAt = new Date().toISOString();
-    const doneTargetServicesNames = [];
-    const failedTargetServicesNames = [];
-
-    // 1. the target services, one after the other; when one fails the next ones are still done
-    for (const innerJob of job.innerJobs) {
-      const { targetServiceName } = innerJob;
-      const r = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, {}, _ctx);
-      if (r.status === 410) {
-        return { status: 200, value: { startedAt, isCancelled: true, failedTargetServicesNames } };
-      }
-
-      if (r.error) {
-        console.log(
-          `\n${ResyncConstants.ServiceName}: the resync of the ${targetServiceName} failed: ${r.status} ${r.error.message}`
-        );
-        failedTargetServicesNames.push(targetServiceName);
-        continue;
-      }
-
-      doneTargetServicesNames.push(targetServiceName);
+  post: async (innerJobs, options, _ctx) => {
+    // 1. save an entry for each service; the database removes the ones that are still there after ExpiresIn
+    const config = await Private.getConfig(_ctx);
+    const expiresAt = new Date(Date.now() + ResyncConstants.ExpiresIn * 1000);
+    const entries = innerJobs.map(({ id, jobID, targetServiceName, _ctx: jobCtx }) => {
+      return {
+        targetServiceName,
+        job: { id, jobID, tenantID: jobCtx.tenantID },
+        isRegular: options.isRegular,
+        expiresAt,
+      };
+    });
+    const r = await DbOpsUtils.postAll(config, entries, _ctx);
+    if (r.error) {
+      return r;
     }
 
-    // 2. all the references of these services are updated: the notifications saved before are not needed anymore
-    // (after a failure they stay, and they are only sent once more)
-    await ResyncNotificationsService.deleteAll(doneTargetServicesNames, startedAt, _ctx);
+    // 2. the school waits for it now; after it was saved (see ResyncSchoolsService.lockSchoolForResync)
+    const rSet = await ResyncSchoolsService.setSchoolWaitsForResync(_ctx.tenantID, _ctx);
+    return rSet.error ? rSet : { status: 201, value: r.value.length };
+  },
 
-    return { status: 200, value: { startedAt, isCancelled: false, failedTargetServicesNames } };
+  /**
+   * if a resync of all the references of a school (the tenant of _ctx) waits, or is in progress; the services that are
+   * only called again after a failure do not count
+   * returns { status, value: true or false } or { status, error }
+   */
+  isInProgress: async (_ctx) => {
+    const config = await Private.getConfig(_ctx);
+    const r = await Private.getAll(config, { job: { $ne: null } }, 1, _ctx);
+    return r.error ? r : { status: 200, value: r.value.length > 0 };
+  },
+
+  /**
+   * do the saved resyncs of a school (the tenant of _ctx): one target service after the other, until none is left; when
+   * one fails the next ones are still done
+   * lockedSchool: the school, locked by this work (ResyncSchoolsService.lockSchoolForResync)
+   * returns { status, value } or { status, error } (the first failure of what must be done again later)
+   *   value: when it has started, if all the references of the school are updated now, otherwise null: nothing was
+   *     saved, it was cancelled, or an admin sees the failure in the job
+   */
+  resyncAll: async (lockedSchool, _ctx) => {
+    const config = await Private.getConfig(_ctx);
+    const startedAt = new Date().toISOString();
+    const doneTargetServicesNames = new Set();
+    const failedIDs = []; // the entries that are not done again now
+    let failure = null; // the first failure (the other services are still done)
+
+    // the ones with a job first: they also do the ones that have failed the last time, for the same service
+    for (const filter of [{ job: { $ne: null } }, { job: null }]) {
+      for (;;) {
+        // 1. the next one, as the database is now: it can be cancelled, or saved, meanwhile
+        const rEntries = await Private.getAll(config, { ...filter, id: { $nin: failedIDs } }, 1, _ctx);
+        if (rEntries.error) {
+          return rEntries;
+        }
+
+        const [entry] = rEntries.value;
+        if (!entry) {
+          break; // these were all
+        }
+
+        // 2. the target service updates its objects
+        const serviceStartedAt = new Date().toISOString();
+        const r = await Private.resyncTargetService(lockedSchool, entry, _ctx);
+
+        // 3. keep the school locked; another process has it now: it does the rest, with the same jobs
+        const rLock = await ResyncSchoolsService.extendSchoolLock(lockedSchool, _ctx);
+        if (rLock.error) {
+          return rLock;
+        }
+
+        // 4. it is not saved anymore; if the process stops before this, the service is only called once more
+        if (!r.error) {
+          const rDelete = await Private.deleteDone(config, entry, serviceStartedAt, _ctx);
+          if (rDelete.error) {
+            return rDelete;
+          }
+          doneTargetServicesNames.add(entry.targetServiceName);
+          continue;
+        }
+
+        // 5. it was not done
+        console.log(
+          `\n${ResyncConstants.ServiceName}: the resync of the ${entry.targetServiceName} failed: ${r.status} ${r.error.message}`
+        );
+        const rFailed = await Private.putFailed(config, entry, r.status, _ctx);
+        if (rFailed.error) {
+          return rFailed;
+        }
+
+        const isDoneAgain = rFailed.value;
+        if (isDoneAgain) {
+          failedIDs.push(entry.id);
+          failure ??= r;
+        }
+      }
+    }
+
+    if (failure) {
+      return failure;
+    }
+
+    const isAllDone = ResyncTargetsService.getTargetServicesNames(_ctx).every((targetServiceName) => {
+      return doneTargetServicesNames.has(targetServiceName);
+    });
+    return { status: 200, value: isAllDone ? startedAt : null };
+  },
+
+  /**
+   * end the jobs of the saved resyncs of a school that was deleted (the tenant of _ctx), before they are deleted: the
+   * job of all the schools is in the Portal School, and it ends only when all its inner jobs ended
+   * returns { status, value: count } or { status, error }
+   */
+  endAllJobs: async (_ctx) => {
+    const config = await Private.getConfig(_ctx);
+    const r = await Private.getAll(config, { job: { $ne: null } }, 0, _ctx);
+    if (r.error) {
+      return r;
+    }
+
+    const innerJobs = r.value.map((entry) => Private.getInnerJob(entry, _ctx));
+    await ResyncJobsService.endAll(innerJobs, JobsRest.Constants.State.Success);
+
+    return { status: 200, value: innerJobs.length };
   },
 };
 

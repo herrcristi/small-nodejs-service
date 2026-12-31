@@ -11,6 +11,9 @@
  *      resync({ job, referenceServiceName: 'classes', referenceIDs: ['math'] })
  * 3. each of them reads the class from the classes service, as it is now, and updates its own objects
  * 4. the resync service removes each notification after its target service ended the work
+ *
+ * the same collection also has the saved resyncs of all the references of the school (ResyncAllService), that have no
+ * referenceServiceName
  */
 const DatabaseManagerUtils = require('../../core/utils/database-manager.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
@@ -167,25 +170,6 @@ const Public = {
     // 2. the school has notifications now; after they were saved (see ResyncSchoolsService.lockSchoolForNotifications)
     const rSet = await ResyncSchoolsService.setSchoolHasNotifications(_ctx.tenantID, _ctx);
     return rSet.error ? rSet : { status: 201, value: r.value.length };
-  },
-
-  /**
-   * delete the notifications that are not needed anymore, after a resync of all the references of a school (the tenant
-   * of _ctx)
-   * targetServicesNames: the services that the resync has updated
-   * startedAt: when the resync started; the ones that were saved after it stay, they can be about newer changes
-   * returns { status, value: deleted count } or { status, error }
-   */
-  deleteAll: async (targetServicesNames, startedAt, _ctx) => {
-    const config = await Private.getConfig(_ctx);
-
-    // the changes of the schools stay: they are saved in the Portal School, and they are for the users of every school
-    const filter = {
-      targetServiceName: { $in: targetServicesNames },
-      referenceServiceName: { $ne: SchoolsRest.Constants.ServiceName },
-      createdTimestamp: { $lt: startedAt },
-    };
-    return await DbOpsUtils.deleteAll(config, { filter }, _ctx);
   },
 
   /**
