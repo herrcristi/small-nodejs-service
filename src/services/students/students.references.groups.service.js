@@ -23,11 +23,12 @@ const Private = {
   /**
    * update the students of some groups, for a resync: a student gets the groups that it joined, loses the ones that it
    * left, and its older ones are updated
+   * job: the job of the work (JobsUtils.startJob)
    * groups: [{ id, modifiedCount, ..., students: [{ id }] }] the groups with the ids of all their students
    * a group that changes after it was read is not a problem: its change is saved, and it is done after this one
    * returns { status, value: count of the changes } or { status, error }
    */
-  updateStudentsOfGroups: async (groups, _ctx) => {
+  updateStudentsOfGroups: async (job, groups, _ctx) => {
     const config = await StudentsService.getConfig(_ctx);
     const [, , groupsRef] = config.references; // groups[]
 
@@ -36,7 +37,25 @@ const Private = {
       targetsIDs: (group.students || []).map((student) => student.id),
     }));
 
-    return await DbOpsUtils.putManyReferences(config, groupsRef, referencedGroups, _ctx);
+    // the groups that have 10,000 students together are updated in one database call
+    const chunks = ReferencesUtils.getChunksByTargets(referencedGroups, StudentsConstants.ResyncStudentsChunkSize);
+    let changedCount = 0;
+    for (const chunkGroups of chunks) {
+      // 1. update their students
+      const rStudents = await DbOpsUtils.putManyReferences(config, groupsRef, chunkGroups, _ctx);
+      if (rStudents.error) {
+        return rStudents;
+      }
+      changedCount += rStudents.value;
+
+      // 2. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
+
+    return { status: 200, value: changedCount };
   },
 
   /**
@@ -187,7 +206,7 @@ const Public = {
       }
 
       // 2. update their students
-      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, _ctx);
+      const rStudents = await Private.updateStudentsOfGroups(job, rGroups.value, _ctx);
       if (rStudents.error) {
         return rStudents;
       }
@@ -242,22 +261,16 @@ const Public = {
         break; // these were all
       }
 
-      // 2. update their students
-      const rStudents = await Private.updateStudentsOfGroups(rGroups.value, _ctx);
+      // 2. update their students (it stops when the job was cancelled)
+      const rStudents = await Private.updateStudentsOfGroups(job, rGroups.value, _ctx);
       if (rStudents.error) {
         return rStudents;
       }
       changedCount += rStudents.value;
       rGroups.value.forEach((group) => groupsIDs.push(group.id));
-
-      // 3. tell that the work goes on; the job was cancelled: the work stops
-      const rJob = await JobsUtils.updateJob(job);
-      if (rJob.error) {
-        return rJob;
-      }
     }
 
-    // 4. some students still have groups that were deleted
+    // 3. some students still have groups that were deleted
     const rDeleted = await Private.resyncDeletedGroups(job, groupsIDs, _ctx);
     if (rDeleted.error) {
       return rDeleted;

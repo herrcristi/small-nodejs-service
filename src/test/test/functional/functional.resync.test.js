@@ -6,6 +6,7 @@ const TestConstants = require('../../test-constants.js');
 const TestsUtils = require('../../tests.utils.js');
 
 const DBMgr = require('../../../core/utils/database-manager.utils.js');
+const DbOpsUtils = require('../../../core/utils/db-ops.utils.js');
 const RestCommsUtils = require('../../../core/utils/rest-communications.utils.js');
 const ResyncConstants = require('../../../services/resync/resync.constants.js');
 const ResyncDatabase = require('../../../services/resync/resync.database.js');
@@ -18,6 +19,7 @@ const AdminsDatabase = require('../../../services/admins/admins.database.js');
 const GroupsDatabase = require('../../../services/groups/groups.database.js');
 const ProfessorsDatabase = require('../../../services/professors/professors.database.js');
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
+const StudentsConstants = require('../../../services/students/students.constants.js');
 const StudentsDatabase = require('../../../services/students/students.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
 const UsersAuthConstants = require('../../../services/users-auth/users-auth.constants.js');
@@ -1102,6 +1104,72 @@ describe('Resync Functional', function () {
     await SchedulesRest.delete(algebra, _ctx);
     chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: [], Music: [] });
     chai.expect(await getNames(jane)).to.deep.equal({ extra: [], First: [] });
+  }).timeout(20000);
+
+  /**
+   * the groups and the schedules that are read together have more students than a database call updates (3 here): all
+   * the students are updated, in several calls
+   */
+  it('should update the students of the groups and of the schedules in several calls', async () => {
+    sinon.stub(StudentsConstants, 'ResyncStudentsChunkSize').value(3);
+    const roles = [{ id: schoolID, roles: ['student'] }];
+    const students = [];
+    for (const name of ['mary', 'paul', 'sara', 'john', 'lucy']) {
+      const rUser = await UsersRest.post({ email: `${name}@testdomain.test`, name, schools: roles }, _ctx);
+      students.push({ id: rUser.value.id });
+    }
+
+    // 3 groups with 2, 1 and 2 students, all of them in algebra; geometry and logic have 2 extra students each
+    const groups = [];
+    for (const [name, list] of [
+      ['Chess', students.slice(0, 2)],
+      ['Music', students.slice(2, 3)],
+      ['Dance', students.slice(3)],
+    ]) {
+      groups.push({ id: (await GroupsRest.post({ name, students: list }, _ctx)).value.id });
+    }
+    await postSchedule('Algebra', { professors: [], groups, students: [] });
+    await postSchedule('Geometry', { professors: [], groups: [], students: students.slice(0, 2) });
+    await postSchedule('Logic', { professors: [], groups: [], students: students.slice(2, 4) });
+
+    // the names of the class in the students: in the schedules of their groups, then in their own schedules
+    const getClassNames = async () => {
+      const res = [];
+      for (const { id } of students) {
+        const student = await getStudent(id);
+        const all = [...student.groups[0].schedules, ...(student.schedules || [])];
+        res.push(all.map((schedule) => schedule.class.name));
+      }
+      return res;
+    };
+    const getExpected = (name) => [[name, name], [name, name], [name, name], [name, name], [name]];
+
+    // how many students each call can update
+    const spyPut = sinon.spy(DbOpsUtils, 'putManyReferences');
+    const getCalls = (fieldName) => {
+      const calls = spyPut.args.filter(
+        ([config, ref]) => config.serviceName === 'students' && ref.fieldName === fieldName
+      );
+      return calls.map(([, , referencedObjs]) => referencedObjs.flatMap(({ targetsIDs }) => targetsIDs).length);
+    };
+
+    // the class is renamed: the students of the groups are updated by the resync service
+    await waitForResync();
+    spyPut.resetHistory();
+    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    await waitForResync();
+    chai.expect(await getClassNames()).to.deep.equal(getExpected('Mathematics'));
+    chai.expect(Math.max(...getCalls('groups[]'))).to.be.within(1, 3);
+
+    // the students did not get the change: the resync of the school
+    const restore = await loseNotifications(['students'], true);
+    await ClassesRest.put(objs.math, { name: 'Maths' }, _ctx);
+    restore();
+    spyPut.resetHistory();
+    await updateLater(true);
+    chai.expect(await getClassNames()).to.deep.equal(getExpected('Maths'));
+    chai.expect(getCalls('groups[]').slice(0, 2).sort()).to.deep.equal([2, 3]);
+    chai.expect(getCalls('schedules[]').slice(0, 2)).to.deep.equal([2, 2]);
   }).timeout(20000);
 
   /**

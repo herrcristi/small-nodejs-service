@@ -690,7 +690,7 @@ The entry is deleted when its service is done, so another process can go on from
 - When a service is done, its notifications that were saved before its start are deleted too, because all its references are updated. The ones that were saved meanwhile are sent right after it. The time of the start is saved in the entry: when the process of the resync service stops, the target service still ends its work, and the process that goes on later does not delete what was saved after this start.
 - The entry of a service that failed stays saved, and only this service is called again 3 minutes later, until it succeeds: the other ones do not read all their objects each time. The admins see only the first job. A resync whose job was cancelled is not done again before its regular time.
 
-The students, for example, go through all the groups of the school, 100 at a time, with the ids of their students, and update all the students of these groups with one database call:
+The students, for example, go through all the groups of the school, 100 at a time, with the ids of their students, and update all the students of these groups with one database call, or with several ones when they are more than 10,000:
 
 ```text
 the group:  { id: 'A', name: 'Chess', modifiedCount: 5, students: [jane, mary] }
@@ -812,6 +812,7 @@ the students service:      jane and mary have chess -> their group gets the sche
 - The students take only a newer group, so the groups service increases the `modifiedCount` of a group whose schedules changed, also in a resync. It does not go on forever: a resync keeps the `modifiedCount` of the students and of the schedules, so the groups have nothing new to take from them.
 - When many groups change with one database call, they are found by the uuid of the change (`lastChangedUuid`, indexed), not by its time: the clocks of two machines are not the same.
 - A group that is edited (its name, its students) is given to the resync service in the same way: its students get it with its schedules.
+- Each student has all the schedules of its groups, so it is large when a group has many schedules: 44 KB with 100 schedules. The students are updated 10,000 at most in one database call (`StudentsConstants.ResyncStudentsChunkSize`), because a call has 30 seconds.
 - When the resync service can not be called, the group has the schedule but its students do not have it yet: the regular resync of the school finds the newer group.
 
 #### Caveats
