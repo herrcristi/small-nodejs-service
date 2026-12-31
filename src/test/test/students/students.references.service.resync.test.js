@@ -62,7 +62,6 @@ describe('Students References Service', function () {
     const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences');
     stubPut.onCall(0).resolves({ status: 200, value: 10 });
     stubPut.onCall(1).resolves({ status: 200, value: 1 });
-    stubPut.onCall(2).resolves({ status: 200, value: 0 });
     const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 100 });
 
     // call
@@ -75,11 +74,10 @@ describe('Students References Service', function () {
     chai.expect(query).to.equal(`projection=${fields}`);
     chai.expect(options).to.deep.equal({ chunkSize: 100, readPreference: DbOpsUtils.Constants.ReadPrimary });
 
-    // the students are updated with these groups: 100, then 1, then none (the deleted group is not found)
+    // the students are updated with these groups: 100, then 1 (the deleted group is not found)
     chai.expect(stubPut.args.map(([, ref, groups]) => [ref.fieldName, groups.length])).to.deep.equal([
       ['groups[]', 100],
       ['groups[]', 1],
-      ['groups[]', 0],
     ]);
     const [firstGroup, secondGroup] = stubPut.firstCall.args[2];
     chai.expect(firstGroup).to.deep.equal({ objInfo: chessOnly, targetsIDs: students.map(({ id }) => id) });
@@ -91,6 +89,48 @@ describe('Students References Service', function () {
     chai.expect(stubByIDs.args.map(([ids]) => ids)).to.deep.equal([['B']]);
     const deletes = stubDelete.args.map(([, , objInfo, , options]) => [objInfo, options]);
     chai.expect(deletes).to.deep.equal([[{ id: 'B' }, { keepModifiedCount: true }]]);
+  }).timeout(10000);
+
+  /**
+   * a database call has 30 s, so it updates 10,000 students at most: the groups (or the schedules) that are read
+   * together need several calls when they have many students, and the job can be cancelled between two of them
+   */
+  it('should update 10,000 students at most in a database call', async () => {
+    // stub: 3 groups with 6000, 4000 and 1 students
+    const getStudents = (count) => Array.from({ length: count }, (_, i) => ({ id: `student${i}` }));
+    const objs = [6000, 4000, 1].map((count, i) => ({ id: `${i}`, modifiedCount: 1, students: getStudents(count) }));
+    const found = { status: 200, value: objs };
+    const none = { status: 200, value: [] };
+    const cancelled = { status: 410, error: { message: 'Cancelled', error: new Error('Cancelled') } };
+    sinon.stub(DbOpsUtils, 'enumAll').resolves(none);
+    sinon.stub(GroupsRest, 'enumAll').resolves(none);
+    const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 5 });
+    for (const [referenceServiceName, rest] of [
+      ['groups', GroupsRest],
+      ['schedules', SchedulesRest],
+    ]) {
+      sinon.stub(rest, 'getAllByIDs').resolves(found);
+      const getCalls = () => stubPut.args.map(([, , chunk]) => chunk.map(({ targetsIDs }) => targetsIDs.length));
+
+      // some of them, then all of them
+      for (const info of [{ referenceServiceName, referenceIDs: ['0', '1', '2'] }, {}]) {
+        rest.enumAll.onCall(0).resolves(found);
+        rest.enumAll.resetHistory();
+        stubPut.resetHistory();
+        const res = await TestsUtils.resync(StudentsReferencesService, info, _ctx);
+        chai.expect([res.state, res.count], referenceServiceName).to.deep.equal(['success', 10]);
+        chai.expect(getCalls(), referenceServiceName).to.deep.equal([[6000, 4000], [1]]);
+
+        // cancelled after the first call
+        rest.enumAll.resetHistory();
+        stubPut.resetHistory();
+        const resCancel = await TestsUtils.resync(StudentsReferencesService, info, _ctx, () => cancelled);
+        chai.expect(resCancel.state, referenceServiceName).to.equal('failed');
+        chai.expect(getCalls(), referenceServiceName).to.deep.equal([[6000, 4000]]);
+      }
+      rest.enumAll.resolves(none);
+      rest.enumAll.onCall(0).resolves(none);
+    }
   }).timeout(10000);
 
   /**

@@ -151,6 +151,33 @@ const Public = {
   },
 
   /**
+   * split some referenced objects into chunks, by the count of the objects that should have a reference to them: a
+   * chunk is updated in one database call (DbOpsUtils.putManyReferences), which has 30 s at most
+   * referencedObjs: [{ objInfo, targetsIDs: [ids] }]
+   * maxTargets: how many targetsIDs a chunk has at most; an object with more of them is alone in its chunk
+   * returns [[{ objInfo, targetsIDs }]]
+   * example: 1000 students at most, the groups A (600 students), B (400 students) and C (30 students)
+   *   returns: [[A, B], [C]]
+   */
+  getChunksByTargets: (referencedObjs, maxTargets) => {
+    const chunks = [];
+    let targetsCount = 0; // of the last chunk
+    for (const referencedObj of referencedObjs) {
+      const count = referencedObj.targetsIDs.length;
+      if (!chunks.length || targetsCount + count > maxTargets) {
+        chunks.push([referencedObj]);
+        targetsCount = count;
+        continue;
+      }
+
+      chunks.at(-1).push(referencedObj);
+      targetsCount += count;
+    }
+
+    return chunks;
+  },
+
+  /**
    * populate the field by getting the detail info via rest
    * config: { fieldName, service, projection, translations? } (translations: the translated fields of the referenced
    *   object, see TranslationsUtils.addReferenceTranslations)

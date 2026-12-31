@@ -18,11 +18,12 @@ const Private = {
 
   /**
    * update the students of some schedules, for a resync
+   * job: the job of the work (JobsUtils.startJob)
    * schedules: [{ id, modifiedCount, ..., students: [{ id }] }] the schedules with the ids of all their students
    * readTimestamp: the time just before the schedules were read
    * returns { status, value: count of the changes } or { status, error }
    */
-  updateStudentsOfSchedules: async (schedules, readTimestamp, _ctx) => {
+  updateStudentsOfSchedules: async (job, schedules, readTimestamp, _ctx) => {
     const config = await StudentsService.getConfig(_ctx);
     const [, , , schedulesRef] = config.references; // schedules[]
 
@@ -36,7 +37,26 @@ const Private = {
     // example: the schedule A was read with john, then john left it: its notification deleted A from john, and A
     // must not be added back
     const filter = { lastModifiedTimestamp: { $not: { $gte: readTimestamp } } };
-    return await DbOpsUtils.putManyReferences(config, schedulesRef, referencedSchedules, _ctx, { filter });
+
+    // the schedules that have 10,000 students together are updated in one database call
+    const chunks = ReferencesUtils.getChunksByTargets(referencedSchedules, StudentsConstants.ResyncStudentsChunkSize);
+    let changedCount = 0;
+    for (const chunkSchedules of chunks) {
+      // 1. update their students
+      const rStudents = await DbOpsUtils.putManyReferences(config, schedulesRef, chunkSchedules, _ctx, { filter });
+      if (rStudents.error) {
+        return rStudents;
+      }
+      changedCount += rStudents.value;
+
+      // 2. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
+
+    return { status: 200, value: changedCount };
   },
 
   /**
@@ -188,7 +208,7 @@ const Public = {
       }
 
       // 2. update their students
-      const rStudents = await Private.updateStudentsOfSchedules(rSchedules.value, readTimestamp, _ctx);
+      const rStudents = await Private.updateStudentsOfSchedules(job, rSchedules.value, readTimestamp, _ctx);
       if (rStudents.error) {
         return rStudents;
       }
@@ -244,22 +264,16 @@ const Public = {
         break; // these were all
       }
 
-      // 2. update their students
-      const rStudents = await Private.updateStudentsOfSchedules(rSchedules.value, readTimestamp, _ctx);
+      // 2. update their students (it stops when the job was cancelled)
+      const rStudents = await Private.updateStudentsOfSchedules(job, rSchedules.value, readTimestamp, _ctx);
       if (rStudents.error) {
         return rStudents;
       }
       changedCount += rStudents.value;
       rSchedules.value.forEach((schedule) => schedulesIDs.push(schedule.id));
-
-      // 3. tell that the work goes on; the job was cancelled: the work stops
-      const rJob = await JobsUtils.updateJob(job);
-      if (rJob.error) {
-        return rJob;
-      }
     }
 
-    // 4. some students still have schedules that were deleted
+    // 3. some students still have schedules that were deleted
     const rDeleted = await Private.resyncDeletedSchedules(job, schedulesIDs, _ctx);
     if (rDeleted.error) {
       return rDeleted;

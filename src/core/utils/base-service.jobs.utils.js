@@ -10,7 +10,10 @@
  * 4. the students service finishes J1 (finishJob), with the count of the changed students
  *
  * J1 can end before the work: an admin cancelled it, or the other service ended it, because it does not wait anymore.
- * The students service finds it out at its next updateJob, and stops; the students that were already updated stay updated
+ * The students service finds it out at its next update of J1, and stops; the students that were already updated stay
+ * updated
+ *
+ * updateJob is called after each step, but it updates J1 only every 2 seconds: a work can have hundreds of short steps
  *
  * the code of the students service, after the call was answered (job: the value of startJob)
  *   const r = await updateStudents(job, _ctx);
@@ -31,6 +34,9 @@ const Constants = {
 
   // the most percents of a job whose work still runs: 100 is only for the end
   MaxPercentage: 99,
+
+  // a job that was updated less than this time ago is not updated again (ms)
+  UpdateInterval: 2000,
 };
 
 const Private = {
@@ -53,6 +59,9 @@ const Private = {
       console.log(`\nThe job ${job.id} was not updated: ${r.status} ${r.error.message}`);
     }
 
+    // also after a failure: a jobs service that does not answer is not called at each step
+    job.updateTime = performance.now();
+
     return r;
   },
 };
@@ -66,12 +75,12 @@ const Public = {
    * jobInfo: { id, tenantID } the job, and the school it is in (it can be another one than the school of the work)
    * returns { status, value: job } or { status, error }: the job could not be started, so the work must not be done
    *   (409 or 410: it has already ended, the call arrived too late)
-   *   job: { config, id, _ctx } for updateJob and finishJob
+   *   job: { config, id, _ctx, updateTime } for updateJob and finishJob
    */
   startJob: async (config, jobInfo, _ctx) => {
     // the calls to the jobs service are made in the school of the job
     const { id, tenantID } = jobInfo;
-    const job = { config, id, _ctx: { ..._ctx, tenantID } };
+    const job = { config, id, _ctx: { ..._ctx, tenantID }, updateTime: null };
 
     // refused when the job has already ended
     const { State } = config.service.Constants;
@@ -81,6 +90,8 @@ const Public = {
 
   /**
    * update the job, after each step of the work (at least once a minute: a job without activity is cancelled)
+   * a job that was updated less than 2 seconds ago is not updated again, so a cancelled job stops its work after
+   *   at most 2 seconds and the step in progress
    * job: the value of startJob
    * percentage: how much of the work is done, from 0 to 100; null when it is not known (the job keeps the one it has)
    * returns { status, value: true } when the work goes on, or { status: 410, error } when the job has ended: the work
@@ -88,6 +99,11 @@ const Public = {
    */
   updateJob: async (job, percentage = null) => {
     const { State } = job.config.service.Constants;
+
+    // it was updated less than 2 seconds ago: the work goes on
+    if (performance.now() - job.updateTime < Constants.UpdateInterval) {
+      return { status: 200, value: true };
+    }
 
     // the progress of the work, or only that it goes on (the job keeps its percentage)
     const isKnown = percentage !== null;

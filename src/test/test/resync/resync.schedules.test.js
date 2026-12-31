@@ -25,9 +25,10 @@ describe('Resync Schedules', function () {
 
   // the services that have schedules, and how many schedules they read at a time (a schedule can have many students)
   const targets = [
-    { name: 'students', service: StudentsReferencesService, chunkSize: 100 },
-    { name: 'professors', service: ProfessorsReferencesService, chunkSize: 1000 },
-    { name: 'groups', service: GroupsReferencesService, chunkSize: 1000 },
+    // the students are updated some at a time, and the job after each time: one update more
+    { name: 'students', service: StudentsReferencesService, chunkSize: 100, updatesCount: 3 },
+    { name: 'professors', service: ProfessorsReferencesService, chunkSize: 1000, updatesCount: 2 },
+    { name: 'groups', service: GroupsReferencesService, chunkSize: 1000, updatesCount: 2 },
   ];
 
   // a schedule with two objects of the target service in its list
@@ -86,12 +87,11 @@ describe('Resync Schedules', function () {
       chai.expect(query).to.equal(`projection=${fields}`);
       chai.expect(options, name).to.deep.equal({ chunkSize, readPreference: DbOpsUtils.Constants.ReadPrimary });
 
-      // the objects are updated with these schedules: a chunk, then 1, then none (the deleted one is not found)
+      // the objects are updated with these schedules: a chunk, then 1 (the deleted one is not found)
       const puts = stubPut.args.map(([config, ref, objs]) => [config.serviceName, ref.fieldName, objs.length]);
-      chai.expect(puts).to.deep.equal([
+      chai.expect(puts.filter(([, , count]) => count)).to.deep.equal([
         [name, 'schedules[]', chunkSize],
         [name, 'schedules[]', 1],
-        [name, 'schedules[]', 0],
       ]);
       const [firstSchedule, secondSchedule] = stubPut.firstCall.args[2];
       chai.expect(firstSchedule, name).to.deep.equal({ objInfo: chess, targetsIDs: ['one', 'two'] });
@@ -112,18 +112,19 @@ describe('Resync Schedules', function () {
    * only some schedules, by their ids: the ones that are not found were deleted
    */
   it('should resync some schedules', async () => {
-    for (const { name, service, chunkSize } of targets) {
+    for (const { name, service, chunkSize, updatesCount } of targets) {
       // stub
       const stubByIDs = sinon.stub(SchedulesRest, 'getAllByIDs').resolves(none);
       stubByIDs.onCall(0).resolves({ status: 200, value: [getSchedule(name)] });
-      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 2, ids: [] });
+      const stubPut = sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 0, ids: [] });
+      stubPut.onCall(0).resolves({ status: 200, value: 2, ids: [] });
       const stubDelete = sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1, ids: [] });
 
       // call
       const deletedIDs = Array.from({ length: chunkSize }, (_, i) => `deleted${i}`);
       const referencesInfo = { referenceServiceName: 'schedules', referenceIDs: ['A', ...deletedIDs] };
       const res = await TestsUtils.resync(service, referencesInfo, _ctx);
-      chai.expect(res, name).to.deep.equal({ state: 'success', count: 2 + 2 + chunkSize, updatesCount: 2 });
+      chai.expect(res, name).to.deep.equal({ state: 'success', count: 2 + chunkSize, updatesCount });
 
       // the schedules are read on the primary, with the ids of their list
       chai.expect(stubByIDs.args.map(([ids]) => ids.length)).to.deep.equal([chunkSize, 1]);

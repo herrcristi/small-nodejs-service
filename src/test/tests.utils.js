@@ -6,6 +6,7 @@ const sinon = require('sinon');
 
 const TestConstants = require('./test-constants.js');
 
+const JobsUtils = require('../core/utils/base-service.jobs.utils.js');
 const ConfigServices = require('../services/config.services.js');
 const CacheConfig = require('../services/cache/cache.config.js');
 const EventsDatabase = require('../services/events/events.database.js');
@@ -48,10 +49,12 @@ const Public = {
    * putJob: what the jobs service answers to an update of the job (updateNumber: 1, 2, ...); success without it
    * returns { state, count?, updatesCount }, or { status, error } when the call is refused
    *   state, count: the end of the job
-   *   updatesCount: how many times the work updated its job, between its start and its end
+   *   updatesCount: how many times the work updated its job, between its start and its end: after every step here, not
+   *     only every 2 seconds
    */
   resync: async (service, referencesInfo, _ctx, putJob = null) => {
     const success = { status: 200, value: {} };
+    const stubInterval = sinon.stub(JobsUtils.Constants, 'UpdateInterval').value(0);
     let updatesCount = 0;
     let endWork = null;
     const workEnded = new Promise((resolve) => (endWork = resolve));
@@ -73,6 +76,7 @@ const Public = {
     const r = await service.resync({ job: { id: 'J1', tenantID: 'school1' }, ...referencesInfo }, _ctx);
     const result = r.error ? r : { ...(await workEnded), updatesCount };
     stubPut.restore();
+    stubInterval.restore();
     return result;
   },
 
