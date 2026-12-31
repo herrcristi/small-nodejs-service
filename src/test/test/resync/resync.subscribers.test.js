@@ -14,9 +14,9 @@ const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
  * the resync of the services that keep references: it answers and ends its job
- * what is updated: resync.schools.test.js, resync.users.test.js, resync.classes.test.js, resync.locations.test.js,
- * resync.schedules.test.js, resync.schedules.lists.test.js, students.references.service.resync.test.js; users-auth is a
- * placeholder, that updates nothing
+ * what is updated: resync.schools.test.js, resync.users.test.js, resync.users-auth.test.js, resync.classes.test.js,
+ * resync.locations.test.js, resync.schedules.test.js, resync.schedules.lists.test.js,
+ * students.references.service.resync.test.js
  */
 describe('Resync Subscribers', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
@@ -34,20 +34,14 @@ describe('Resync Subscribers', function () {
   after(async function () {});
 
   /**
-   * some changed objects, or all the references: the job ends with 0 changed objects
+   * the changes of a service that they do not reference: the job ends with 0 changed objects
    */
   it('should end the job without a change', async () => {
     // these ones do not keep the locations
     const someLocations = { referenceServiceName: 'locations', referenceIDs: ['room'] };
-    for (const name of ['users', 'admins', 'students', 'professors', 'groups']) {
+    for (const name of ['users', 'users-auth', 'admins', 'students', 'professors', 'groups']) {
       const res = await TestsUtils.resync(getService(name), someLocations, _ctx);
       chai.expect(res, name).to.deep.equal({ state: 'success', count: 0, updatesCount: 0 });
-    }
-
-    // the placeholder
-    for (const referencesInfo of [someLocations, {}]) {
-      const res = await TestsUtils.resync(getService('users-auth'), referencesInfo, _ctx);
-      chai.expect(res).to.deep.equal({ state: 'success', count: 0, updatesCount: 0 });
     }
   }).timeout(10000);
 

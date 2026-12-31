@@ -640,8 +640,6 @@ Examples from this project:
 
 A subscriber can be stopped, or its database can fail, for longer than the retries. The change itself is done and is not rolled back, so the notification is lost for that subscriber. The **resync service** (`src/services/resync/`) keeps it and calls the subscriber again later.
 
-> **Current state.** All the references are updated. Only one thing is not done yet: the login of a deleted user, when the users-auth service did not get the notification. Its `resync` is a placeholder: it checks the call and ends its job with 0 changed objects.
-
 **1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
 ```js
@@ -684,6 +682,8 @@ admins:     the same, after the users
 ...
 schedules:  the last one
 ```
+
+The Portal School has no students, no classes, ... of its own, so only two services are called for it, `users` and `users-auth`. They also do what is in no school: the deleted schools that some users still have, and the logins of the deleted users.
 
 The entry is deleted when its service is done, so another process can go on from there. The references of a service are always the same, so every process collects them at start from the config of each service (`getReferences`, see `config.services.js`).
 
@@ -736,6 +736,16 @@ david, student                david          -> nothing
 ```
 
 Only the fields that a student keeps are compared, not the `modifiedCount` of the user: when a school is renamed all its users get a higher one, and all the students, then their groups and schedules, would be written for nothing. A different one is changed exactly like its notification does it, with its event, and its groups and schedules are notified. So a resync with nothing different only reads (about 1 s for 20,000 students, 7 s for 128,000), and each different student takes about 7 ms.
+
+The logins (the users-auth service) keep only the id of their user, so there is nothing to update in them, but the login of a deleted user has to be removed: while it exists, nobody can be invited again with that email. A login is in no school, so the Portal School does this part too: it goes through all the logins, 1000 at a time, and asks the users service for their users.
+
+```text
+the logins:       jane@... of the user jane, emily@... of the user emily
+their users:      jane is found      -> nothing
+                  emily is not found -> she was deleted: her sessions and links are ended, then her login is deleted
+```
+
+An invitation creates the user first, then its login, and the logins are read before their users, so the login of a user that is just invited is never taken for one of a deleted user. When the users can not be read nothing is deleted. With nothing to delete it takes about 0.5 s for 20,000 logins, 3.3 s for 128,000, and each deleted user takes about 4 ms.
 
 The references of a service come from several services, and one of them can be stopped: the references from the other ones are still updated, then the job is failed and the service is called again.
 
@@ -1525,7 +1535,7 @@ curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_I
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`, the modes `src/services/config.services.<mode>.js`, the config of each service `src/services/<service>/<service>.config.js`                                                                          |
 | The processes and the gateway (several processes)             | `src/gateway/` (`node gateway <mode>`), `tools/local/processes.sh` (on this machine), `tools/dockers/` and the `*.Dockerfile` of each service, cluster (`tools/dockers/clusters/`) and the gateway (in containers), `tools/kubernetes/` (in Kubernetes) |
 | The cache | `src/services/cache/` (the sessions and the users, in the process that reads them), `src/core/utils/cache.utils.js` (the limits), `src/core/utils/db-change-stream.utils.js` (the changes of the database) |
-| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (all of them, only the one of users-auth is a placeholder for now) |
+| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files |
 | The hashes of the passwords | `src/services/users-auth/users-local-auth.service.js`, `src/core/utils/queue.utils.js` (only some at the same time, the next ones wait) |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                                                                                                                                                                                       |
 | Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                                                                                                                                                                                 |

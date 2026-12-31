@@ -30,6 +30,8 @@
  *    it is done every 7 days (resyncAllSchools), or when a portal admin asks for it (resyncOneSchool,
  *    startResyncAllSchools)
  *    a. an entry is saved for each target service: users, admins, ..., schedules (ResyncAllService.post)
+ *       the Portal School has only users and users-auth: they also do what is in no school (the deleted schools that
+ *       some users still have, the logins of the deleted users)
  *    b. the first one, the users service, is put in its queue, and it is called without ids: no saved notification is
  *       read (ResyncAllService.resyncTargetService)
  *         resync({ job })
@@ -48,9 +50,6 @@
  *
  * a resync only updates the references, as their objects are now: it never changes the status of a school or of a user
  * (a pending one is made active only by a login)
- *
- * not done yet: the login of a deleted user is not removed when the users-auth service missed its notification (its
- * resync function is a placeholder, that ends its job without a change)
  */
 const Joi = require('joi');
 

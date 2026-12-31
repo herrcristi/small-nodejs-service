@@ -26,6 +26,8 @@ describe('Users Firebase Auth Service', function () {
       await UsersAuthServiceFirebase.validateToken(config, { token: 'token' }, _ctx),
       await UsersAuthServiceFirebase.post(config, { username: 'jane.smith@testdomain.test' }, _ctx),
       await UsersAuthServiceFirebase.delete(config, 'jane.smith@testdomain.test', _ctx),
+      await UsersAuthServiceFirebase.enumAll(config, {}, _ctx),
+      await UsersAuthServiceFirebase.deleteAllOfUsers(config, ['user1'], _ctx),
       await UsersAuthServiceFirebase.putPassword(config, 'jane.smith@testdomain.test', {}, _ctx),
       await UsersAuthServiceFirebase.putID(config, 'jane.smith@testdomain.test', {}, _ctx),
       await UsersAuthServiceFirebase.resetPassword(config, 'jane.smith@testdomain.test', 'signup', _ctx),

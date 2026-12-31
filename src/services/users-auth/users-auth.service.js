@@ -728,6 +728,33 @@ const Public = {
   },
 
   /**
+   * enum the logins: go through all of them, some of them each time
+   * iterator: an empty object the first time, then the same one each time (DbOpsUtils.enumAll)
+   * options: { readPreference? } the options of the read
+   * returns { status, value: [{ id, userID }] } or { status, error }; id: the email, value: empty after the last ones
+   */
+  enumLogins: async (config, iterator, _ctx, options) => {
+    const Providers = {
+      firebase: UsersAuthServiceFirebase.enumAll,
+      local: UsersAuthServiceLocal.enumAll,
+    };
+    return await Providers[Private.UsersAuthProviderType](config, iterator, _ctx, options);
+  },
+
+  /**
+   * delete the logins of some users, by the ids of the users: the emails of deleted users are not known anymore
+   * usersIDs: ['emily', ...]; one without a login is not an error
+   * returns { status, value: count of the deleted logins } or { status, error }
+   */
+  deleteLoginsOfUsers: async (config, usersIDs, _ctx) => {
+    const Providers = {
+      firebase: UsersAuthServiceFirebase.deleteAllOfUsers,
+      local: UsersAuthServiceLocal.deleteAllOfUsers,
+    };
+    return await Providers[Private.UsersAuthProviderType](config, usersIDs, _ctx);
+  },
+
+  /**
    * login
    * objInfo: { username, password }
    */

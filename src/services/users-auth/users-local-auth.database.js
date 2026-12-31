@@ -40,6 +40,7 @@ const Public = {
 
     let coll = Private.DB?.collection(collName);
     await coll?.createIndex({ id: 1 }, { unique: true }); // id is the email
+    await coll?.createIndex({ userID: 1 }); // the logins of the deleted users (a resync)
 
     console.log(`\nIndexes added for ${collName}`);
   },

@@ -44,6 +44,7 @@
   "jobs.resync.school.deleted": "The school was deleted",
   "jobs.resync.students": "Students",
   "jobs.resync.users": "Users",
+  "jobs.resync.users-auth": "Logins",
   "locations.delete": "Location '{target}' removed",
   "locations.patch": "Location '{target}' modified",
   "locations.post": "Location '{target}' added",
