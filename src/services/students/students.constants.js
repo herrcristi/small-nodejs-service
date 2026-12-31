@@ -22,8 +22,7 @@ const Public = {
   ResyncSchedulesChunkSize: 100,
 
   // a resync updates the students of these groups or schedules in several database calls, each one with this many
-  // students at most, because a call has 30 s: a student keeps the schedules of its groups, so it can be large
-  // example: 10,000 students of 44 KB (100 schedules in their group) need about 6 s when all of them are different
+  // students at most, because a call has 30 s: 100 groups can have very many students
   ResyncStudentsChunkSize: 10000,
 
   // a resync updates the students of this many classes, then tells that it goes on: a class can have many students,

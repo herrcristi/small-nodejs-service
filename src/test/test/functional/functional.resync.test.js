@@ -426,8 +426,6 @@ describe('Resync Functional', function () {
     } else {
       chai.expect((await notifyAllTargetServices()).status).to.equal(200);
     }
-
-    await waitForResync(); // the students of the changed groups are updated right after it
   };
 
   before(async function () {});
@@ -739,7 +737,6 @@ describe('Resync Functional', function () {
 
     // notified again
     chai.expect((await notifyAllTargetServices()).value).to.equal(3);
-    await waitForResync(); // the students of the changed groups are updated right after it
     await expectSchedules(targets, ['Statistics'], ['Linear algebra']);
   }).timeout(20000);
 
@@ -773,7 +770,6 @@ describe('Resync Functional', function () {
       }
       return r;
     });
-    await waitForResync(); // the students of the groups of the new schedules
     const { job } = await resyncSchool();
     stub.restore();
 
@@ -1044,11 +1040,9 @@ describe('Resync Functional', function () {
 
   /**
    * a schedule has only its groups and the students that are added to it (extra, they can be in its groups too); a
-   * student has the schedules of its groups inside these groups, and the ones where it is added
-   * a changed schedule is notified to its groups, then the resync service updates the students of these groups, right
-   * after the request
+   * group has its schedules; a student has its groups without these schedules, and only the schedules where it is added
    */
-  it('should keep the schedules of the groups in their students', async () => {
+  it('should keep the schedules of the groups only in the groups', async () => {
     const targets = await addTargets();
     const [jane, john] = targets.students;
     const [chess, music] = targets.groups;
@@ -1059,51 +1053,58 @@ describe('Resync Functional', function () {
     const algebra = await postSchedule('Algebra', lists);
 
     /**
-     * the schedules of a student: { extra: ['Algebra'], First: ['Algebra'] } added to it, by the group First (chess)
+     * the names of the schedules of these groups, read as a client does it for the groups of a student
+     * example: { First: ['Algebra'], Second: [] }
      */
-    const getNames = async (id) => {
-      await waitForResync();
-      const { schedules = [], groups = [] } = await getStudent(id);
-      const names = { extra: schedules.map(({ name }) => name) };
-      groups.forEach((group) => (names[group.name] = (group.schedules || []).map(({ name }) => name)));
-      return names;
+    const getGroupsSchedules = async () => {
+      const query = `id=${chess},${music}&projection=id,name,schedules`;
+      const rGroups = await GroupsRest.getAll(query, _ctx);
+      return Object.fromEntries(
+        rGroups.value.map(({ name, schedules = [] }) => [name, schedules.map((schedule) => schedule.name)])
+      );
     };
-    chai.expect(await getNames(jane)).to.deep.equal({ extra: ['Algebra'], First: ['Algebra'] });
-    chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: ['Algebra'] });
 
-    // the schedule does not have the students of the group, the group in the student does not have them either
+    /**
+     * the names of the schedules where the student is added; its groups have no schedules and no students
+     */
+    const getOwnSchedules = async (id) => {
+      const { schedules = [], groups = [] } = await getStudent(id);
+      groups.forEach((group) => chai.expect(group).to.not.have.any.keys('schedules', 'students'));
+      return schedules.map(({ name }) => name);
+    };
+    await waitForResync();
+    chai.expect(await getGroupsSchedules()).to.deep.equal({ First: ['Algebra'], Second: [] });
+    chai.expect(await getOwnSchedules(jane)).to.deep.equal(['Algebra']);
+    chai.expect(await getOwnSchedules(john)).to.deep.equal([]);
+    chai.expect((await getStudent(john)).groups.map(({ id }) => id)).to.deep.equal([chess]);
+
+    // the schedule does not have the students of the group
     const [groupOfSchedule] = (await getOneSchedule(algebra)).groups;
     chai
       .expect(groupOfSchedule)
       .to.include({ id: chess, name: 'First' })
       .and.not.have.any.keys('students', 'schedules');
-    const [groupOfJohn] = (await getStudent(john)).groups;
-    chai.expect(groupOfJohn).to.not.have.property('students');
-    chai.expect(groupOfJohn.schedules[0].class).to.include({ id: objs.math, name: 'Math' });
 
-    // it is renamed, then its class
+    // it is renamed: the group has it with the answer, and the student of the group is not written
+    const johnBefore = await getStudent(john);
     await SchedulesRest.put(algebra, { name: 'Linear algebra' }, _ctx);
-    chai.expect(await getNames(jane)).to.deep.equal({ extra: ['Linear algebra'], First: ['Linear algebra'] });
-    chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: ['Linear algebra'] });
-    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
+    chai.expect(await getGroupsSchedules()).to.deep.equal({ First: ['Linear algebra'], Second: [] });
     await waitForResync();
-    chai.expect((await getStudent(john)).groups[0].schedules[0].class.name).to.equal('Mathematics');
+    chai.expect(await getOwnSchedules(jane)).to.deep.equal(['Linear algebra']);
+    chai.expect(await getStudent(john)).to.deep.equal(johnBefore);
 
-    // it has another group instead; john joins this one: he gets it with its schedules
+    // it has another group instead, then it is deleted
     await SchedulesRest.put(algebra, { groups: [{ id: music }] }, _ctx);
-    chai.expect(await getNames(jane)).to.deep.equal({ extra: ['Linear algebra'], First: [] });
-    chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: [] });
-    await GroupsRest.put(music, { students: [{ id: john }] }, _ctx);
-    await waitForResync();
-    const joined = (await getStudent(john)).groups.find(({ id }) => id === music);
-    chai.expect(joined.schedules.map(({ name }) => name)).to.deep.equal(['Linear algebra']);
-
-    // another change of the group keeps them; the schedule is deleted
-    await GroupsRest.put(music, { name: 'Music' }, _ctx);
-    chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: [], Music: ['Linear algebra'] });
+    chai.expect(await getGroupsSchedules()).to.deep.equal({ First: [], Second: ['Linear algebra'] });
     await SchedulesRest.delete(algebra, _ctx);
-    chai.expect(await getNames(john)).to.deep.equal({ extra: [], First: [], Music: [] });
-    chai.expect(await getNames(jane)).to.deep.equal({ extra: [], First: [] });
+    chai.expect(await getGroupsSchedules()).to.deep.equal({ First: [], Second: [] });
+
+    // after the resync of the school they are the same: the students get only the last version of their group
+    await updateLater(true);
+    chai.expect(await getOwnSchedules(jane)).to.deep.equal([]);
+    const { modifiedCount } = (await GroupsRest.getOne(chess, null, _ctx)).value;
+    const groups = [{ ...johnBefore.groups[0], modifiedCount }];
+    chai.expect(await getStudent(john)).to.deep.equal({ ...johnBefore, groups });
   }).timeout(20000);
 
   /**
@@ -1119,7 +1120,7 @@ describe('Resync Functional', function () {
       students.push({ id: rUser.value.id });
     }
 
-    // 3 groups with 2, 1 and 2 students, all of them in algebra; geometry and logic have 2 extra students each
+    // 3 groups with 2, 1 and 2 students; geometry and logic have 2 extra students each
     const groups = [];
     for (const [name, list] of [
       ['Chess', students.slice(0, 2)],
@@ -1128,21 +1129,22 @@ describe('Resync Functional', function () {
     ]) {
       groups.push({ id: (await GroupsRest.post({ name, students: list }, _ctx)).value.id });
     }
-    await postSchedule('Algebra', { professors: [], groups, students: [] });
-    await postSchedule('Geometry', { professors: [], groups: [], students: students.slice(0, 2) });
-    await postSchedule('Logic', { professors: [], groups: [], students: students.slice(2, 4) });
+    const geometry = await postSchedule('Geometry', { professors: [], groups: [], students: students.slice(0, 2) });
+    const logic = await postSchedule('Logic', { professors: [], groups: [], students: students.slice(2, 4) });
+    await waitForResync();
 
-    // the names of the class in the students: in the schedules of their groups, then in their own schedules
-    const getClassNames = async () => {
+    /**
+     * the group and the schedule of each student: [['Chess', 'Geometry'], ..., ['Dance']]
+     */
+    const getNames = async () => {
       const res = [];
       for (const { id } of students) {
         const student = await getStudent(id);
-        const all = [...student.groups[0].schedules, ...(student.schedules || [])];
-        res.push(all.map((schedule) => schedule.class.name));
+        const schedulesNames = (student.schedules || []).map(({ name }) => name);
+        res.push([student.groups[0].name, ...schedulesNames]);
       }
       return res;
     };
-    const getExpected = (name) => [[name, name], [name, name], [name, name], [name, name], [name]];
 
     // how many students each call can update
     const spyPut = sinon.spy(DbOpsUtils, 'putManyReferences');
@@ -1153,74 +1155,31 @@ describe('Resync Functional', function () {
       return calls.map(([, , referencedObjs]) => referencedObjs.flatMap(({ targetsIDs }) => targetsIDs).length);
     };
 
-    // the class is renamed: the students of the groups are updated by the resync service
-    await waitForResync();
-    spyPut.resetHistory();
-    await ClassesRest.put(objs.math, { name: 'Mathematics' }, _ctx);
-    await waitForResync();
-    chai.expect(await getClassNames()).to.deep.equal(getExpected('Mathematics'));
-    chai.expect(Math.max(...getCalls('groups[]'))).to.be.within(1, 3);
-
-    // the students did not get the change: the resync of the school
-    const restore = await loseNotifications(['students'], true);
-    await ClassesRest.put(objs.math, { name: 'Maths' }, _ctx);
-    restore();
-    spyPut.resetHistory();
-    await updateLater(true);
-    chai.expect(await getClassNames()).to.deep.equal(getExpected('Maths'));
-    chai.expect(getCalls('groups[]').slice(0, 2).sort()).to.deep.equal([2, 3]);
-    chai.expect(getCalls('schedules[]').slice(0, 2)).to.deep.equal([2, 2]);
-  }).timeout(20000);
-
-  /**
-   * the schedules were changed while the groups service was stopped, or the resync service was: the students of the
-   * groups follow too, and then nothing changes anymore
-   */
-  it('should update later the schedules of the groups in their students', async () => {
-    const targets = await addTargets();
-    const [, john] = targets.students;
-    const [chess] = targets.groups;
-    await GroupsRest.put(chess, { students: [{ id: john }] }, _ctx);
-    const lists = { professors: [], groups: [{ id: chess }], students: [] };
-    const algebra = await postSchedule('Algebra', lists);
-    const geometry = await postSchedule('Geometry', lists);
-    await waitForResync();
-    const getNames = async () => (await getStudent(john)).groups[0].schedules.map(({ name }) => name);
-
-    // the groups service is stopped; the notifications are saved, or they are not
-    for (const [name, isSaveLost] of [
-      ['Logic', false],
-      ['Statistics', true],
+    // the students service is stopped, the groups and the schedules get another name; the notifications are saved, or
+    // they are not (the resync of the school)
+    for (const [year, isSaveLost] of [
+      ['2026', false],
+      ['2027', true],
     ]) {
-      const before = await getNames();
-      const restore = await loseNotifications(['groups'], isSaveLost);
-      await SchedulesRest.put(algebra, { name }, _ctx);
+      const names = ['Chess', 'Music', 'Dance'].map((name) => `${name} ${year}`);
+      const restore = await loseNotifications(['students'], isSaveLost);
+      for (const [i, { id }] of groups.entries()) {
+        await GroupsRest.put(id, { name: names[i] }, _ctx);
+      }
+      await SchedulesRest.put(geometry, { name: `Geometry ${year}` }, _ctx);
+      await SchedulesRest.put(logic, { name: `Logic ${year}` }, _ctx);
       restore();
-      chai.expect(await getNames(), name).to.deep.equal(before);
+      spyPut.resetHistory();
       await updateLater(isSaveLost);
-      chai.expect(await getNames(), name).to.deep.equal([name, 'Geometry']);
+
+      const [chess, music, dance] = names;
+      const [inGeometry, inLogic] = [`Geometry ${year}`, `Logic ${year}`];
+      chai
+        .expect(await getNames(), year)
+        .to.deep.equal([[chess, inGeometry], [chess, inGeometry], [music, inLogic], [dance, inLogic], [dance]]);
+      chai.expect(getCalls('groups[]').sort(), year).to.deep.equal([2, 3]);
+      chai.expect(getCalls('schedules[]'), year).to.deep.equal([2, 2]);
     }
-
-    // only the resync service is stopped: the group has the change, the students get it with the resync of the school
-    const restore = await loseNotifications([], true);
-    await SchedulesRest.delete(geometry, _ctx);
-    restore();
-    const { schedules } = (await GroupsRest.getOne(chess, null, _ctx)).value;
-    chai.expect(schedules.map(({ name }) => name)).to.deep.equal(['Statistics']);
-    chai.expect(await getNames()).to.deep.equal(['Statistics', 'Geometry']);
-    await updateLater(true);
-    chai.expect(await getNames()).to.deep.equal(['Statistics']);
-
-    // the next ones change nothing
-    const getAll = async () => [
-      await getStudent(john),
-      (await GroupsRest.getOne(chess, null, _ctx)).value,
-      await getOneSchedule(algebra),
-    ];
-    await updateLater(true);
-    const before = await getAll();
-    await updateLater(true);
-    chai.expect(await getAll()).to.deep.equal(before);
   }).timeout(20000);
 
   /**

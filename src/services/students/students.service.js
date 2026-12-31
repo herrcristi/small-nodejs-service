@@ -168,7 +168,6 @@ const Public = {
           type: 1,
           description: 1,
           status: 1,
-          schedules: 1, // the ones that the student has by this group; schedules[]: the ones where it is added itself
           createdTimestamp: 1,
           modifiedCount: 1,
         },
