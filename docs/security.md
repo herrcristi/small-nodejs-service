@@ -23,7 +23,7 @@ The security model of the project. The short version is in the [project README](
 | The UI page                        | `ui/public/index.html` (its content security policy), `ComponentsUtils.getSafeNext` (the page opened after the login), the headers of its host                                                               |
 | Destructive actions                | Only a portal admin deletes a school (`config.roles.routes.json`), with all its data; the own school is disabled, the own account deleted, only with the current password (`UsersAuthService.checkPassword`) |
 | Who may invite or hold which role  | `src/services/users-auth/users-auth.signup.service.js` and `users-auth.service.js`                                                                                                                           |
-| Logs                               | `CommonUtils.protectData` masks the secrets of what is logged; a public form logs its decision, not the address                                                                                              |
+| Logs                               | `CommonUtils.protectData` masks the secrets of what is logged; a list of more than 20 items is logged only with ids and a count; a public form logs its decision, not the address                                                                                              |
 
 ## Review method and design guarantees
 

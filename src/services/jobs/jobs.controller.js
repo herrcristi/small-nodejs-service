@@ -90,7 +90,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Post called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Post called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post
@@ -121,7 +125,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Put called, param ${JSON.stringify(
           CommonUtils.protectData(req.params)
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // put
@@ -152,7 +156,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Patch called, param ${JSON.stringify(
           CommonUtils.protectData(req.params)
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // patch
@@ -183,7 +187,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Put state called, param ${JSON.stringify(
           CommonUtils.protectData(req.params)
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // put
@@ -214,7 +218,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Patch state called, param ${JSON.stringify(
           CommonUtils.protectData(req.params)
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
 
       // patch
@@ -242,7 +246,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // notification

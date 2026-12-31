@@ -196,7 +196,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Post called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Post called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post
@@ -224,7 +228,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post

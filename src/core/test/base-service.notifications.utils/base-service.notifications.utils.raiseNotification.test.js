@@ -271,7 +271,7 @@ describe('Base Service', function () {
     chai
       .expect(logged)
       .to.deep.equal([
-        '\nclasses: Failed to deliver the notification removed of class1, class2 to students: 500 Failed to update',
+        '\nclasses: Failed to deliver the notification removed of ["class1","class2"] to students: 500 Failed to update',
       ]);
   }).timeout(10000);
 

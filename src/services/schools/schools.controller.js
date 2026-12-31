@@ -158,7 +158,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
       const objID = req.params.id;
 
@@ -224,7 +224,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )}, body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
       const objID = req.params.id;
 
@@ -257,7 +257,7 @@ const Public = {
           CommonUtils.protectData(req.params),
           null,
           2
-        )} body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        )} body ${JSON.stringify(CommonUtils.protectData(req.body), CommonUtils.stringifyList, 2)}`
       );
       const objID = req.params.id;
 
@@ -288,7 +288,7 @@ const Public = {
       console.log(
         `\n${_ctx.serviceName}: Internal post called, body ${JSON.stringify(
           CommonUtils.protectData(req.body),
-          null,
+          CommonUtils.stringifyList,
           2
         )}`
       );
@@ -340,7 +340,11 @@ const Public = {
 
     try {
       console.log(
-        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(CommonUtils.protectData(req.body), null, 2)}`
+        `\n${_ctx.serviceName}: Notification called, body ${JSON.stringify(
+          CommonUtils.protectData(req.body),
+          CommonUtils.stringifyList,
+          2
+        )}`
       );
 
       // post

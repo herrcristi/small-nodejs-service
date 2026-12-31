@@ -178,7 +178,10 @@ const Public = {
 
         // 4. it still failed: the subscriber has the objects as they were before the change
         if (r?.error) {
-          const ids = partObjs.map((obj) => obj.id).join(', ');
+          const ids = JSON.stringify(
+            partObjs.map((obj) => obj.id),
+            CommonUtils.stringifyList
+          );
           console.log(
             `\n${config.serviceName}: Failed to deliver the notification ${notificationType} of ${ids} to ` +
               `${sub.serviceName}: ${r.status} ${r.error.message}`

@@ -1303,7 +1303,7 @@ curl --cookie cookies.txt -H "x-tenant-id: $TENANT_ID" \
 
 ### Groups
 
-Groups contain student references. Membership changes use `add.students` and `remove.students`.
+Groups contain student references. Membership changes use `add.students` and `remove.students`. The list of the groups does not have their `schedules`, because a group can have many: ask for them with `projection=id,schedules`, or read one group.
 
 ```js
 await Api.getGroups('limit=20&skip=0');
