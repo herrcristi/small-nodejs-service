@@ -48,6 +48,10 @@ const Public = {
     // (DbOpsUtils.getIDs)
     await coll?.createIndex({ 'schools.id': 1, id: 1 });
 
+    // the users that have a role in a school (the resync of the admins, professors and students; the list of the admins
+    // of a school): only these ones are read, and not all the users of the school
+    await coll?.createIndex({ 'schools.id': 1, 'schools.roles': 1, id: 1 });
+
     console.log(`\nIndexes added for ${collName}`);
   },
 };

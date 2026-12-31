@@ -82,6 +82,41 @@ describe('DB-Ops Utils', function () {
   }).timeout(10000);
 
   /**
+   * very many objects, and the caller does not need their ids: all of them are updated, only their count is returned
+   */
+  it('should not return the ids when the caller does not need them', async () => {
+    sinon.stub(DbOpsUtils.Constants, 'MaxIDs').value(2);
+
+    // stub: 3 objects reference the school, one of them was changed meanwhile
+    const cursor = { toArray: sinon.stub() };
+    ['project', 'sort', 'limit'].forEach((fn) => (cursor[fn] = () => cursor));
+    const updateMany = sinon.stub();
+    const config = { serviceName: 'service', maxTimeMS: 30000, collection: { find: () => cursor, updateMany } };
+    const ref = { fieldName: 'schools[]' };
+    const objInfo = { id: 'id1', name: 'name', modifiedCount: 2 };
+
+    for (const fn of ['updateManyReferences', 'deleteManyReferences']) {
+      for (const options of [{ withoutIDs: true }, undefined]) {
+        cursor.toArray.reset();
+        cursor.toArray.onCall(0).resolves([{ id: 'own1' }, { id: 'own2' }]);
+        cursor.toArray.onCall(1).resolves([{ id: 'own3' }]);
+        updateMany.reset();
+        updateMany.onCall(0).resolves({ modifiedCount: 2 });
+        updateMany.onCall(1).resolves({ modifiedCount: 0 });
+
+        // call
+        const res = await DbOpsUtils[fn](config, ref, objInfo, _ctx, options);
+
+        // check
+        const ids = options ? undefined : ['own1', 'own2', 'own3'];
+        chai.expect([res.status, res.value, res.ids], fn).to.deep.equal([200, 2, ids]);
+        const parts = updateMany.args.map(([filter]) => filter.$and[1].id.$in);
+        chai.expect(parts, fn).to.deep.equal([['own1', 'own2'], ['own3']]);
+      }
+    }
+  }).timeout(10000);
+
+  /**
    * the objects that have the reference get a higher modifiedCount, or keep it (a resync)
    */
   it('should keep the modifiedCount of the objects that have the reference', async () => {

@@ -16,6 +16,9 @@ const StudentsService = require('./students.service.js');
 const Private = {
   Notification: NotificationsUtils.Constants.Notification,
 
+  // a class can have very many students: their ids are not needed, only how many were changed
+  WithoutIDs: { withoutIDs: true },
+
   /**
    * update the students that have some classes, for a resync
    * classes: [{ id, name, modifiedCount, ... }] the classes, as they are now
@@ -31,7 +34,13 @@ const Private = {
     for (const schoolClass of classes) {
       // the student has the list of its classes, so no student gets or loses one: only the older ones are updated
       const referencedClass = CommonUtils.getProjectedObj(schoolClass, classesRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, classesRef, referencedClass, _ctx);
+      const rUpdate = await DbOpsUtils.updateManyReferences(
+        config,
+        classesRef,
+        referencedClass,
+        _ctx,
+        Private.WithoutIDs
+      );
       if (rUpdate.error) {
         return rUpdate;
       }
@@ -101,7 +110,13 @@ const Public = {
     // the modified classes, where they are referenced
     for (const schoolClass of notification[Private.Notification.Modified] || []) {
       const referencedClass = CommonUtils.getProjectedObj(schoolClass, classesRef.projection);
-      const rUpdate = await DbOpsUtils.updateManyReferences(config, classesRef, referencedClass, _ctx);
+      const rUpdate = await DbOpsUtils.updateManyReferences(
+        config,
+        classesRef,
+        referencedClass,
+        _ctx,
+        Private.WithoutIDs
+      );
       if (rUpdate.error) {
         console.log(
           `\n${StudentsConstants.ServiceName}: failed to update the referenced class ${schoolClass.id}: ${rUpdate.error.message}`
@@ -113,7 +128,13 @@ const Public = {
     // the deleted classes
     for (const schoolClass of notification[Private.Notification.Removed] || []) {
       console.log(`\n${StudentsConstants.ServiceName}: remove the deleted class ${schoolClass.id} from the students`);
-      const rRemove = await DbOpsUtils.deleteManyReferences(config, classesRef, { id: schoolClass.id }, _ctx);
+      const rRemove = await DbOpsUtils.deleteManyReferences(
+        config,
+        classesRef,
+        { id: schoolClass.id },
+        _ctx,
+        Private.WithoutIDs
+      );
       if (rRemove.error) {
         console.log(
           `\n${StudentsConstants.ServiceName}: failed to remove the class ${schoolClass.id}: ${rRemove.error.message}`
@@ -157,7 +178,7 @@ const Public = {
       const foundIDs = new Set(rClasses.value.map((schoolClass) => schoolClass.id));
       const deletedIDs = ids.filter((id) => !foundIDs.has(id));
       for (const id of deletedIDs) {
-        const rDeleted = await DbOpsUtils.deleteManyReferences(config, classesRef, { id }, _ctx);
+        const rDeleted = await DbOpsUtils.deleteManyReferences(config, classesRef, { id }, _ctx, Private.WithoutIDs);
         if (rDeleted.error) {
           return rDeleted;
         }
