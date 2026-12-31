@@ -49,11 +49,8 @@
  * a resync only updates the references, as their objects are now: it never changes the status of a school or of a user
  * (a pending one is made active only by a login)
  *
- * not done yet:
- * - only the schools of the users, the classes, groups and schedules of the students, the classes and schedules of the
- *   professors, and all the references of the groups and the schedules are updated; for the other references (the users
- *   of the students, professors and admins) the resync function is a placeholder, that ends its job without updating
- *   them
+ * not done yet: the login of a deleted user is not removed when the users-auth service missed its notification (its
+ * resync function is a placeholder, that ends its job without a change)
  */
 const Joi = require('joi');
 

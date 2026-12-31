@@ -74,7 +74,8 @@ const Schema = {
 
 const Validators = {
   Get: {
-    filter: ['id', 'email', 'status', 'name', 'phoneNumber', 'address', 'schools.id', 'schools.name'], // some have index
+    // some have index
+    filter: ['id', 'email', 'status', 'name', 'phoneNumber', 'address', 'schools.id', 'schools.name', 'schools.roles'],
     sort: { name: 1 },
   },
 

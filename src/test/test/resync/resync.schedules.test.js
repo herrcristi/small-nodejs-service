@@ -8,7 +8,9 @@ const ResyncRest = require('../../../services/rest/resync.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const GroupsReferencesService = require('../../../services/groups/groups.references.service.js');
 const ProfessorsReferencesService = require('../../../services/professors/professors.references.service.js');
+const ProfessorsReferencesUsersService = require('../../../services/professors/professors.references.users.service.js');
 const StudentsReferencesService = require('../../../services/students/students.references.service.js');
+const StudentsReferencesUsersService = require('../../../services/students/students.references.users.service.js');
 
 const TestsUtils = require('../../tests.utils.js');
 
@@ -35,7 +37,10 @@ describe('Resync Schedules', function () {
   before(async function () {});
 
   beforeEach(async function () {
-    // the school has no classes and no groups (resync.classes.test.js, students.references.service.resync.test.js)
+    // the school has no users, no classes and no groups (resync.users.test.js, resync.classes.test.js,
+    // students.references.service.resync.test.js)
+    sinon.stub(StudentsReferencesUsersService, 'resyncAllUsers').resolves({ status: 200, value: 0 });
+    sinon.stub(ProfessorsReferencesUsersService, 'resyncAllUsers').resolves({ status: 200, value: 0 });
     sinon.stub(ClassesRest, 'enumAll').resolves(none);
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
     sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] }); // the students of the changed groups (resync.groups.test.js)

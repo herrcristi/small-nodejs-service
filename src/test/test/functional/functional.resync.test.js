@@ -15,6 +15,8 @@ const ResyncSchoolsService = require('../../../services/resync/resync.schools.se
 const ResyncService = require('../../../services/resync/resync.service.js');
 const SchoolsDatabase = require('../../../services/schools/schools.database.js');
 const AdminsDatabase = require('../../../services/admins/admins.database.js');
+const GroupsDatabase = require('../../../services/groups/groups.database.js');
+const ProfessorsDatabase = require('../../../services/professors/professors.database.js');
 const SchedulesDatabase = require('../../../services/schedules/schedules.database.js');
 const StudentsDatabase = require('../../../services/students/students.database.js');
 const UsersDatabase = require('../../../services/users/users.database.js');
@@ -32,9 +34,7 @@ const UsersRest = require('../../../services/rest/users.rest.js');
 
 /**
  * the changes that are not notified, or whose notification was lost, with the database: they are saved, and the
- * services that did not get them are called again; the users update their schools, the students and professors their
- * classes, groups and schedules, the groups and the schedules all their references; the resync of the other references
- * is a placeholder
+ * services that did not get them are called again, or the resync of the school updates all their references
  */
 describe('Resync Functional', function () {
   const schoolID = '00000000-0000-4000-8000-0000000000a1';
@@ -69,6 +69,38 @@ describe('Resync Functional', function () {
 
   const getUser = async (id) => {
     return await (await UsersDatabase.collection(_ctx)).findOne({ id });
+  };
+
+  /**
+   * the user of a student, of a professor or of an admin as it is kept there: { name, status, ... }; null without it
+   * service: StudentsDatabase, ProfessorsDatabase or AdminsDatabase
+   */
+  const getReferencedUser = async (database, id) => {
+    const target = await (await database.collection(_ctx)).findOne({ id });
+    return target && target.user;
+  };
+
+  /**
+   * a user that has logged in, with this role in the school; returns its id
+   */
+  const addUser = async (name, role) => {
+    const roles = [{ id: schoolID, roles: [role] }];
+    const rUser = await UsersRest.post({ email: `${name}@testdomain.test`, name, schools: roles }, _ctx);
+    chai.expect(rUser.status, name).to.equal(201);
+    await UsersRest.activate(rUser.value.id, _ctx);
+    return rUser.value.id;
+  };
+
+  /**
+   * all the objects of the school that keep a user, or keep an object that has one, as they are in the database
+   */
+  const getAllWithUsers = async () => {
+    const res = {};
+    for (const database of [StudentsDatabase, ProfessorsDatabase, AdminsDatabase, GroupsDatabase, SchedulesDatabase]) {
+      const collection = await database.collection(_ctx);
+      res[collection.collectionName] = await collection.find({}).sort({ id: 1 }).toArray();
+    }
+    return res;
   };
 
   const getOneSchedule = async (id) => {
@@ -1896,6 +1928,157 @@ describe('Resync Functional', function () {
       });
       chai.expect(await getStatuses(), `notifications, ${status}`).to.deep.equal(statuses);
     }
+  }).timeout(20000);
+
+  // the roles of a school, each one with the service that keeps its users
+  const usersRoles = [
+    { role: 'student', database: StudentsDatabase },
+    { role: 'professor', database: ProfessorsDatabase },
+    { role: 'admin', database: AdminsDatabase },
+  ];
+
+  const removeRole = async (id, role) => {
+    const r = await UsersRest.patchSchool(id, { remove: { schools: [{ id: schoolID, roles: [role] }] } }, _ctx);
+    chai.expect(r.status).to.equal(200);
+  };
+
+  /**
+   * the students, professors and admins missed some changes of their users: a new user, another name, a role that was
+   * removed or given again; the groups and the schedules that keep them follow
+   */
+  it('should update later the students, professors and admins of the users', async () => {
+    for (const isSaveLost of [false, true]) {
+      // before: the first one of each role is renamed, the second one loses the role, the third one gets it again
+      const ids = {};
+      for (const { role } of usersRoles) {
+        ids[role] = [];
+        for (const name of ['renamed', 'removed', 'restored']) {
+          ids[role].push(await addUser(`${role}-${name}-${isSaveLost}`, role));
+        }
+        await removeRole(ids[role][2], role);
+      }
+      const getObjs = (role) => ids[role].slice(0, 2).map((id) => ({ id }));
+      const students = getObjs('student');
+      const group = (await GroupsRest.post({ name: `Group ${isSaveLost}`, students }, _ctx)).value.id;
+      const algebra = await postSchedule(`Algebra ${isSaveLost}`, {
+        students,
+        professors: getObjs('professor'),
+        groups: [],
+      });
+
+      // the changes are lost
+      const restore = await loseNotifications(['students', 'professors', 'admins'], isSaveLost);
+      for (const { role } of usersRoles) {
+        const [renamed, removed, restored] = ids[role];
+        chai.expect((await UsersRest.put(renamed, { name: `New ${role}` }, _ctx)).status).to.equal(200);
+        await removeRole(removed, role);
+        await UsersRest.patchSchool(restored, { add: { schools: [{ id: schoolID, roles: [role] }] } }, _ctx);
+        ids[role].push(await addUser(`${role}-added-${isSaveLost}`, role));
+      }
+      restore();
+      const getUsers = async ({ role, database }) => {
+        const users = await Promise.all(ids[role].map((id) => getReferencedUser(database, id)));
+        return users.map((user) => user && [user.name, user.status]);
+      };
+      for (const { role, database } of usersRoles) {
+        const [renamed, removed, restored, added] = await getUsers({ role, database });
+        chai.expect(renamed, role).to.deep.equal([`${role}-renamed-${isSaveLost}`, 'active']);
+        chai.expect([removed[1], restored[1], added], role).to.deep.equal(['active', 'removed', null]);
+      }
+
+      // they are updated later
+      await updateLater(isSaveLost);
+      for (const { role, database } of usersRoles) {
+        chai.expect(await getUsers({ role, database }), role).to.deep.equal([
+          [`New ${role}`, 'active'],
+          [`${role}-removed-${isSaveLost}`, 'removed'],
+          [`${role}-restored-${isSaveLost}`, 'active'],
+          [`${role}-added-${isSaveLost}`, 'active'],
+        ]);
+      }
+
+      // the group and the schedule that have them follow
+      const getStatuses = (list) => Object.fromEntries(list.map(({ id, user }) => [id, [user.name, user.status]]));
+      const getExpected = (role) => ({
+        [ids[role][0]]: [`New ${role}`, 'active'],
+        [ids[role][1]]: [`${role}-removed-${isSaveLost}`, 'removed'],
+      });
+      const { value: savedGroup } = await GroupsRest.getOne(group, null, _ctx);
+      const schedule = await getOneSchedule(algebra);
+      chai.expect(getStatuses(savedGroup.students)).to.deep.equal(getExpected('student'));
+      chai.expect(getStatuses(schedule.students)).to.deep.equal(getExpected('student'));
+      chai.expect(getStatuses(schedule.professors)).to.deep.equal(getExpected('professor'));
+
+      // everything is right now, only the modifiedCount of the group and of the schedule is old in their students and
+      // professors (they were just changed); a resync updates it, and the next one writes nothing
+      chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+      const saved = await getAllWithUsers();
+      chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+      chai.expect(await getAllWithUsers()).to.deep.equal(saved);
+    }
+  }).timeout(20000);
+
+  /**
+   * the accounts were deleted: the ones that logged in are kept as traces or deleted, by the setting of the school; an
+   * invitation that was not used leaves nothing
+   */
+  it('should remove later the students, professors and admins of the deleted users', async () => {
+    for (const removedMembers of ['keep', 'delete']) {
+      for (const isSaveLost of [false, true]) {
+        const settings = { status: 200, value: { removedMembers } };
+        const stubSettings = sinon.stub(SchoolsRest, 'getSettings').resolves(settings);
+        const ids = {};
+        for (const { role } of usersRoles) {
+          const email = `${role}-invited@testdomain.test`;
+          const schools = [{ id: schoolID, roles: [role] }];
+          const rInvited = await UsersRest.post({ email, name: `${role}-invited`, schools }, _ctx);
+          ids[role] = [await addUser(`${role}-deleted`, role), rInvited.value.id];
+        }
+        const students = [{ id: ids.student[0] }];
+        const name = `Group ${removedMembers} ${isSaveLost}`;
+        const group = (await GroupsRest.post({ name, students }, _ctx)).value.id;
+
+        // the changes are lost
+        const restore = await loseNotifications(['students', 'professors', 'admins'], isSaveLost);
+        for (const id of Object.values(ids).flat()) {
+          chai.expect((await UsersRest.delete(id, _ctx)).status).to.equal(200);
+        }
+        restore();
+
+        // they are updated later
+        await updateLater(isSaveLost);
+        const isKept = removedMembers === 'keep';
+        for (const { role, database } of usersRoles) {
+          const [deleted, invited] = await Promise.all(ids[role].map((id) => getReferencedUser(database, id)));
+          chai.expect(deleted?.status, `${role} ${removedMembers}`).to.equal(isKept ? 'deleted' : undefined);
+          chai.expect(invited, role).to.equal(null);
+        }
+        const { value: savedGroup } = await GroupsRest.getOne(group, null, _ctx);
+        const statuses = savedGroup.students.map(({ user }) => user.status);
+        chai.expect(statuses, removedMembers).to.deep.equal(isKept ? ['deleted'] : []);
+
+        // the traces are not in the way of the next ones
+        for (const { role, database } of usersRoles) {
+          await (await database.collection(_ctx)).deleteMany({ id: { $in: ids[role] } });
+        }
+        stubSettings.restore();
+      }
+    }
+  }).timeout(20000);
+
+  /**
+   * a renamed school is changed in all its users, that get a higher modifiedCount; their students do not keep the
+   * school, so the resync writes none of them (a school can have very many)
+   */
+  it('should not write the students of a renamed school', async () => {
+    const { modifiedCount } = await getUser(objs.jane);
+    await SchoolsRest.put(schoolID, { name: 'GitHub College' }, portalCtx);
+    await waitForResync();
+    chai.expect((await getUser(objs.jane)).modifiedCount).to.equal(modifiedCount + 1);
+
+    const saved = await getAllWithUsers();
+    chai.expect((await resyncSchoolAgain()).job.state).to.equal('success');
+    chai.expect(await getAllWithUsers()).to.deep.equal(saved);
   }).timeout(20000);
 
   /**

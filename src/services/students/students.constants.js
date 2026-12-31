@@ -25,6 +25,10 @@ const Public = {
   // a resync updates the students of this many classes, then tells that it goes on: a class can have many students,
   // 10 classes of 10,000 students need about 8 s when all of them are different
   ResyncClassesChunkSize: 10,
+
+  // a resync compares this many students with their users, then tells that it goes on: the ones that are different are
+  // done one by one, as their notification does it
+  ResyncUsersChunkSize: 1000,
 };
 
 module.exports = { ...Public };
