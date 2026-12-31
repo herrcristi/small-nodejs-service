@@ -27,7 +27,7 @@ describe('Groups Service', function () {
   beforeEach(async function () {
     // the notifications of the groups, and their changes given to the resync service
     sinon.stub(GroupsRest, 'raiseNotification');
-    sinon.stub(ResyncRest, 'startResync').resolves([]);
+    sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] });
   });
 
   afterEach(async function () {
@@ -175,7 +175,7 @@ describe('Groups Service', function () {
     chai.expect(getStarted()).to.deep.equal([]);
 
     // case: the resync service can not be called: the groups are right, it is not a failure of the notification
-    ResyncRest.startResync.resolves([{ serviceName: 'students' }]);
+    ResyncRest.startResync.resolves(fail);
 
     // case: only one kind of change
     const resRemoved = await GroupsReferencesService.notification(

@@ -108,7 +108,7 @@ const Private = {
    * an entry: { work, school, promise, resolve } (putInQueue)
    */
   Queue: [],
-  RunningCount: 0,
+  RunningQueueEntriesCount: 0,
 
   /**
    * put a work on a school in the execution queue; it is executed now, or after the ones that wait before it
@@ -128,7 +128,7 @@ const Private = {
     Private.Queue.push({ work, school, promise, resolve });
 
     // 3. execute it, when there are not too many already
-    if (Private.RunningCount < ResyncConstants.MaxRunningEntries) {
+    if (Private.RunningQueueEntriesCount < ResyncConstants.MaxRunningQueueEntries) {
       // who puts the entry can wait for its promise
       /* no await */ Private.executeQueue();
     }
@@ -138,11 +138,11 @@ const Private = {
 
   /**
    * execute the entries of the queue, one after the other, until none waits; it never throws
-   * MaxRunningEntries of these loops run at the same time, so a long resync of a school does not stop the other schools;
-   * two works on the same school do not run together, the second one does not get its lock
+   * MaxRunningQueueEntries of these loops run at the same time, so a long resync of a school does not stop the other
+   * schools; two works on the same school do not run together, the second one does not get its lock
    */
   executeQueue: async () => {
-    Private.RunningCount++;
+    Private.RunningQueueEntriesCount++;
 
     while (Private.Queue.length) {
       const { work, school, resolve } = Private.Queue.shift();
@@ -151,7 +151,7 @@ const Private = {
       resolve(r);
     }
 
-    Private.RunningCount--;
+    Private.RunningQueueEntriesCount--;
   },
 
   /**
@@ -250,7 +250,8 @@ const Private = {
 
     try {
       // 1. the work
-      const result = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
+      const rResync = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
+      const result = rResync.value;
       console.log(`\n${ResyncConstants.ServiceName}: the resync of ${schoolID} ended: ${JSON.stringify(result)}`);
       const { startedAt, isCancelled, failedTargetServicesNames } = result;
       const isFailed = !isCancelled && failedTargetServicesNames.length > 0;

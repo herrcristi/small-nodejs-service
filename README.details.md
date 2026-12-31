@@ -586,7 +586,8 @@ The wrapper of the owner raises the notification. The subscribers that did not g
 raiseNotification: async (notificationType, objs, _ctx) => {
   // a changed class can have very many students: the resync service calls the subscribers after this request
   if (notificationType !== Notification.Added) {
-    subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx); // the ones it did not take
+    const rResync = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+    subscribers = rResync.error ? Private.Subscribers : rResync.value; // the ones that it does not call
   }
 
   const r = await NotificationsUtils.raiseNotification({ serviceName, subscribers }, notificationType, objs, _ctx);
@@ -713,7 +714,7 @@ curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_
 curl -X POST --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_ID" "$API/resync"
 ```
 
-- **One queue:** each process of the resync service has one, and does 10 schools at the same time (`MaxRunningEntries`), so the long resync of a school does not stop the other ones. The queue is only in memory: what there is to do is saved before (the notifications, the time of the last resync), so nothing is lost when the process stops. A resync that a portal admin asked for does not wait in the queue.
+- **One queue:** each process of the resync service has one, and does 10 schools at the same time (`MaxRunningQueueEntries`), so the long resync of a school does not stop the other ones. The queue is only in memory: what there is to do is saved before (the notifications, the time of the last resync), so nothing is lost when the process stops. A resync that a portal admin asked for does not wait in the queue.
 - **One timer:** it puts the regular works in the queue, the saved notifications and then the resyncs whose time has come, a minute after they were done the last time, or 3 minutes after when something failed (`TimerInterval`, `TimerRetryInterval`).
 - **Several processes or pods:** a school is done by one of them at a time. It locks the school (`resync-global`, one record for each school) and extends the lock at each step; when it stops in the middle, the lock expires after 5 minutes and another one goes on.
 - **Only known services are called.** `targetServiceName` is a name, never an address: it is looked for in the list of the services, and another name is refused (`400`) and not saved. Only another service can send one (the internal routes need the token of a service); the request of a portal admin has only the id of the school.
@@ -731,7 +732,7 @@ PUT /classes/math  -> the class is saved, the resync service has its id -> 200 (
 - So the references of a class are updated a moment after the answer: one or two seconds for a class with 20 or with 1,300 students. A list that is read meanwhile still shows the old name.
 - The same for a group: the students that joined it get it, the ones that left it lose it, a moment after the answer. For a group of 20,000 students the answer comes after 0.1 to 0.3 s, and the students are updated after about 2 s.
 - The same for a renamed school: the answer comes after 0.1 to 0.3 s, and its users are updated after about 2 s for 20,000 users, 10 s for 128,000. With 1,000,000 users in one school it takes about 140 s, in one step: this is why the resync service waits 5 minutes for a job without activity. A school that is disabled refuses its users from that moment on, not from the answer.
-- A subscriber that the resync service did not take (it is stopped) is notified in the request, like before, so the change is not lost. For a group, the students service then reads the ids of its students from the groups service.
+- When the resync service can not be called (it is stopped), the subscribers are notified in the request, like before, so the change is not lost. For a group, the students service then reads the ids of its students from the groups service.
 - One process works on a school at a time: a change that is made during the regular resync of the same school waits for its end.
 
 #### The schedules of a group, in its students

@@ -50,7 +50,7 @@ describe('Resync Groups', function () {
     sinon.stub(DbOpsUtils, 'putManyReferences').resolves({ status: 200, value: 0, ids: [] });
     sinon.stub(DbOpsUtils, 'updateManyReferencesID').resolves({ status: 200, value: 1, ids: ['chess'] });
     sinon.stub(DbOpsUtils, 'deleteManyReferences').resolves({ status: 200, value: 1, ids: ['music'] });
-    sinon.stub(ResyncRest, 'startResync').resolves([]);
+    sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] });
     sinon.stub(GroupsRest, 'raiseNotification').resolves({ status: 200, value: true });
   });
 
@@ -238,7 +238,7 @@ describe('Resync Groups', function () {
     // the resync service can not be called: the groups are right, the work has not failed
     deleteManyReferences.onSecondCall().resolves({ status: 200, value: 0, ids: [] });
     deleteManyReferences.resetHistory();
-    ResyncRest.startResync.resolves([{ serviceName: 'students' }]);
+    ResyncRest.startResync.resolves(error);
     chai.expect((await resync(someSchedules)).state).to.equal('success');
   }).timeout(10000);
 });

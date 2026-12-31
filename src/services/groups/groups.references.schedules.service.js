@@ -40,7 +40,12 @@ const Private = {
 
     const subscribers = [{ serviceName: StudentsRest.Constants.ServiceName }];
     const groups = groupsIDs.map((id) => ({ id }));
-    await ResyncRest.startResync(GroupsConstants.ServiceName, subscribers, groups, _ctx);
+    const rResync = await ResyncRest.startResync(GroupsConstants.ServiceName, subscribers, groups, _ctx);
+    if (rResync.error) {
+      console.log(
+        `\n${GroupsConstants.ServiceName}: the students of ${logIDs} are updated only by the regular resync: ${rResync.error.message}`
+      );
+    }
   },
 
   /**

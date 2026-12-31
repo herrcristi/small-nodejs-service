@@ -38,7 +38,7 @@ describe('Resync Schedules', function () {
     // the school has no classes and no groups (resync.classes.test.js, students.references.service.resync.test.js)
     sinon.stub(ClassesRest, 'enumAll').resolves(none);
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
-    sinon.stub(ResyncRest, 'startResync').resolves([]); // the students of the changed groups (resync.groups.test.js)
+    sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] }); // the students of the changed groups (resync.groups.test.js)
   });
 
   afterEach(async function () {

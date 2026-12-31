@@ -92,15 +92,18 @@ const Public = {
    * serviceName: the service that has the change
    * subscribers: [{ serviceName, callback, projection }] the services that reference it
    * objs: the changed objects
-   * returns [the subscribers that the resync service does not call], they have to be notified; it never throws
+   * returns { status, value } or { status, error }; it never throws
+   *   value: [the subscribers that the resync service does not call] (a cache), they have to be notified
+   *   error: the resync service can not be called, all the subscribers have to be notified
    * example: the class math was renamed
-   *   startResync('classes', [students, professors, schedules], [{ id: 'math' }]) -> []
+   *   startResync('classes', [students, professors, schedules], [{ id: 'math' }])
+   *   returns { status: 201, value: [] }
    */
   startResync: async (serviceName, subscribers, objs, _ctx) => {
-    const notStarted = [];
+    const notCalled = [];
     for (const subscriber of subscribers) {
       if (!Private.isTargetService(subscriber.serviceName)) {
-        notStarted.push(subscriber);
+        notCalled.push(subscriber);
         continue;
       }
 
@@ -121,11 +124,11 @@ const Public = {
         console.log(
           `\n${serviceName}: the resync of ${subscriber.serviceName} was not started: ${r.status} ${r.error.message}`
         );
-        notStarted.push(subscriber);
+        return r;
       }
     }
 
-    return notStarted;
+    return { status: 201, value: notCalled };
   },
 
   /**

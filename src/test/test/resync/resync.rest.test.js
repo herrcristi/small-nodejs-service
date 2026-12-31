@@ -82,7 +82,7 @@ describe('Resync Rest', function () {
       const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves(r);
       const stubPost = sinon.stub(ResyncRest, 'post').resolves({ status: 201, value: true });
       // the schools, the classes and the groups
-      sinon.stub(ResyncRest, 'startResync').callsFake(async (serviceName, subscribers) => subscribers);
+      sinon.stub(ResyncRest, 'startResync').resolves(fail);
 
       chai.expect(await rest.raiseNotification('modified', [{ id: 'id1' }], _ctx), name).to.equal(r);
       chai.expect(stubRaise.firstCall.args[0].serviceName).to.equal(name);
@@ -97,29 +97,41 @@ describe('Resync Rest', function () {
 
   /**
    * a change that is not notified: the resync service is asked to call each subscriber; the ones that it does not call
-   * are returned: a call that failed, or has thrown, and the subscribers that are not called later (a cache, the resync
-   * service)
+   * are in the value (a cache, the resync service); a call that fails, or throws, is an error, and the next subscribers
+   * are not asked
    */
   it('should start the resync of the subscribers', async () => {
     const stub = sinon.stub(RestCommsUtils, 'post').resolves({ status: 201, value: 1 });
-    stub.onSecondCall().resolves(fail);
-    stub.onThirdCall().rejects(new Error('Stopped'));
     const names = ['students', 'professors', 'groups', 'schedules', undefined, 'resync'];
     const subscribers = names.map((serviceName) => ({ serviceName, projection: { id: 1 } }));
 
     // call
-    const res = await ResyncRest.startResync('classes', subscribers, [{ id: 'math', name: 'Mathematics' }], _ctx);
+    const start = () => ResyncRest.startResync('classes', subscribers, [{ id: 'math', name: 'Mathematics' }], _ctx);
+    const res = await start();
 
     // check: only the id is sent
-    chai.expect(res.map(({ serviceName }) => serviceName)).to.deep.equal(['professors', 'groups', undefined, 'resync']);
+    chai.expect(res).to.deep.equal({ status: 201, value: subscribers.slice(4) });
     chai.expect(stub.args.map(([, { targetServiceName }]) => targetServiceName)).to.deep.equal(names.slice(0, 4));
     const objInfo = { serviceName: 'classes', targetServiceName: 'students', objs: [{ id: 'math' }] };
     chai.expect(stub.firstCall.args).to.deep.equal(['resync-internal', objInfo, _ctx]);
+
+    // case: the second call fails
+    stub.resetHistory();
+    stub.onSecondCall().resolves(fail);
+    chai.expect(await start()).to.deep.equal(fail);
+    chai.expect(stub.callCount).to.equal(2);
+
+    // case: the first call throws
+    stub.reset();
+    stub.rejects(new Error('Stopped'));
+    const rThrown = await start();
+    chai.expect([rThrown.status, rThrown.error.message, stub.callCount]).to.deep.equal([500, 'Stopped', 1]);
   }).timeout(10000);
 
   /**
    * a changed or deleted class, and more than 100 schedules changed together, are given to the resync service; a new
-   * class, 100 schedules, and the subscribers that the resync service does not call are notified
+   * class, 100 schedules, and the subscribers that the resync service does not call are notified; all of them when it
+   * can not be called
    */
   it('should resync the changes that very many objects can reference', async () => {
     const getObjs = (count) => Array.from({ length: count }, (_, i) => ({ id: `id${i}` }));
@@ -133,8 +145,8 @@ describe('Resync Rest', function () {
     for (const { name, type, objs, isResync } of cases) {
       const label = `${name} ${type} ${objs.length}`;
       const rest = require(`../../../services/rest/${name}.rest.js`);
-      const notStarted = [{ serviceName: 'students' }];
-      const stubStart = sinon.stub(ResyncRest, 'startResync').resolves(notStarted);
+      const notCalled = [{ serviceName: 'cache' }];
+      const stubStart = sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: notCalled });
       const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves({ status: 200, value: true });
 
       // call
@@ -144,10 +156,18 @@ describe('Resync Rest', function () {
       const [config, notificationType, notifiedObjs] = stubRaise.firstCall.args;
       chai.expect([config.serviceName, notificationType, notifiedObjs], label).to.deep.equal([name, type, objs]);
       chai.expect(stubStart.callCount, label).to.equal(isResync ? 1 : 0);
-      chai.expect(config.subscribers === notStarted, label).to.equal(isResync);
+      chai.expect(config.subscribers === notCalled, label).to.equal(isResync);
       if (isResync) {
         const [serviceName, , resyncObjs] = stubStart.firstCall.args;
         chai.expect([serviceName, resyncObjs], label).to.deep.equal([name, objs]);
+      }
+
+      // the resync service can not be called: the same subscribers as the ones that it was asked to call
+      stubStart.resolves(fail);
+      await rest.raiseNotification(type, objs, _ctx);
+      if (isResync) {
+        const [{ subscribers }] = stubRaise.lastCall.args;
+        chai.expect(subscribers, label).to.equal(stubStart.lastCall.args[1]);
       }
       sinon.restore();
     }
@@ -169,7 +189,7 @@ describe('Resync Rest', function () {
     await GroupsRest.subscribe(students);
     await GroupsRest.subscribe(schedules);
     const stubRaise = sinon.stub(NotificationsUtils, 'raiseNotification').resolves({ status: 200, value: true });
-    const stubStart = sinon.stub(ResyncRest, 'startResync').resolves([]);
+    const stubStart = sinon.stub(ResyncRest, 'startResync').resolves({ status: 201, value: [] });
 
     const chess = { id: 'chess' };
     for (const type of ['added', 'modified', 'removed']) {
@@ -180,9 +200,9 @@ describe('Resync Rest', function () {
     }
 
     // the resync service can not be called
-    stubStart.resolves([students]);
+    stubStart.resolves(fail);
     await GroupsRest.raiseNotification('modified', [chess], _ctx);
-    chai.expect(stubRaise.lastCall.args[0].subscribers).to.deep.equal([schedules, students]);
+    chai.expect(stubRaise.lastCall.args[0].subscribers).to.deep.equal([students, schedules]);
   }).timeout(10000);
 
   /**

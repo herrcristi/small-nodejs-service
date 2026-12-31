@@ -166,8 +166,10 @@ const Public = {
       const isUsersService = (subscriber) => subscriber.serviceName === UsersConstants.ServiceName;
       const usersSubscribers = subscribers.filter((subscriber) => isUsersService(subscriber));
       const otherSubscribers = subscribers.filter((subscriber) => !isUsersService(subscriber));
-      const notStarted = await ResyncRest.startResync(ServiceName, usersSubscribers, objs, _ctx);
-      subscribers = [...otherSubscribers, ...notStarted];
+      const rResync = await ResyncRest.startResync(ServiceName, usersSubscribers, objs, _ctx);
+
+      // when the resync service can not be called, the users service is notified too
+      subscribers = rResync.error ? Private.Subscribers : otherSubscribers;
     }
 
     // 2. the others are notified

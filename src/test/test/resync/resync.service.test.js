@@ -27,7 +27,7 @@ describe('Resync Service', function () {
   const conflict = { status: 409, error: { message: 'Locked' } };
   const lockedSchool = { id: 'school1', lockID: 'L1', failedTargetServicesNames: null };
   const startedAt = '2026-12-28T10:00:00.000Z';
-  const result = { startedAt, isCancelled: false, failedTargetServicesNames: [] };
+  const result = { status: 200, value: { startedAt, isCancelled: false, failedTargetServicesNames: [] } };
   const doneInfo = { lastResyncTimestamp: startedAt, failedTargetServicesNames: null };
   const targetServicesNames = ['users', 'students'];
   const job = { id: 'job1', innerJobs: [{ id: 'J1' }, { id: 'J2' }] };
@@ -161,11 +161,11 @@ describe('Resync Service', function () {
   }).timeout(10000);
 
   /**
-   * the execution queue: at most MaxRunningEntries at the same time, the next ones in their order; a school that already
+   * the execution queue: at most MaxRunningQueueEntries at the same time, the next ones in their order; a school that already
    * waits is not added again; the timer puts its works in the same queue
    */
   it('should execute the entries of the queue some at a time', async () => {
-    sinon.stub(ResyncConstants, 'MaxRunningEntries').value(2);
+    sinon.stub(ResyncConstants, 'MaxRunningQueueEntries').value(2);
     sinon.stub(ResyncNotificationsService, 'post').resolves({ status: 201, value: 1 });
     sinon.stub(ResyncSchoolsService, 'getAllSchoolsWithNotifications').resolves({ status: 200, value: [{ id: 'E' }] });
 
@@ -422,8 +422,8 @@ describe('Resync Service', function () {
    */
   it('should do again only a regular resync', async () => {
     sinon.stub(ResyncSchoolsService, 'getAllSchoolsToResync').resolves({ status: 200, value: [{ id: 'school1' }] });
-    const failedResult = { ...result, failedTargetServicesNames: ['students'] };
-    const cancelledResult = { ...result, isCancelled: true };
+    const failedResult = { status: 200, value: { ...result.value, failedTargetServicesNames: ['students'] } };
+    const cancelledResult = { status: 200, value: { ...result.value, isCancelled: true } };
     const cases = [
       { ofResync: result, regular: doneInfo, asked: doneInfo },
       { ofResync: failedResult, regular: { failedTargetServicesNames: ['students'] }, asked: {} },
@@ -577,7 +577,7 @@ describe('Resync Service', function () {
      * ended, with the reason
      */
     it('should go on after the schools that failed', async () => {
-      const failed = { ...result, failedTargetServicesNames: ['students'] };
+      const failed = { status: 200, value: { ...result.value, failedTargetServicesNames: ['students'] } };
       ResyncAllService.resyncAll.onFirstCall().resolves(failed);
       SchoolsRest.getOne.withArgs('south').resolves({ status: 404, error: { message: 'Not found' } });
       const getEndedSchools = () => {
@@ -611,7 +611,9 @@ describe('Resync Service', function () {
      * the job is cancelled: the next schools are not done
      */
     it('should stop when its job is cancelled', async () => {
-      ResyncAllService.resyncAll.onSecondCall().resolves({ ...result, isCancelled: true });
+      ResyncAllService.resyncAll
+        .onSecondCall()
+        .resolves({ status: 200, value: { ...result.value, isCancelled: true } });
       await resyncAllSchools();
       chai.expect(getDoneSchools()).to.deep.equal(['north', 'south']);
       chai.expect(ResyncJobsService.postAllSchools.callCount).to.equal(1);

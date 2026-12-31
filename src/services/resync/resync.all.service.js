@@ -17,7 +17,7 @@ const Public = {
    * update all the references of a school (the tenant of _ctx)
    * lockedSchool: the school, locked by this resync (ResyncSchoolsService.lockSchool)
    * job: { id, innerJobs } the job of the resync, with an inner job for each target service (ResyncJobsService.post)
-   * returns { startedAt, isCancelled, failedTargetServicesNames }
+   * returns { status, value: { startedAt, isCancelled, failedTargetServicesNames } }
    *   startedAt: when it started
    *   isCancelled: an admin cancelled the job, or another process has the school now: it stopped there
    *   failedTargetServicesNames: the services that failed, [] when all of them are done
@@ -32,7 +32,7 @@ const Public = {
       const { targetServiceName } = innerJob;
       const r = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, {}, _ctx);
       if (r.status === 410) {
-        return { startedAt, isCancelled: true, failedTargetServicesNames };
+        return { status: 200, value: { startedAt, isCancelled: true, failedTargetServicesNames } };
       }
 
       if (r.error) {
@@ -50,7 +50,7 @@ const Public = {
     // (after a failure they stay, and they are only sent once more)
     await ResyncNotificationsService.deleteAll(doneTargetServicesNames, startedAt, _ctx);
 
-    return { startedAt, isCancelled: false, failedTargetServicesNames };
+    return { status: 200, value: { startedAt, isCancelled: false, failedTargetServicesNames } };
   },
 };
 

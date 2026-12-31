@@ -38,7 +38,7 @@ const Public = {
 
   // the entries of the execution queue that are executed at the same time (each process has its queue); the next ones
   // wait: too many at once would load the database too much
-  MaxRunningEntries: 10,
+  MaxRunningQueueEntries: 10,
 
   // all the times below are in ms
 

@@ -119,17 +119,21 @@ const Public = {
    */
   raiseNotification: async (notificationType, objs, _ctx) => {
     const { ServiceName } = GroupsConstants;
+    let subscribers = Private.Subscribers;
 
     // 1. a group can have very many students: the resync service calls the students service after this request, which
     // does not wait for it; also for a new group, its students get it, and for a deleted one, they lose it
     // example: a student joined a group of 20000 students
     const isStudentsService = (subscriber) => subscriber.serviceName === StudentsConstants.ServiceName;
-    const studentsSubscribers = Private.Subscribers.filter((subscriber) => isStudentsService(subscriber));
-    const otherSubscribers = Private.Subscribers.filter((subscriber) => !isStudentsService(subscriber));
-    const notStarted = await ResyncRest.startResync(ServiceName, studentsSubscribers, objs, _ctx);
+    const studentsSubscribers = subscribers.filter((subscriber) => isStudentsService(subscriber));
+    const otherSubscribers = subscribers.filter((subscriber) => !isStudentsService(subscriber));
+    const rResync = await ResyncRest.startResync(ServiceName, studentsSubscribers, objs, _ctx);
+
+    // when the resync service can not be called, the students service is notified too
+    subscribers = rResync.error ? Private.Subscribers : otherSubscribers;
 
     // 2. the others are notified (the schedules)
-    const config = { serviceName: ServiceName, subscribers: [...otherSubscribers, ...notStarted] };
+    const config = { serviceName: ServiceName, subscribers };
     const r = await NotificationsUtils.raiseNotification(config, notificationType, objs, _ctx);
 
     // 3. the subscribers that did not get the notification: the resync service calls them again later

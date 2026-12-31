@@ -124,7 +124,10 @@ const Public = {
     // request, which does not wait for them (a new class is notified: nobody has it yet)
     // example: a class with 2000 students was renamed
     if (notificationType !== NotificationsUtils.Constants.Notification.Added) {
-      subscribers = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+      const rResync = await ResyncRest.startResync(ServiceName, subscribers, objs, _ctx);
+
+      // when the resync service can not be called, all the subscribers are notified
+      subscribers = rResync.error ? Private.Subscribers : rResync.value;
     }
 
     // 2. the others are notified

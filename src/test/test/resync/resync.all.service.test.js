@@ -45,7 +45,7 @@ describe('Resync All Service', function () {
     const res = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
 
     // check
-    chai.expect(res).to.deep.equal(done);
+    chai.expect(res).to.deep.equal({ status: 200, value: done });
     const { resyncTargetService } = ResyncTargetsService;
     chai
       .expect(resyncTargetService.args)
@@ -61,14 +61,14 @@ describe('Resync All Service', function () {
   it('should go on after a failure', async () => {
     ResyncTargetsService.resyncTargetService.onFirstCall().resolves(fail);
     const res = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
-    chai.expect(res).to.deep.equal({ ...done, failedTargetServicesNames: ['users'] });
+    chai.expect(res).to.deep.equal({ status: 200, value: { ...done, failedTargetServicesNames: ['users'] } });
     chai.expect(ResyncTargetsService.resyncTargetService.callCount).to.equal(3);
     chai.expect(ResyncNotificationsService.deleteAll.firstCall.args[0]).to.deep.equal(['students', 'groups']);
 
     // the notifications can not be deleted: they are only sent once more
     ResyncNotificationsService.deleteAll.resolves(fail);
     const rDone = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
-    chai.expect(rDone).to.deep.equal(done);
+    chai.expect(rDone).to.deep.equal({ status: 200, value: done });
   }).timeout(10000);
 
   /**
@@ -78,7 +78,8 @@ describe('Resync All Service', function () {
     ResyncTargetsService.resyncTargetService.onFirstCall().resolves(fail);
     ResyncTargetsService.resyncTargetService.onSecondCall().resolves({ status: 410, error: { message: 'Cancelled' } });
     const res = await ResyncAllService.resyncAll(lockedSchool, job, _ctx);
-    chai.expect(res).to.deep.equal({ ...done, isCancelled: true, failedTargetServicesNames: ['users'] });
+    const value = { ...done, isCancelled: true, failedTargetServicesNames: ['users'] };
+    chai.expect(res).to.deep.equal({ status: 200, value });
     chai.expect(ResyncTargetsService.resyncTargetService.callCount).to.equal(2);
     chai.expect(ResyncNotificationsService.deleteAll.callCount).to.equal(0);
   }).timeout(10000);
