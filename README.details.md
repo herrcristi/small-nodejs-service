@@ -640,7 +640,7 @@ Examples from this project:
 
 A subscriber can be stopped, or its database can fail, for longer than the retries. The change itself is done and is not rolled back, so the notification is lost for that subscriber. The **resync service** (`src/services/resync/`) keeps it and calls the subscriber again later.
 
-> **Current state.** The resync service is complete, but only a part of the references are updated: the schools of the users, the classes, groups and schedules of the students, the classes and schedules of the professors, and all the references of the groups and the schedules. For the other references of these services, and in the other services that it calls (users-auth, admins), `resync` is a placeholder: it checks the call and ends its job with 0 changed objects. So a lost notification of these references is not repaired yet, and the referenced object is stale until the next change.
+> **Current state.** All the references are updated. Only one thing is not done yet: the login of a deleted user, when the users-auth service did not get the notification. Its `resync` is a placeholder: it checks the call and ends its job with 0 changed objects.
 
 **1. The notification is saved, and the subscriber is notified later.** The service that has the change calls the resync service (`ResyncRest.post`), which saves only which object changed and which service to call for it (`targetServiceName`), never the object, because it may change again meanwhile. Each school has its own collection (`resync_<school id>`):
 
@@ -723,6 +723,19 @@ The students of the groups are done in the same way, going through the groups, a
 The groups are the only ones that get a higher `modifiedCount` in a resync, and only when their schedules changed: the students of these groups [have to follow](#the-schedules-of-a-group-in-its-students).
 
 The users keep their schools (the memberships), and the resync of a school updates only its own users. A deleted school has no resync anymore, so the Portal School does this part: it looks for the users that still have a school that does not exist, removes this membership, and removes the users that were invited only to that school and never logged in.
+
+The students, professors and admins are the users that have this role in the school, so they are created and removed too, not only updated. The students service, for example, reads its students and their users, 1000 at a time, and compares them:
+
+```text
+the users of the school       the students
+jane, student                 (none)         -> her student is created
+john Smith, student           john Smyth     -> his student is updated
+mary, only professor now      mary           -> she is kept as a trace, or deleted, by the setting of the school
+(deleted)                     emily          -> the same
+david, student                david          -> nothing
+```
+
+Only the fields that a student keeps are compared, not the `modifiedCount` of the user: when a school is renamed all its users get a higher one, and all the students, then their groups and schedules, would be written for nothing. A different one is changed exactly like its notification does it, with its event, and its groups and schedules are notified. So a resync with nothing different only reads (about 1 s for 20,000 students, 7 s for 128,000), and each different student takes about 7 ms.
 
 The references of a service come from several services, and one of them can be stopped: the references from the other ones are still updated, then the job is failed and the service is called again.
 
@@ -1512,7 +1525,7 @@ curl -X PUT --cookie cookies.txt -H "Origin: $ORIGIN" -H "x-tenant-id: $TENANT_I
 | Service startup and configuration                             | `src/index.js`, `src/services/config.services.js`, the modes `src/services/config.services.<mode>.js`, the config of each service `src/services/<service>/<service>.config.js`                                                                          |
 | The processes and the gateway (several processes)             | `src/gateway/` (`node gateway <mode>`), `tools/local/processes.sh` (on this machine), `tools/dockers/` and the `*.Dockerfile` of each service, cluster (`tools/dockers/clusters/`) and the gateway (in containers), `tools/kubernetes/` (in Kubernetes) |
 | The cache | `src/services/cache/` (the sessions and the users, in the process that reads them), `src/core/utils/cache.utils.js` (the limits), `src/core/utils/db-change-stream.utils.js` (the changes of the database) |
-| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (only the schools of the users, the classes, groups and schedules of the students, the classes and schedules of the professors, and all the references of the groups and the schedules for now, the others are placeholders) |
+| The notifications that could not be delivered, the resync of the references | `src/services/resync/`, the `resync` of each `<service>.references.service.js` and its `<service>.references.<source>.service.js` files (all of them, only the one of users-auth is a placeholder for now) |
 | The hashes of the passwords | `src/services/users-auth/users-local-auth.service.js`, `src/core/utils/queue.utils.js` (only some at the same time, the next ones wait) |
 | Settings of the application (from the environment)            | `src/services/config.settings.js`                                                                                                                                                                                                                       |
 | Role-to-route policy                                          | `src/services/config.roles.routes.json`                                                                                                                                                                                                                 |

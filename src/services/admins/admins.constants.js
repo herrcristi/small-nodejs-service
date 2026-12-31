@@ -14,6 +14,10 @@ const Public = {
 
   // Type
   Type: 'admin',
+
+  // a resync compares this many admins with their users, then tells that it goes on: the ones that are different are
+  // done one by one, as their notification does it
+  ResyncUsersChunkSize: 1000,
 };
 
 module.exports = { ...Public };

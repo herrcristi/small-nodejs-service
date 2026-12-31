@@ -7,9 +7,11 @@ const GroupsRest = require('../../../services/rest/groups.rest.js');
 const LocationsRest = require('../../../services/rest/locations.rest.js');
 const SchedulesRest = require('../../../services/rest/schedules.rest.js');
 const ProfessorsReferencesService = require('../../../services/professors/professors.references.service.js');
+const ProfessorsReferencesUsersService = require('../../../services/professors/professors.references.users.service.js');
 const SchedulesConstants = require('../../../services/schedules/schedules.constants.js');
 const SchedulesReferencesService = require('../../../services/schedules/schedules.references.service.js');
 const StudentsReferencesService = require('../../../services/students/students.references.service.js');
+const StudentsReferencesUsersService = require('../../../services/students/students.references.users.service.js');
 
 const TestsUtils = require('../../tests.utils.js');
 
@@ -52,8 +54,10 @@ describe('Resync Classes', function () {
   before(async function () {});
 
   beforeEach(async function () {
-    // the school has no groups, no locations and no schedules (students.references.service.resync.test.js,
-    // resync.locations.test.js, resync.schedules.test.js)
+    // the school has no users, no groups, no locations and no schedules (resync.users.test.js,
+    // students.references.service.resync.test.js, resync.locations.test.js, resync.schedules.test.js)
+    sinon.stub(StudentsReferencesUsersService, 'resyncAllUsers').resolves({ status: 200, value: 0 });
+    sinon.stub(ProfessorsReferencesUsersService, 'resyncAllUsers').resolves({ status: 200, value: 0 });
     sinon.stub(GroupsRest, 'enumAll').resolves(none);
     sinon.stub(LocationsRest, 'enumAll').resolves(none);
     sinon.stub(SchedulesRest, 'enumAll').resolves(none);

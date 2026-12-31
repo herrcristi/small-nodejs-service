@@ -26,6 +26,7 @@ require('./resync.service.test.js');
 // the services that keep references: their resync
 require('./resync.subscribers.test.js');
 require('./resync.schools.test.js');
+require('./resync.users.test.js');
 require('./resync.classes.test.js');
 require('./resync.locations.test.js');
 require('./resync.groups.test.js');

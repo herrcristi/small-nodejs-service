@@ -7,6 +7,7 @@ const BaseServiceUtils = require('../../core/utils/base-service.utils.js');
 const DbOpsUtils = require('../../core/utils/db-ops.utils.js');
 const CommonUtils = require('../../core/utils/common.utils');
 const NotificationsUtils = require('../../core/utils/base-service.notifications.utils.js');
+const JobsUtils = require('../../core/utils/base-service.jobs.utils.js');
 
 const EventsRest = require('../rest/events.rest.js');
 const UsersRest = require('../rest/users.rest.js');
@@ -93,7 +94,10 @@ const Private = {
         console.log(`\n${StudentsConstants.ServiceName}: create the student of the user ${user.id}`);
         // the user is the answer of the write that notified it: its reference is filled from it, it is not read again
         const rPost = await StudentsService.post({ id: user.id, classes: [] }, _ctx, user);
-        if (rPost.error) {
+        if (rPost.status === 409) {
+          // its notification and a resync create it at the same time
+          console.log(`\n${StudentsConstants.ServiceName}: the student of the user ${user.id} was created meanwhile`);
+        } else if (rPost.error) {
           console.log(
             `\n${StudentsConstants.ServiceName}: failed to create the student of the user ${user.id}: ${rPost.error.message}`
           );
@@ -139,6 +143,138 @@ const Private = {
     // the changed students are notified, also after a failure
     const rNotify = await Private.notifyChangedStudents(config, [...changedStudentsIDs], _ctx);
     return failure || rNotify;
+  },
+
+  /**
+   * update the students of some users, for a resync: only the ones that are different from their user, in the same way
+   * as the notification of the user does it (with its event, and the groups and the schedules notified)
+   * usersIDs: the ids of the users (a student has the id of its user)
+   * returns { status, value: count of the changed students } or { status, error }
+   */
+  updateStudentsOfUsers: async (usersIDs, _ctx) => {
+    if (!usersIDs.length) {
+      return { status: 200, value: 0 };
+    }
+
+    const config = await StudentsService.getConfig(_ctx);
+    const [userRef] = config.references; // user
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+
+    // 1. their students, then the users with their roles, as they are now
+    const rStudents = await DbOpsUtils.getAllByIDs(config, usersIDs, { _id: 0, id: 1, user: 1 }, _ctx, readOptions);
+    if (rStudents.error) {
+      return rStudents;
+    }
+
+    const usersProjection = { ...userRef.projection, 'schools.id': 1, 'schools.roles': 1, _id: 0 };
+    const rUsers = await UsersRest.getAllByIDs(usersIDs, usersProjection, _ctx, readOptions);
+    if (rUsers.error) {
+      return rUsers;
+    }
+
+    const students = new Map(rStudents.value.map((student) => [student.id, student]));
+    const users = new Map(rUsers.value.map((user) => [user.id, user]));
+
+    // 2. compare each student with its user, only the fields that it keeps
+    // the modifiedCount is not compared: a user has a higher one after each change, also of what a student does not
+    // keep (when a school is renamed all its users have a higher one)
+    // example:
+    //   jane has the role and no student                 -> changedUsers: her student is created
+    //   john has another name than in his student        -> changedUsers: his student is updated
+    //   mary does not have the role anymore              -> removedUsers: her student is kept as a trace, or deleted
+    //   emily is not found, her account was deleted      -> removedUsers: the same
+    //   david is as in his student, or he is a trace     -> nothing
+    const comparedFields = Object.keys(userRef.projection).filter((field) => field !== 'modifiedCount');
+    const changedUsers = [];
+    const removedUsers = [];
+    for (const id of usersIDs) {
+      const user = users.get(id);
+      const student = students.get(id);
+      const isTrace = StudentsService.isTrace(student?.user);
+
+      const school = user?.schools?.find((item) => item.id === _ctx.tenantID);
+      if (!school?.roles?.includes(StudentsConstants.Type)) {
+        if (student && !isTrace) {
+          removedUsers.push(user || { id, status: UsersRest.Constants.Status.Deleted });
+        }
+        continue;
+      }
+
+      // a trace of a user invited again: kept until its first login
+      if (isTrace && user.status === UsersRest.Constants.Status.Pending) {
+        continue;
+      }
+
+      const isSame = comparedFields.every((field) => student?.user?.[field] === user[field]);
+      if (!isSame) {
+        changedUsers.push(user);
+      }
+    }
+
+    // 3. create or update their students
+    let failure = null; // the first failure (the next step is still done)
+    if (changedUsers.length) {
+      const rChanged = await Private.onUsersAddedOrModified(changedUsers, _ctx);
+      failure = rChanged.error ? rChanged : null;
+    }
+
+    // 4. keep their students as traces, or delete them
+    if (removedUsers.length) {
+      const rRemoved = await StudentsService.removeStudents(removedUsers, _ctx);
+      failure ??= rRemoved.error ? rRemoved : null;
+    }
+
+    return failure || { status: 200, value: changedUsers.length + removedUsers.length };
+  },
+
+  /**
+   * create the missing students, for a resync of all the users: the users that have the student role in the school and
+   * no student, because the notification that they got the role was lost
+   * job: the job of the work (JobsUtils.startJob)
+   * returns { status, value: count of the created students } or { status, error }
+   */
+  createMissingStudents: async (job, _ctx) => {
+    const config = await StudentsService.getConfig(_ctx);
+    const query = `schools.id=${_ctx.tenantID}&schools.roles=${StudentsConstants.Type}&projection=id`;
+    const readOptions = { readPreference: DbOpsUtils.Constants.ReadPrimary };
+    const options = { chunkSize: StudentsConstants.ResyncUsersChunkSize, ...readOptions };
+    let createdCount = 0;
+
+    const iterator = {};
+    for (;;) {
+      // 1. the next users of the school that have the role (also the ones that have it only in another school)
+      const rUsers = await UsersRest.enumAll(query, iterator, _ctx, options);
+      if (rUsers.error) {
+        return rUsers;
+      }
+
+      if (!rUsers.value.length) {
+        return { status: 200, value: createdCount }; // these were all
+      }
+
+      // 2. the ones without a student
+      const usersIDs = rUsers.value.map((user) => user.id);
+      const rStudents = await DbOpsUtils.getAllByIDs(config, usersIDs, { _id: 0, id: 1 }, _ctx, readOptions);
+      if (rStudents.error) {
+        return rStudents;
+      }
+
+      const studentsIDs = new Set(rStudents.value.map((student) => student.id));
+      const missingIDs = usersIDs.filter((id) => !studentsIDs.has(id));
+
+      // 3. create their students, when they have the role in this school
+      const rCreated = await Private.updateStudentsOfUsers(missingIDs, _ctx);
+      if (rCreated.error) {
+        return rCreated;
+      }
+      createdCount += rCreated.value;
+
+      // 4. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
   },
 };
 
@@ -192,6 +328,79 @@ const Public = {
     }
 
     return failure || { status: 200, value: true };
+  },
+
+  /**
+   * users resync: update the students of some users
+   * job: the job of the work (JobsUtils.startJob)
+   * usersIDs: the ids of the users; one that the users service does not have was deleted
+   * returns { status, value: count of the changed students } or { status, error }
+   */
+  onUsersResync: async (job, usersIDs, _ctx) => {
+    let changedCount = 0;
+
+    const chunks = CommonUtils.getChunks(usersIDs, StudentsConstants.ResyncUsersChunkSize);
+    for (const ids of chunks) {
+      // 1. update their students
+      const rStudents = await Private.updateStudentsOfUsers(ids, _ctx);
+      if (rStudents.error) {
+        return rStudents;
+      }
+      changedCount += rStudents.value;
+
+      // 2. tell that the work goes on; the job was cancelled: the work stops
+      const rJob = await JobsUtils.updateJob(job);
+      if (rJob.error) {
+        return rJob;
+      }
+    }
+
+    return { status: 200, value: changedCount };
+  },
+
+  /**
+   * resync the users of all the students (the regular resync), going through all the students, then through all the
+   * users that have the student role
+   * job: the job of the work (JobsUtils.startJob)
+   * returns { status, value: count of the changed students } or { status, error }
+   */
+  resyncAllUsers: async (job, _ctx) => {
+    const config = await StudentsService.getConfig(_ctx);
+    const filter = { filter: {}, projection: { _id: 0, id: 1 } };
+    const options = {
+      chunkSize: StudentsConstants.ResyncUsersChunkSize,
+      readPreference: DbOpsUtils.Constants.ReadPrimary,
+    };
+    let changedCount = 0;
+
+    const iterator = {};
+    for (;;) {
+      // 1. the next students
+      const rStudents = await DbOpsUtils.enumAll(config, filter, iterator, _ctx, options);
+      if (rStudents.error) {
+        return rStudents;
+      }
+
+      if (!rStudents.value.length) {
+        break; // these were all
+      }
+
+      // 2. update the ones that are different from their user
+      const usersIDs = rStudents.value.map((student) => student.id);
+      const rUsers = await Public.onUsersResync(job, usersIDs, _ctx);
+      if (rUsers.error) {
+        return rUsers;
+      }
+      changedCount += rUsers.value;
+    }
+
+    // 3. some users still have no student
+    const rCreated = await Private.createMissingStudents(job, _ctx);
+    if (rCreated.error) {
+      return rCreated;
+    }
+
+    return { status: 200, value: changedCount + rCreated.value };
   },
 };
 

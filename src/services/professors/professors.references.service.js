@@ -2,8 +2,7 @@
  * Professors references service: what the professors do when the objects of the other services change
  * a professor keeps its user, its classes and its schedules
  * - notification: another service tells about its changes
- * - resync: some notifications were lost, the resync service asks to update the references (all except the users
- *   for now)
+ * - resync: some notifications were lost, the resync service asks to update the references
  * the references, with the fields that are kept, are in ProfessorsService.getReferences
  * what the professors do for each of these services is in its own file: professors.references.<service>.service.js
  */
@@ -26,13 +25,18 @@ const ProfessorsReferencesSchoolsService = require('./professors.references.scho
 
 const Private = {
   /**
-   * resync all the references of all the professors (the regular resync), except their users for now
+   * resync all the references of all the professors (the regular resync)
    * each reference comes from another service: when one of them fails (it is stopped), the others are still updated,
    * and the first failure is returned at the end
    * job: the job of the work (JobsUtils.startJob)
    * returns { status, value: count of the changes } or { status, error }
    */
   resyncAll: async (job, _ctx) => {
+    const rUsers = await ProfessorsReferencesUsersService.resyncAllUsers(job, _ctx);
+    if (rUsers.status === JobsUtils.Constants.EndedStatus) {
+      return rUsers; // the job was cancelled
+    }
+
     const rClasses = await ProfessorsReferencesClassesService.resyncAllClasses(job, _ctx);
     if (rClasses.status === JobsUtils.Constants.EndedStatus) {
       return rClasses; // the job was cancelled
@@ -40,12 +44,12 @@ const Private = {
 
     const rSchedules = await ProfessorsReferencesSchedulesService.resyncAllSchedules(job, _ctx);
 
-    const failure = [rClasses, rSchedules].find((r) => r.error);
+    const failure = [rUsers, rClasses, rSchedules].find((r) => r.error);
     if (failure) {
       return failure;
     }
 
-    return { status: 200, value: rClasses.value + rSchedules.value };
+    return { status: 200, value: rUsers.value + rClasses.value + rSchedules.value };
   },
 
   /**
@@ -61,6 +65,9 @@ const Private = {
       case undefined:
         return await Private.resyncAll(job, _ctx);
 
+      case UsersRest.Constants.ServiceName:
+        return await ProfessorsReferencesUsersService.onUsersResync(job, referenceIDs, _ctx);
+
       case ClassesRest.Constants.ServiceName:
         return await ProfessorsReferencesClassesService.onClassesResync(job, referenceIDs, _ctx);
 
@@ -69,7 +76,7 @@ const Private = {
 
       default:
         console.log(
-          `\n${ProfessorsConstants.ServiceName}: the resync of ${referenceServiceName} is not implemented yet`
+          `\n${ProfessorsConstants.ServiceName}: the resync of ${referenceServiceName} is ignored (no reference to it)`
         );
         return { status: 200, value: 0 };
     }
@@ -137,7 +144,6 @@ const Public = {
    *   referenceServiceName, referenceIDs: only the professors that reference these objects (their notification was
    *     lost); without them: all the professors (the regular resync)
    * returns { status: 202, value: { id } } the job, before the work, or { status, error }: nothing is done
-   * the classes and the schedules of the professors are updated, not their users for now
    */
   resync: async (resyncInfo, _ctx) => {
     if (!_ctx.tenantID) {
