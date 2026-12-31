@@ -42,7 +42,7 @@ describe('Resync Database', function () {
     // the global one
     collection.createIndex.resetHistory();
     chai.expect(await ResyncDatabase.globalCollection(_ctx)).to.equal(collection);
-    chai.expect(stubIndexes.lastCall.args[1]).to.equal('resync-global');
+    chai.expect(stubIndexes.lastCall.args[1]).to.equal('resync');
     chai.expect(collection.createIndex.args).to.deep.equal([[{ id: 1 }, { unique: true }]]);
 
     // they are added once

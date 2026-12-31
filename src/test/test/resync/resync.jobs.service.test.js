@@ -5,7 +5,7 @@ const JobsRest = require('../../../services/rest/jobs.rest.js');
 const JobsConstants = require('../../../services/jobs/jobs.constants.js');
 const ResyncConstants = require('../../../services/resync/resync.constants.js');
 const ResyncJobsService = require('../../../services/resync/resync.jobs.service.js');
-const ResyncSchoolsService = require('../../../services/resync/resync.schools.service.js');
+const ResyncLocksService = require('../../../services/resync/resync.locks.service.js');
 
 /**
  * the jobs of the calls to the target services: posted, then read until their end
@@ -13,7 +13,7 @@ const ResyncSchoolsService = require('../../../services/resync/resync.schools.se
 describe('Resync Jobs Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
   const jobCtx = { reqID: 'testReq', lang: 'en', tenantID: 'portal', userID: 'pa1' };
-  const lockedSchool = { id: 'school1', lockID: 'L1' };
+  const lockedTargetService = { id: 'school1_students', lockID: 'L1' };
   const innerJob = { id: 'J2', jobID: 'job1', targetServiceName: 'students', _ctx: jobCtx };
   const fail = { status: 500, error: { message: 'Failed' } };
   const goesOn = { status: 200, value: true };
@@ -26,18 +26,18 @@ describe('Resync Jobs Service', function () {
       JobsRest.getOne.onCall(index).resolves({ status: 200, value });
     });
   };
-  const waitForEnd = async () => await ResyncJobsService.waitForEnd(lockedSchool, innerJob, _ctx);
+  const waitForEnd = async () => await ResyncJobsService.waitForEnd(lockedTargetService, innerJob, _ctx);
 
   before(async function () {});
 
   beforeEach(async function () {
-    sinon.stub(ResyncConstants, 'PollInterval').value(1);
-    sinon.stub(ResyncConstants, 'MaxPollInterval').value(2);
+    sinon.stub(ResyncConstants.JobPoll, 'Interval').value(1);
+    sinon.stub(ResyncConstants.JobPoll, 'MaxInterval').value(2);
     const innerJobs = [{ id: 'J1' }, { id: 'J2' }];
     sinon.stub(JobsRest, 'post').resolves({ status: 201, value: { id: 'job1', innerJobs } });
     sinon.stub(JobsRest, 'getOne');
     sinon.stub(JobsRest, 'put').resolves({ status: 200, value: {} });
-    sinon.stub(ResyncSchoolsService, 'extendSchoolLock').resolves(goesOn);
+    sinon.stub(ResyncLocksService, 'extendLock').resolves(goesOn);
   });
 
   afterEach(async function () {
@@ -180,8 +180,8 @@ describe('Resync Jobs Service', function () {
     chai
       .expect(JobsRest.getOne.firstCall.args)
       .to.deep.equal(['J2', { state: 1, params: 1, modifiedCount: 1 }, jobCtx]);
-    chai.expect(ResyncSchoolsService.extendSchoolLock.args[3]).to.deep.equal([lockedSchool, _ctx]);
-    chai.expect(ResyncSchoolsService.extendSchoolLock.callCount).to.equal(4);
+    chai.expect(ResyncLocksService.extendLock.args[3]).to.deep.equal([lockedTargetService, _ctx]);
+    chai.expect(ResyncLocksService.extendLock.callCount).to.equal(4);
     chai.expect(JobsRest.put.callCount).to.equal(0);
   }).timeout(10000);
 
@@ -218,14 +218,14 @@ describe('Resync Jobs Service', function () {
    */
   it('should give up a work without activity', async () => {
     // before the jobs service cancels the job: a cancelled resync is not done again (a minute: the reads of the job)
-    chai.expect(ResyncConstants.InactivityTimeout).to.equal(5 * 60 * 1000);
-    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(ResyncConstants.InactivityTimeout + 60 * 1000);
+    chai.expect(ResyncConstants.JobPoll.InactivityTimeout).to.equal(5 * 60 * 1000);
+    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(ResyncConstants.JobPoll.InactivityTimeout + 60 * 1000);
 
     // and after another process went on with the job of one that has stopped: its lock expires, then the timer
-    const { LockTime, TimerRetryInterval } = ResyncConstants;
-    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(LockTime + TimerRetryInterval + 60 * 1000);
+    const { Lock, Timer } = ResyncConstants;
+    chai.expect(JobsConstants.InactivityTimeout).to.be.at.least(Lock.Time + Timer.RetryInterval + 60 * 1000);
 
-    sinon.stub(ResyncConstants, 'InactivityTimeout').value(60);
+    sinon.stub(ResyncConstants.JobPoll, 'InactivityTimeout').value(60);
     JobsRest.getOne.resolves({ status: 200, value: { state: 'inprogress', modifiedCount: 5 } });
     chai.expect((await waitForEnd()).status).to.equal(504);
     const failed = { state: 'failed', messageID: 'jobs.resync.failed' };
@@ -246,7 +246,7 @@ describe('Resync Jobs Service', function () {
   it('should stop the work when another process has the school', async () => {
     setReads('inprogress', 'inprogress');
     const taken = { status: 409, error: { message: 'Taken' } };
-    ResyncSchoolsService.extendSchoolLock.onSecondCall().resolves(taken);
+    ResyncLocksService.extendLock.onSecondCall().resolves(taken);
     chai.expect(await waitForEnd()).to.deep.equal(taken);
     chai.expect(JobsRest.put.callCount).to.equal(0);
   }).timeout(10000);

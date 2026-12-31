@@ -16,7 +16,7 @@ const ResyncTargetsService = require('../../../services/resync/resync.targets.se
 describe('Resync Targets Service', function () {
   const _ctx = { reqID: 'testReq', lang: 'en', tenantID: 'school1' };
   const services = ConfigServices.Constants.Modes.alllocal[0].services;
-  const lockedSchool = { id: 'school1', lockID: 'L1' };
+  const lockedTargetService = { id: 'school1_students', lockID: 'L1' };
   const jobCtx = { reqID: 'testReq', lang: 'en', tenantID: 'portal', userID: 'pa1' };
   const innerJob = { id: 'J2', jobID: 'job1', targetServiceName: 'students', _ctx: jobCtx };
   const referencesInfo = { referenceServiceName: 'classes', referenceIDs: ['math'] };
@@ -173,11 +173,11 @@ describe('Resync Targets Service', function () {
    * the service is called once, with its inner job and the school of the job; then the end of its work is waited
    */
   it('should call a service and wait for its work', async () => {
-    const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
+    const res = await ResyncTargetsService.resyncTargetService(lockedTargetService, innerJob, referencesInfo, _ctx);
     chai.expect(res).to.deep.equal(done);
     const resyncInfo = { job: { id: 'J2', tenantID: 'portal' }, ...referencesInfo };
     chai.expect(StudentsRest.resync.args).to.deep.equal([[resyncInfo, _ctx]]);
-    chai.expect(ResyncJobsService.waitForEnd.args).to.deep.equal([[lockedSchool, innerJob, _ctx]]);
+    chai.expect(ResyncJobsService.waitForEnd.args).to.deep.equal([[lockedTargetService, innerJob, _ctx]]);
     chai.expect(ResyncJobsService.get.callCount).to.equal(0);
   }).timeout(10000);
 
@@ -188,7 +188,7 @@ describe('Resync Targets Service', function () {
     ResyncJobsService.get.resolves({ status: 200, value: { state: 'started' } });
     for (const call of [async () => fail, async () => Promise.reject(new Error('Stopped'))]) {
       StudentsRest.resync.callsFake(call);
-      const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
+      const res = await ResyncTargetsService.resyncTargetService(lockedTargetService, innerJob, referencesInfo, _ctx);
       chai.expect(res).to.deep.equal(done);
     }
     chai.expect(ResyncJobsService.end.callCount).to.equal(0);
@@ -203,7 +203,7 @@ describe('Resync Targets Service', function () {
     ResyncJobsService.get.onFirstCall().resolves({ status: 200, value: { state: 'notstarted' } });
     ResyncJobsService.get.onSecondCall().resolves(fail);
     for (let i = 0; i < 2; i++) {
-      const res = await ResyncTargetsService.resyncTargetService(lockedSchool, innerJob, referencesInfo, _ctx);
+      const res = await ResyncTargetsService.resyncTargetService(lockedTargetService, innerJob, referencesInfo, _ctx);
       chai.expect(res).to.deep.equal(fail);
     }
     const failed = [innerJob, 'failed'];

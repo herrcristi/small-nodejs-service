@@ -35,10 +35,11 @@ const Public = {
   },
 
   /**
-   * get the global collection: one record for each school (the timers read only this one to know what they have to do)
+   * get the global collection: a record for each school, and one for each of its target services (the timer reads only
+   * this one to know what it has to do)
    */
   globalCollection: async (_ctx) => {
-    const collName = ResyncConstants.GlobalName;
+    const collName = ResyncConstants.DB.GlobalName;
 
     await Public.createGlobalIndexes(collName, _ctx);
     return Private.DB?.collection(collName);
@@ -85,7 +86,7 @@ const Public = {
     }
 
     const coll = Private.DB?.collection(collName);
-    await coll?.createIndex({ id: 1 }, { unique: true }); // id is the one of the school
+    await coll?.createIndex({ id: 1 }, { unique: true });
 
     console.log(`\nIndexes added for ${collName}`);
   },
